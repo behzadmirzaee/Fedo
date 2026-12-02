@@ -1167,6 +1167,7 @@ export default {
   'toast.imageSavedOriginalKept': 'Edited image saved; original untouched',
   'toast.mainWinNotFound': 'Main window not found',
   'toast.openFileFailed': 'Could not open "{name}"',
+  'toast.openingLargeFile': 'Opening "{name}"… large files can take a few seconds',
   'toast.pathCopied': 'File path copied',
   'toast.recentCleared': 'Recent files cleared',
   'toast.renameFailed': 'Could not rename',

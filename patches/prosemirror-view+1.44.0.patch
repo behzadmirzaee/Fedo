@@ -1,0 +1,132 @@
+diff --git a/node_modules/prosemirror-view/dist/index.cjs b/node_modules/prosemirror-view/dist/index.cjs
+index 945d628..f9bd092 100644
+--- a/node_modules/prosemirror-view/dist/index.cjs
++++ b/node_modules/prosemirror-view/dist/index.cjs
+@@ -4218,11 +4218,12 @@ var DecorationSet = function () {
+     value: function addInner(doc, decorations, offset) {
+       var _this10 = this;
+       var children,
+-        childIndex = 0;
++        childIndex = 0,
++        take = spanTaker(decorations);
+       doc.forEach(function (childNode, childOffset) {
+         var baseOffset = childOffset + offset,
+           found;
+-        if (!(found = takeSpansForNode(decorations, childNode, baseOffset))) return;
++        if (!(found = take(childNode, baseOffset))) return;
+         if (!children) children = _this10.children.slice();
+         while (childIndex < children.length && children[childIndex] < childOffset) childIndex += 3;
+         if (children[childIndex] == childOffset) children[childIndex + 2] = children[childIndex + 2].addInner(childNode, found, baseOffset + 1);else children.splice(childIndex, 0, childOffset, childOffset + childNode.nodeSize, buildTree(found, childNode, baseOffset + 1, noSpec));
+@@ -4298,7 +4299,10 @@ var DecorationSet = function () {
+       }
+       var start = offset + 1,
+         end = start + node.content.size;
+-      for (var i = 0; i < this.local.length; i++) {
++      if (this.hasInline === undefined) this.hasInline = this.local.some(function (d) {
++        return d.type instanceof InlineType;
++      });
++      for (var i = 0; this.hasInline && i < this.local.length; i++) {
+         var dec = this.local[i];
+         if (dec.from < end && dec.to > start && dec.type instanceof InlineType) {
+           var from = Math.max(start, dec.from) - start,
+@@ -4538,11 +4542,34 @@ function withoutNulls(array) {
+   for (var i = 0; i < array.length; i++) if (array[i] != null) result.push(array[i]);
+   return result;
+ }
++// Hand each span to the child node that contains it in a single pass over the spans sorted by
++// start position (children come in document order). Calling takeSpansForNode for every child
++// scans all spans each time, which is quadratic for documents with many top-level blocks.
++function spanTaker(spans) {
++    var order = [], i;
++    for (i = 0; i < spans.length; i++) order.push(i);
++    order.sort(function (a, b) { return spans[a].from - spans[b].from; });
++    var froms = order.map(function (k) { return spans[k].from; }), next = 0;
++    return function (node, offset) {
++        if (node.isLeaf) return null;
++        var end = offset + node.nodeSize, found = null;
++        while (next < order.length && froms[next] <= offset) next++;
++        for (; next < order.length && froms[next] < end; next++) {
++            var span = spans[order[next]];
++            if (span && span.to < end) {
++                (found || (found = [])).push(span);
++                spans[order[next]] = null;
++            }
++        }
++        return found;
++    };
++}
+ function buildTree(spans, node, offset, options) {
+   var children = [],
+     hasNulls = false;
++  var take = spanTaker(spans);
+   node.forEach(function (childNode, localStart) {
+-    var found = takeSpansForNode(spans, childNode, localStart + offset);
++    var found = take(childNode, localStart + offset);
+     if (found) {
+       hasNulls = true;
+       var subtree = buildTree(found, childNode, offset + localStart + 1, options);
+diff --git a/node_modules/prosemirror-view/dist/index.js b/node_modules/prosemirror-view/dist/index.js
+index 1a4317e..d09a7c4 100644
+--- a/node_modules/prosemirror-view/dist/index.js
++++ b/node_modules/prosemirror-view/dist/index.js
+@@ -4472,10 +4472,10 @@ class DecorationSet {
+         return this.addInner(doc, decorations, 0);
+     }
+     addInner(doc, decorations, offset) {
+-        let children, childIndex = 0;
++        let children, childIndex = 0, take = spanTaker(decorations);
+         doc.forEach((childNode, childOffset) => {
+             let baseOffset = childOffset + offset, found;
+-            if (!(found = takeSpansForNode(decorations, childNode, baseOffset)))
++            if (!(found = take(childNode, baseOffset)))
+                 return;
+             if (!children)
+                 children = this.children.slice();
+@@ -4566,7 +4566,11 @@ class DecorationSet {
+             }
+         }
+         let start = offset + 1, end = start + node.content.size;
+-        for (let i = 0; i < this.local.length; i++) {
++        // only inline decorations are passed down: skip the scan (once per child, so quadratic
++        // for big documents) when this set has none
++        if (this.hasInline === undefined)
++            this.hasInline = this.local.some(d => d.type instanceof InlineType);
++        for (let i = 0; this.hasInline && i < this.local.length; i++) {
+             let dec = this.local[i];
+             if (dec.from < end && dec.to > start && (dec.type instanceof InlineType)) {
+                 let from = Math.max(start, dec.from) - start, to = Math.min(end, dec.to) - start;
+@@ -4833,10 +4837,33 @@ function withoutNulls(array) {
+ // is a base offset that should be subtracted from the `from` and `to`
+ // positions in the spans (so that we don't have to allocate new spans
+ // for recursive calls).
++// Hand each span to the child node that contains it in a single pass over the spans sorted by
++// start position (children come in document order). Calling takeSpansForNode for every child
++// scans all spans each time, which is quadratic for documents with many top-level blocks.
++function spanTaker(spans) {
++    var order = [], i;
++    for (i = 0; i < spans.length; i++) order.push(i);
++    order.sort(function (a, b) { return spans[a].from - spans[b].from; });
++    var froms = order.map(function (k) { return spans[k].from; }), next = 0;
++    return function (node, offset) {
++        if (node.isLeaf) return null;
++        var end = offset + node.nodeSize, found = null;
++        while (next < order.length && froms[next] <= offset) next++;
++        for (; next < order.length && froms[next] < end; next++) {
++            var span = spans[order[next]];
++            if (span && span.to < end) {
++                (found || (found = [])).push(span);
++                spans[order[next]] = null;
++            }
++        }
++        return found;
++    };
++}
+ function buildTree(spans, node, offset, options) {
+     let children = [], hasNulls = false;
++    let take = spanTaker(spans);
+     node.forEach((childNode, localStart) => {
+-        let found = takeSpansForNode(spans, childNode, localStart + offset);
++        let found = take(childNode, localStart + offset);
+         if (found) {
+             hasNulls = true;
+             let subtree = buildTree(found, childNode, offset + localStart + 1, options);

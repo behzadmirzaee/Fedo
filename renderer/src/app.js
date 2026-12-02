@@ -1886,15 +1886,28 @@ function togglePin() { return onTop() ? unpinWindow() : pinTab(); }
 // ======================================================================
 // files
 // ======================================================================
+const LARGE_FILE_CHARS = 400000;
 async function openPath(p, { activate = true, group = null } = {}) {
   const existing = tabs.find((t) => samePath(t.path, p));
   if (existing) { if (activate) activateTab(existing.id); return existing; }
   let file;
   try { file = await api.readFile(p); } catch (e) { toast(tr('toast.openFileFailed', { name: basename(p) })); return null; }
+  // building the editor for a very large file keeps the window busy for a few seconds:
+  // say so first, and let the notice paint before the work starts
+  let loading = null;
+  if (file.content.length > LARGE_FILE_CHARS) {
+    loading = toast(tr('toast.openingLargeFile', { name: basename(p) }), 120000, null, 'info');
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  }
   // reuse a blank untitled tab instead of piling up tabs
   const cur = active();
   const reuse = cur && !cur.path && !cur.dirty && !cur.md.trim() ? cur : null;
-  const t = await newTab({ path: p, content: file.content, mtime: file.mtime, activate, group, index: reuse ? tabs.indexOf(reuse) + 1 : undefined });
+  let t;
+  try {
+    t = await newTab({ path: p, content: file.content, mtime: file.mtime, activate, group, index: reuse ? tabs.indexOf(reuse) + 1 : undefined });
+  } finally {
+    if (loading) loading.remove();
+  }
   t.diskContent = file.content;
   restorePos(t);
   if (settings.locked.includes(posKey(p))) setLocked(t, true, true);

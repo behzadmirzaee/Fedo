@@ -1167,6 +1167,7 @@ export default {
   'toast.imageSavedOriginalKept': 'تصویر ویرایش‌شده ذخیره شد؛ فایل اصلی دست نخورد',
   'toast.mainWinNotFound': 'پنجره‌ی اصلی پیدا نشد',
   'toast.openFileFailed': 'باز کردن «{name}» انجام نشد',
+  'toast.openingLargeFile': 'در حال باز کردن «{name}»… فایل‌های بزرگ چند ثانیه طول می‌کشند',
   'toast.pathCopied': 'مسیر فایل کپی شد',
   'toast.recentCleared': 'فهرست فایل‌های اخیر پاک شد',
   'toast.renameFailed': 'تغییر نام انجام نشد',

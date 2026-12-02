@@ -34,7 +34,17 @@ const naturalAlign = (schema) => schema.extendSchema((prev) => (ctx) => {
   };
 });
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
-import { editorViewCtx, parserCtx, serializerCtx } from '@milkdown/kit/core';
+import {
+  editorViewCtx, parserCtx, serializerCtx,
+  ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady, SerializerReady,
+  EditorStateReady, PasteRulesReady, EditorViewReady,
+} from '@milkdown/kit/core';
+
+// Milkdown gives every startup stage 3 seconds and then rejects `create()`. Parsing and drawing a
+// very large document (tens of thousands of blocks) takes longer than that, so the tab never opened.
+// The limit only exists to catch a plugin that never finishes, so a generous one is safe.
+for (const timer of [ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady,
+  SerializerReady, EditorStateReady, PasteRulesReady, EditorViewReady]) timer.timeout = 5 * 60 * 1000;
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { closeHistory } from '@milkdown/kit/prose/history';

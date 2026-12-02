@@ -1,0 +1,27 @@
+diff --git a/node_modules/micromark-util-edit-map/dev/index.js b/node_modules/micromark-util-edit-map/dev/index.js
+index ea19c48..5592040 100644
+--- a/node_modules/micromark-util-edit-map/dev/index.js
++++ b/node_modules/micromark-util-edit-map/dev/index.js
+@@ -129,9 +129,6 @@ export class EditMap {
+       events.length = this.map[index][0]
+     }
+ 
+-    vecs.push(events.slice())
+-    events.length = 0
+-
+     let slice = vecs.pop()
+ 
+     while (slice) {
+diff --git a/node_modules/micromark-util-edit-map/index.js b/node_modules/micromark-util-edit-map/index.js
+index 5ddf22c..62951fc 100644
+--- a/node_modules/micromark-util-edit-map/index.js
++++ b/node_modules/micromark-util-edit-map/index.js
+@@ -124,8 +124,6 @@ export class EditMap {
+       // Truncate rest.
+       events.length = this.map[index][0];
+     }
+-    vecs.push(events.slice());
+-    events.length = 0;
+     let slice = vecs.pop();
+     while (slice) {
+       for (const element of slice) {

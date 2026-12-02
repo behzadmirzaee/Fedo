@@ -373,6 +373,7 @@ export function toast(msg, ms = 2200, action = null, kind = null) {
   document.body.append(t);
   clearTimeout(toastT);
   toastT = setTimeout(() => t.remove(), ms);
+  return t;
 }
 
 /**
