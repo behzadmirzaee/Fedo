@@ -1,4 +1,4 @@
-# Fedo - Advanced RTL MD Editor
+# Fedo - Advanced MD Editor
 
 ویرایشگر Markdown دسکتاپ
 
