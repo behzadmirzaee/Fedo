@@ -33,6 +33,8 @@ import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { GroupId } from './ids.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
+import { scrollFade } from './scroll-fade.js';
+import { setSteadyText } from './steady-width.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
@@ -465,9 +467,9 @@ async function openLink(t, href) {
 function showSelectionCount(text) {
   const n = $('#st-sel');
   if (!n) return;
-  if (!text || !text.trim()) { n.textContent = ''; return; }
+  if (!text || !text.trim()) { setSteadyText(n, ''); return; }
   const { words, chars } = countWords(text);
-  n.textContent = tr('status.selection', { words: fa(words), chars: fa(chars) });
+  setSteadyText(n, tr('status.selection', { words: fa(words), chars: fa(chars) }));
 }
 async function insertImageFromDisk(t) {
   const r = await api.pickImage(t.path);
@@ -1204,13 +1206,15 @@ function paintPicker() {
   box.append(
     el('b', {}, tr('split.pickTitle')),
     others.length ? el('span', { class: 'sp-sub' }, tr('split.fromOpenTabs')) : null,
-    others.length ? el('div', { class: 'sp-list' }, others.slice(0, 8).map((t) => el('button', { type: 'button', onclick: () => openSplit(a, t) },
+    others.length ? el('div', { class: 'sp-list' }, others.map((t) => el('button', { type: 'button', onclick: () => openSplit(a, t) },
       el('span', { class: 'ic', html: ICON.file || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, tabTitle(t))))) : null,
     el('div', { class: 'sp-acts' },
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(() => newTab({ activate: false })) }, tr('menu.file.newTab')),
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(async () => { await openDialog(); return null; }) }, tr('split.openFile')),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => endSplit(a.id) }, tr('common.cancel'))),
     el('span', { class: 'sp-hint' }, tr('split.dragHint')));
+  const list = box.querySelector<HTMLElement>('.sp-list');
+  if (list) scrollFade(list);
 }
 /** put each document in its sheet; idempotent, called whenever the active tab, the pair or the room changes */
 function applySplit() {
@@ -2805,13 +2809,18 @@ function onOutlineScrollEnd(e) {
 // status bar, title
 // ======================================================================
 let statusT = null;
+let statusTab = null;
 let savedMsgTimer: number;
 function scheduleStatus() { clearTimeout(statusT); statusT = setTimeout(() => updateStatus(), 250); }
 function updateStatus(savedMsg?) {
   const t = active();
   if (!t) return;
   const { words, chars } = countWords(t.md);
-  $('#st-words').textContent = tr('status.words', { n: fa(words) });
+  const wordsText = tr('status.words', { n: fa(words) });
+  const fewerDigits = wordsText.length < $('#st-words').textContent.length;
+  const switched = statusTab !== t.id;
+  statusTab = t.id;
+  setSteadyText($('#st-words'), wordsText, switched || fewerDigits);
   $('#st-words').title = tr('status.wordsTip', { chars: fa(chars), mins: fa(Math.max(1, Math.round(words / 200))) });
   if (savedMsg) {
     const sv = $('#st-saved');
