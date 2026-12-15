@@ -1,0 +1,24 @@
+diff --git a/node_modules/mdast-util-math/lib/index.js b/node_modules/mdast-util-math/lib/index.js
+index 8f1963a..1a311a1 100644
+--- a/node_modules/mdast-util-math/lib/index.js
++++ b/node_modules/mdast-util-math/lib/index.js
+@@ -184,11 +184,14 @@ export function mathToMarkdown(options) {
+     unsafe: [
+       {character: '\r', inConstruct: 'mathFlowMeta'},
+       {character: '\n', inConstruct: 'mathFlowMeta'},
+-      {
+-        character: '$',
+-        after: single ? undefined : '\\$',
+-        inConstruct: 'phrasing'
+-      },
++      // Fedo: with Pandoc's rules for single `$` (see micromark-extension-math), only a `$` that
++      // could open math (not before space or a digit) or close it (after non-space) needs escaping
++      ...(single
++        ? [
++            {character: '$', after: '[^\\s\\d]', inConstruct: 'phrasing'},
++            {character: '$', before: '\\S', after: '(?:\\D|$)', inConstruct: 'phrasing'}
++          ]
++        : [{character: '$', after: '\\$', inConstruct: 'phrasing'}]),
+       {character: '$', inConstruct: 'mathFlowMeta'},
+       {atBreak: true, character: '$', after: '\\$'}
+     ],

@@ -9,6 +9,8 @@ import { textColorPlugins } from './textcolor.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
+import { splitFrontMatter, joinFrontMatter } from './front-matter.js';
+import { frontMatterDocSchema, frontMatterView, docFrontMatter, setDocFrontMatter } from './front-matter-editor.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -506,9 +508,10 @@ function keepImageAlt(ctx) {
  */
 export async function createEditor(root, markdownText, hooks) {
   const SLASH = slashConfig();
+  const { frontMatter, body } = splitFrontMatter(markdownText);
   const crepe = new Crepe({
     root,
-    defaultValue: markdownText,
+    defaultValue: body,
     features: { [Crepe.Feature.AI]: false, [Crepe.Feature.TopBar]: false },
     featureConfigs: {
       [Crepe.Feature.Placeholder]: { text: SLASH.placeholder, mode: 'block' },
@@ -603,18 +606,34 @@ export async function createEditor(root, markdownText, hooks) {
   });
   crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
+  crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);
   // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
   // Fedo does not use the stored ids (headings still get one when drawn, from their text)
   await crepe.editor.remove(syncHeadingIdPlugin);
   crepe.on((api) => {
-    api.markdownUpdated((_ctx, md) => hooks.onChange(md));
+    api.markdownUpdated((ctx, md) => {
+      if (!quietEditors.has(crepe)) hooks.onChange(joinFrontMatter(docFrontMatter(ctx.get(editorViewCtx).state), md));
+    });
     api.selectionUpdated(() => hooks.onSelection && hooks.onSelection());
   });
   await crepe.create();
+  quietly(crepe, () => setDocFrontMatter(getView(crepe), frontMatter, false));
   mermaidPreviewOnly(root);
   return crepe;
+}
+
+// editors whose own loading steps must not count as the user's changes
+const quietEditors = new WeakSet<Crepe>();
+function quietly(crepe: Crepe, run: () => void) {
+  quietEditors.add(crepe);
+  try { run(); } finally { quietEditors.delete(crepe); }
+}
+
+/** The whole file: front matter as it was read, then Milkdown's Markdown of the page */
+export function documentMarkdown(crepe: Crepe): string {
+  return joinFrontMatter(docFrontMatter(getView(crepe).state), crepe.getMarkdown());
 }
 
 export function getView(crepe) {
@@ -649,8 +668,13 @@ export function parseMarkdown(crepe, md) {
   return crepe.editor.ctx.get(parserCtx)(md);
 }
 
+/** Replace the whole file (front matter included) */
 export function setMarkdown(crepe, md) {
-  crepe.editor.action(replaceAll(md, true));
+  const { frontMatter, body } = splitFrontMatter(md);
+  // with front matter, only the second step (setting it back on the new document) reports the change
+  if (frontMatter) quietly(crepe, () => crepe.editor.action(replaceAll(body, true)));
+  else crepe.editor.action(replaceAll(body, true));
+  setDocFrontMatter(getView(crepe), frontMatter, false);
 }
 
 export function getEditorHTML(crepe) {

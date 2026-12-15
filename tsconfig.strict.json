@@ -13,6 +13,7 @@
     "renderer/src/dom.ts",
     "renderer/src/fedora-types.ts",
     "renderer/src/fonts.ts",
+    "renderer/src/front-matter.ts",
     "renderer/src/fuzzy.ts",
     "renderer/src/heading-nav.ts",
     "renderer/src/i18n.ts",
