@@ -456,7 +456,7 @@ export default {
   'editor.code.preview': 'Preview',
   'editor.code.searchLang': 'Search language…',
   'editor.frontMatter.add': 'Add property',
-  'editor.frontMatter.invalidKey': 'Property names can use English letters, digits, spaces and _ . - only',
+  'editor.frontMatter.invalidKey': 'Property names can use letters, digits, spaces and _ . - only',
   'editor.frontMatter.keyPlaceholder': 'Property name',
   'editor.frontMatter.remove': 'Remove property',
   'editor.frontMatter.sourceOnly': 'Edit this value in source view (Ctrl+/)',

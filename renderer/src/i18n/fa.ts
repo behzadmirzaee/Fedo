@@ -456,7 +456,7 @@ export default {
   'editor.code.preview': 'پیش‌نمایش',
   'editor.code.searchLang': 'جستجوی زبان…',
   'editor.frontMatter.add': 'افزودن ویژگی',
-  'editor.frontMatter.invalidKey': 'نام ویژگی فقط حروف انگلیسی، عدد، فاصله و _ . - می‌پذیرد',
+  'editor.frontMatter.invalidKey': 'نام ویژگی فقط حرف، عدد، فاصله و _ . - می‌پذیرد',
   'editor.frontMatter.keyPlaceholder': 'نام ویژگی',
   'editor.frontMatter.remove': 'حذف ویژگی',
   'editor.frontMatter.sourceOnly': 'این مقدار را در نمای کد (Ctrl+/) ویرایش کنید',

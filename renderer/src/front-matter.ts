@@ -28,8 +28,8 @@ interface ParsedEntry {
 
 const OPENING = /^\uFEFF?---[ \t]*$/;
 const CLOSING = /^(?:---|\.\.\.)[ \t]*$/;
-const KEY = /^[A-Za-z0-9_][\w .-]*$/;
-const KEY_LINE = /^([A-Za-z0-9_][\w .-]*?)[ \t]*:(?:[ \t]+(.*))?$/;
+const KEY = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .\u200c-]*$/u;
+const KEY_LINE = /^([\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .\u200c-]*?)[ \t]*:(?:[ \t]+(.*))?$/u;
 const NESTED_LINE = /^(?:[ \t]+\S|-(?:[ \t]|$))/;
 const LIST_ITEM = /^([ \t]*-[ \t]+)(.*)$/;
 const COMMENT_LINE = /^#/;
@@ -154,7 +154,7 @@ export function frontMatterEntries(frontMatter: string): FrontMatterEntry[] {
   return parseEntries(linesWithEnds(frontMatter)).map(({ key, value, kind }) => ({ key, value, editable: kind !== 'other' }));
 }
 
-/** A key that keeps the front matter recognisable: Latin letters, digits, `_ . -` and spaces, no colon */
+/** A key that keeps the front matter recognisable: letters (Persian too), digits, `_ . -`, spaces and ZWNJ; no colon */
 export function isValidFrontMatterKey(key: string): boolean {
   return KEY.test(key.trim());
 }
