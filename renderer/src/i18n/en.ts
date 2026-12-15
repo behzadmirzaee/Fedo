@@ -455,6 +455,8 @@ export default {
   'editor.code.noResult': 'No results',
   'editor.code.preview': 'Preview',
   'editor.code.searchLang': 'Search language…',
+  'editor.frontMatter.tip': 'Front matter at the top of the file. To edit it, open source view (Ctrl+/).',
+  'editor.frontMatter.title': 'File properties',
   'editor.heading': 'Heading {n}',
   'editor.image.caption': 'Image caption',
   'editor.image.pasteUrl': 'Paste image URL…',

@@ -205,3 +205,44 @@ html.kbd-fa .milkdown .ProseMirror > p.crepe-placeholder::before { content: 'ا�
   white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .nv-raw-html-t:focus { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
 .nv-raw-html.ProseMirror-selectednode .nv-raw-html-t { background: var(--sel); }
+
+/* ---------- front matter: read-only properties above the page ---------- */
+.wysiwyg > .fm-box {
+  max-width: var(--page-width, 860px);
+  margin: 0 auto;
+  padding: 36px 64px 0;
+  box-sizing: border-box;
+  font-family: var(--font-ui, inherit);
+  font-size: 0.86em;
+  color: var(--muted);
+}
+.wysiwyg > .fm-box > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+.wysiwyg > .fm-box > summary::-webkit-details-marker { display: none; }
+.wysiwyg > .fm-box > summary::before { content: '›'; display: inline-block; transition: transform 0.15s ease; }
+.wysiwyg[dir='rtl'] > .fm-box > summary::before { content: '‹'; }
+.wysiwyg > .fm-box[open] > summary::before { transform: rotate(-90deg); }
+.wysiwyg[dir='rtl'] > .fm-box[open] > summary::before { transform: rotate(90deg); }
+.wysiwyg > .fm-box > summary:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+.wysiwyg > .fm-box > table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  table-layout: fixed;
+}
+.wysiwyg > .fm-box td { padding: 6px 12px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--fg); user-select: text; }
+.wysiwyg > .fm-box tr:first-child td { border-top: 0; }
+.wysiwyg > .fm-box td.fm-key { width: 28%; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.wysiwyg.has-fm .milkdown .ProseMirror { padding-top: 20px; }

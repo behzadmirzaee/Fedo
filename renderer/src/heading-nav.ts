@@ -5,6 +5,7 @@
  * Left steps to the previous heading and right to the next, in document order.
  * Up and down stay free so the page can still scroll.
  */
+import { splitFrontMatter } from './front-matter.js';
 
 /** Keys typed at least this close together belong to one heading number. */
 export const HEADING_DIGIT_GAP_MS = 500;
@@ -141,7 +142,8 @@ export function sourceHeadings(md: string): MdHeading[] {
   const out: MdHeading[] = [];
   const lines = md.split('\n');
   let inCode = false;
-  for (let i = 0; i < lines.length; i++) {
+  const frontMatterLines = splitFrontMatter(md).frontMatter.split('\n').length - 1;
+  for (let i = frontMatterLines; i < lines.length; i++) {
     const line = lines[i];
     if (line == null) continue;
     if (/^\s*(```|~~~)/.test(line)) { inCode = !inCode; continue; }

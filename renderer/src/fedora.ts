@@ -12,7 +12,7 @@ import { $prose } from '@milkdown/kit/utils';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { Slice } from '@milkdown/kit/prose/model';
 import { el, ICON, modal, fa, relTime } from './ui.js';
-import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown } from './editor.js';
+import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
@@ -948,7 +948,7 @@ async function runEdit(t, range, action, preset = null) {
 async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
   let hist = null;
   if (t.path) {
-    const r = await C.api.historyAdd(t.path, t.crepe.getMarkdown(), 'auto').catch(() => null);
+    const r = await C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'auto').catch(() => null);
     hist = r && r.id;
   }
   const view = getView(t.crepe);
@@ -963,7 +963,7 @@ async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
   view.focus();
   persistMarks(t);
   C.marksChanged(t);
-  if (t.path) C.api.historyAdd(t.path, t.crepe.getMarkdown(), 'ai', cmd).catch(() => {});
+  if (t.path) C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'ai', cmd).catch(() => {});
 }
 
 // ---------- answers ----------
@@ -2133,7 +2133,7 @@ function reviewBar(t, rv) {
 function finishHistory(t, rv) {
   if (rv.histDone || !rv.accepted || !t.path) return;
   rv.histDone = true;
-  C.api.historyAdd(t.path, t.crepe.getMarkdown(), 'ai', rv.cmd).catch(() => {});
+  C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'ai', rv.cmd).catch(() => {});
 }
 function endReview(t) {
   const rv = reviewRun.get(t);
@@ -2169,7 +2169,7 @@ async function runReview(t, action, presetMd = null) {
   const groups = presetMd != null ? [{ from: 0, to: doc.content.size }] : blockGroups(doc);
   if (!groups.length) { C.toast(tr('ai.review.noText'), 'info'); return; }
   let hist = null;
-  if (t.path) { const r = await C.api.historyAdd(t.path, t.crepe.getMarkdown(), 'auto').catch(() => null); hist = r && r.id; }
+  if (t.path) { const r = await C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'auto').catch(() => null); hist = r && r.id; }
   const ids = groups.map((_g, i) => 'g' + i);
   view.dispatch(view.state.tr.setMeta(reviewKey, { items: [], groups: groups.map((g, i) => ({ id: ids[i], from: g.from, to: g.to })), cur: null }).setMeta('addToHistory', false));
   const rv: Review = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, found: 0, cancel: null };

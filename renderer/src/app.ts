@@ -1,7 +1,7 @@
 // Neveshtar renderer: tabs, files, sidebar, themes, settings, shortcuts
 import { insert } from '@milkdown/kit/utils';
 import {
-  createEditor, setMarkdown, getView, headingsFromView, jumpTo,
+  createEditor, setMarkdown, documentMarkdown, getView, headingsFromView, jumpTo,
   createSource, setForcedDir, sourceHeadings, setMermaidDark, getEditorHTML, dirOfText, headingBackspace,
   readOnlyComp,
 } from './editor.js';
@@ -352,7 +352,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     e.preventDefault(); e.stopPropagation();
     openLink(t, a.getAttribute('href'));
   }, true);
-  t.md = t.crepe.getMarkdown();
+  t.md = documentMarkdown(t.crepe);
   t.baseline = t.md;
   t.lastSnap = t.md;
   if (path) loadMarks(t);
@@ -2322,7 +2322,7 @@ function setContent(t, md, { asSaved = false } = {}) {
     t.cm.dispatch({ changes: { from: 0, to: t.cm.state.doc.length, insert: md } });
   } else {
     setMarkdown(t.crepe, md);
-    t.md = t.crepe.getMarkdown();
+    t.md = documentMarkdown(t.crepe);
   }
   if (asSaved) t.baseline = t.md;
   contentChanged(t, t.mode === 'source' ? md : t.md);
@@ -2429,10 +2429,10 @@ function setMode(t, mode) {
     const text = t.cm.state.doc.toString();
     t.mode = 'wysiwyg';
     t.pane.classList.remove('source-mode');
-    if (text !== t.crepe.getMarkdown()) {
+    if (text !== documentMarkdown(t.crepe)) {
       const wasBaseline = text === t.baseline;
       setMarkdown(t.crepe, text);
-      t.md = t.crepe.getMarkdown();
+      t.md = documentMarkdown(t.crepe);
       if (wasBaseline) t.baseline = t.md;
       contentChanged(t, t.md);
     }

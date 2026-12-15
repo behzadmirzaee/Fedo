@@ -1,10 +1,11 @@
 // Pure text helpers for Markdown: no DOM, no app state.
+import { splitFrontMatter } from './front-matter.js';
 
 /**
  * Words and visible characters of a document; code blocks, images and link targets are not counted.
  */
 export function countWords(md: string): { words: number; chars: number } {
-  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
+  const text = splitFrontMatter(md).body.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
   const words = (text.match(/[\p{L}\p{N}‌'’]+/gu) || []).length;
   const chars = text.replace(/\s/g, '').length;
   return { words, chars };

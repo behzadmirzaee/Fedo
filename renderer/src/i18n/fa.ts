@@ -455,6 +455,8 @@ export default {
   'editor.code.noResult': 'نتیجه‌ای یافت نشد',
   'editor.code.preview': 'پیش‌نمایش',
   'editor.code.searchLang': 'جستجوی زبان…',
+  'editor.frontMatter.tip': 'اطلاعات بالای فایل (Front Matter). برای ویرایش، نمای کد (Ctrl+/) را باز کنید.',
+  'editor.frontMatter.title': 'ویژگی‌های فایل',
   'editor.heading': 'تیتر {n}',
   'editor.image.caption': 'توضیح تصویر',
   'editor.image.pasteUrl': 'نشانی تصویر را بچسبانید…',
