@@ -1,0 +1,127 @@
+diff --git a/node_modules/micromark-extension-math/dev/lib/math-text.js b/node_modules/micromark-extension-math/dev/lib/math-text.js
+index 808814f..1a5bf27 100644
+--- a/node_modules/micromark-extension-math/dev/lib/math-text.js
++++ b/node_modules/micromark-extension-math/dev/lib/math-text.js
+@@ -42,6 +42,8 @@ export function mathText(options) {
+     let size
+     /** @type {Token} */
+     let token
++    // Fedo: Pandoc rules for single `$`, so prices like `$10 … $20` stay text
++    let afterWhitespace = false
+ 
+     return start
+ 
+@@ -88,6 +90,9 @@ export function mathText(options) {
+         return nok(code)
+       }
+ 
++      if (sizeOpen === 1 && (code === codes.eof || code === codes.space || markdownLineEnding(code))) {
++        return nok(code)
++      }
+       effects.exit('mathTextSequence')
+       return between(code)
+     }
+@@ -118,6 +123,7 @@ export function mathText(options) {
+         effects.enter('space')
+         effects.consume(code)
+         effects.exit('space')
++        afterWhitespace = true
+         return between
+       }
+ 
+@@ -125,6 +131,7 @@ export function mathText(options) {
+         effects.enter(types.lineEnding)
+         effects.consume(code)
+         effects.exit(types.lineEnding)
++        afterWhitespace = true
+         return between
+       }
+ 
+@@ -155,6 +162,7 @@ export function mathText(options) {
+       }
+ 
+       effects.consume(code)
++      afterWhitespace = false
+       return data
+     }
+ 
+@@ -178,7 +186,7 @@ export function mathText(options) {
+       }
+ 
+       // Done!
+-      if (size === sizeOpen) {
++      if (size === sizeOpen && !(sizeOpen === 1 && (afterWhitespace || (code !== codes.eof && code >= 48 && code <= 57)))) {
+         effects.exit('mathTextSequence')
+         effects.exit('mathText')
+         return ok(code)
+@@ -186,6 +194,7 @@ export function mathText(options) {
+ 
+       // More or less accents: mark as data.
+       token.type = 'mathTextData'
++      afterWhitespace = false
+       return data(code)
+     }
+   }
+diff --git a/node_modules/micromark-extension-math/lib/math-text.js b/node_modules/micromark-extension-math/lib/math-text.js
+index 232f631..8a1718e 100644
+--- a/node_modules/micromark-extension-math/lib/math-text.js
++++ b/node_modules/micromark-extension-math/lib/math-text.js
+@@ -37,6 +37,8 @@ export function mathText(options) {
+     let size;
+     /** @type {Token} */
+     let token;
++    // Fedo: Pandoc rules for single `$`, so prices like `$10 … $20` stay text
++    let afterWhitespace = false;
+     return start;
+ 
+     /**
+@@ -79,6 +81,9 @@ export function mathText(options) {
+       if (sizeOpen < 2 && !single) {
+         return nok(code);
+       }
++      if (sizeOpen === 1 && (code === null || code === 32 || markdownLineEnding(code))) {
++        return nok(code);
++      }
+       effects.exit('mathTextSequence');
+       return between(code);
+     }
+@@ -108,12 +113,14 @@ export function mathText(options) {
+         effects.enter('space');
+         effects.consume(code);
+         effects.exit('space');
++        afterWhitespace = true;
+         return between;
+       }
+       if (markdownLineEnding(code)) {
+         effects.enter("lineEnding");
+         effects.consume(code);
+         effects.exit("lineEnding");
++        afterWhitespace = true;
+         return between;
+       }
+ 
+@@ -138,6 +145,7 @@ export function mathText(options) {
+         return between(code);
+       }
+       effects.consume(code);
++      afterWhitespace = false;
+       return data;
+     }
+ 
+@@ -161,7 +169,7 @@ export function mathText(options) {
+       }
+ 
+       // Done!
+-      if (size === sizeOpen) {
++      if (size === sizeOpen && !(sizeOpen === 1 && (afterWhitespace || (code !== null && code >= 48 && code <= 57)))) {
+         effects.exit('mathTextSequence');
+         effects.exit('mathText');
+         return ok(code);
+@@ -169,6 +177,7 @@ export function mathText(options) {
+ 
+       // More or less accents: mark as data.
+       token.type = 'mathTextData';
++      afterWhitespace = false;
+       return data(code);
+     }
+   }
