@@ -9,7 +9,8 @@ import { textColorPlugins } from './textcolor.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
-import { splitFrontMatter, joinFrontMatter, frontMatterEntries } from './front-matter.js';
+import { splitFrontMatter, joinFrontMatter } from './front-matter.js';
+import { frontMatterBox, type FrontMatterFocus } from './front-matter-box.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -615,48 +616,36 @@ export async function createEditor(root, markdownText, hooks) {
     api.selectionUpdated(() => hooks.onSelection && hooks.onSelection());
   });
   frontMatters.set(crepe, frontMatter);
+  frontMatterListeners.set(crepe, (md) => hooks.onChange(md));
   await crepe.create();
   setFrontMatter(crepe, root, frontMatter);
   mermaidPreviewOnly(root);
   return crepe;
 }
 
-// Milkdown has no front matter; it is kept aside as written and shown above the page, read-only
+// Milkdown has no front matter; it is kept aside as written and shown above the page as a properties box
 const frontMatters = new WeakMap<Crepe, string>();
 const frontMatterRoots = new WeakMap<Crepe, HTMLElement>();
+const frontMatterListeners = new WeakMap<Crepe, (md: string) => void>();
 
-function frontMatterBox(frontMatter: string): HTMLDetailsElement {
-  const entries = frontMatterEntries(frontMatter);
-  const box = document.createElement('details');
-  box.className = 'fm-box';
-  box.title = tr('editor.frontMatter.tip');
-  const summary = document.createElement('summary');
-  summary.textContent = `${tr('editor.frontMatter.title')} · ${fa(entries.length)}`;
-  const table = document.createElement('table');
-  table.dir = 'ltr';
-  for (const { key, value } of entries) {
-    const row = table.insertRow();
-    const k = row.insertCell();
-    k.className = 'fm-key';
-    k.textContent = key;
-    const v = row.insertCell();
-    v.dir = 'auto';
-    v.textContent = value;
-  }
-  box.append(summary, table);
-  return box;
-}
-
-function setFrontMatter(crepe: Crepe, root: HTMLElement, frontMatter: string) {
+function setFrontMatter(crepe: Crepe, root: HTMLElement, frontMatter: string, focus?: FrontMatterFocus) {
   frontMatters.set(crepe, frontMatter);
   frontMatterRoots.set(crepe, root);
-  const wasOpen = root.querySelector<HTMLDetailsElement>(':scope > .fm-box')?.open ?? false;
-  root.querySelector(':scope > .fm-box')?.remove();
+  const old = root.querySelector<HTMLDetailsElement>(':scope > .fm-box');
+  const open = old?.open ?? true;
+  old?.remove();
   root.classList.toggle('has-fm', frontMatter !== '');
   if (!frontMatter) return;
-  const box = frontMatterBox(frontMatter);
-  box.open = wasOpen;
+  const box = frontMatterBox(frontMatter, (next, nextFocus) => editFrontMatter(crepe, next, nextFocus), focus);
+  box.open = open;
   root.prepend(box);
+}
+
+function editFrontMatter(crepe: Crepe, frontMatter: string, focus?: FrontMatterFocus) {
+  const root = frontMatterRoots.get(crepe);
+  if (!root || frontMatter === frontMatters.get(crepe)) return;
+  setFrontMatter(crepe, root, frontMatter, focus);
+  frontMatterListeners.get(crepe)?.(documentMarkdown(crepe));
 }
 
 /** The whole file: front matter as it was read, then Milkdown's Markdown of the page */
