@@ -4,7 +4,7 @@ import { autoPair, pairBackspace, pasteBehaviour, ltrIslands, changedBlocks } fr
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
-import { imageBlockSchema } from '@milkdown/kit/component/image-block';
+import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
 import { listOrderAfterUiEvents } from './list-order.js';
@@ -464,6 +464,34 @@ function slashConfig() {
 // `![chart](a.png)` was saved as `![1.00](a.png)`. Here the alt text is kept as alt text; only a value that
 // looks like a ratio Fedo itself saved (e.g. 0.75) is read as one.
 const SAVED_RATIO = /^\d{1,2}\.\d{2}$/;
+// the empty image block's card (patches/@milkdown+components): texts Crepe's own options don't cover
+function imageCardLabels(ctx) {
+  ctx.update(imageBlockConfig.key, (prev) => ({
+    ...prev,
+    nvLabels: {
+      title: tr('editor.image.cardTitle'), hint: tr('editor.image.cardHint'), drop: tr('editor.image.cardDrop'),
+      loading: tr('editor.image.cardLoading'), saved: tr('editor.image.cardSaved'), or: tr('editor.image.or'),
+      remove: tr('editor.image.removeBlock'), bad: tr('editor.image.badUrl'),
+    },
+  }));
+}
+/** The card's ✕ button or Esc in its empty link field removes the empty image block. */
+function removeImageBlockOn(root: HTMLElement, view: () => ProseView) {
+  root.addEventListener('nv-image-remove', (e) => {
+    const v = view();
+    const blk = e.target instanceof Element ? e.target.closest('.milkdown-image-block') : null;
+    if (!blk) return;
+    let pos: number;
+    try { pos = v.posAtDOM(blk, 0); } catch { return; }
+    const $p = v.state.doc.resolve(pos);
+    const at = $p.nodeAfter && $p.nodeAfter.type.name === 'image-block' ? pos : $p.before();
+    const node = v.state.doc.nodeAt(at);
+    if (!node || node.type.name !== 'image-block') return;
+    const tr0 = v.state.tr.delete(at, at + node.nodeSize);
+    v.dispatch(tr0.setSelection(TextSelection.near(tr0.doc.resolve(Math.max(0, at - 1)), -1)).scrollIntoView());
+    v.focus();
+  });
+}
 function keepImageAlt(ctx) {
   ctx.update(imageBlockSchema.key, (prev) => (c) => {
     const base = prev(c);
@@ -539,10 +567,11 @@ export async function createEditor(root, markdownText, hooks) {
         inlineUploadButton: tr('editor.image.upload'),
         inlineUploadPlaceholderText: tr('editor.image.pasteUrl'),
         inlineConfirmButton: tr('common.accept'),
-        blockUploadButton: tr('editor.image.uploadFile'),
-        blockUploadPlaceholderText: tr('editor.image.pasteUrl'),
+        blockImageIcon: ICON.image,
+        blockUploadButton: tr('editor.image.pickFile'),
+        blockUploadPlaceholderText: tr('editor.image.urlPlaceholder'),
         blockCaptionPlaceholderText: tr('editor.image.caption'),
-        blockConfirmButton: tr('common.accept'),
+        blockConfirmButton: tr('editor.image.add'),
       },
       [Crepe.Feature.CodeMirror]: {
         theme: codeBlockExtras,
@@ -607,6 +636,7 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);
+  crepe.editor.config(imageCardLabels);
   // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
   // Fedo does not use the stored ids (headings still get one when drawn, from their text)
   await crepe.editor.remove(syncHeadingIdPlugin);
@@ -619,6 +649,7 @@ export async function createEditor(root, markdownText, hooks) {
   await crepe.create();
   quietly(crepe, () => setDocFrontMatter(getView(crepe), frontMatter, false));
   mermaidPreviewOnly(root);
+  removeImageBlockOn(root, () => getView(crepe));
   return crepe;
 }
 

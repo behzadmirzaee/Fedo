@@ -1,3 +1,152 @@
+diff --git a/node_modules/@milkdown/components/lib/image-block/index.js b/node_modules/@milkdown/components/lib/image-block/index.js
+index 04e3d5e..ec789bd 100644
+--- a/node_modules/@milkdown/components/lib/image-block/index.js
++++ b/node_modules/@milkdown/components/lib/image-block/index.js
+@@ -239,6 +239,10 @@ const ImageInput = defineComponent({
+     onImageLoadError: {
+       type: Function,
+       required: false
++    },
++    labels: {
++      type: Object,
++      required: false
+     }
+   },
+   setup({
+@@ -251,7 +255,8 @@ const ImageInput = defineComponent({
+     confirmButton,
+     uploadPlaceholderText,
+     className,
+-    onImageLoadError
++    onImageLoadError,
++    labels
+   }) {
+     var _a, _b;
+     const focusLinkInput = ref(false);
+@@ -289,47 +294,74 @@ const ImageInput = defineComponent({
+         console.error(err);
+       });
+     };
++    // Fedo: the empty image block is a card (pick a file, drop one, or paste a link) instead of Crepe's one-line bar
++    const L = Object.assign({ title: "Add an image", hint: "Drag it here, or paste", drop: "Drop to add it", loading: "Bringing the image…", saved: "It is saved in the assets folder next to the document", or: "or", remove: "Remove", bad: "No image found at this link." }, labels || {});
++    const dragging = ref(false);
++    const uploading = ref(false);
++    const bad = ref(false);
++    const upload = (file) => {
++      if (!file || !/^image\//.test(file.type)) return;
++      uploading.value = true;
++      onUpload(file).then((url) => {
++        uploading.value = false;
++        if (url) setLink(url);
++      }).catch((err) => {
++        uploading.value = false;
++        console.error(err);
++      });
++    };
++    const remove = (e) => {
++      e.currentTarget.dispatchEvent(new CustomEvent("nv-image-remove", { bubbles: true }));
++    };
++    const icon = (d) => h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, h("path", { d }));
+     return () => {
+-      return /* @__PURE__ */ h("div", { class: clsx("image-edit", className) }, /* @__PURE__ */ h(Icon, { icon: imageIcon, class: "image-icon" }), /* @__PURE__ */ h("div", { class: clsx("link-importer", focusLinkInput.value && "focus") }, /* @__PURE__ */ h(
+-        "input",
+-        {
+-          id: linkId,
+-          ref: linkInputRef,
+-          draggable: "true",
+-          onDragstart: (e) => {
+-            e.preventDefault();
+-            e.stopPropagation();
+-          },
+-          disabled: readonly.value,
+-          class: "link-input-area",
+-          value: currentLink.value,
+-          onInput: onEditLink,
+-          onKeydown,
+-          onFocus: () => focusLinkInput.value = true,
+-          onBlur: () => focusLinkInput.value = false
+-        }
+-      ), !hidePlaceholder.value && /* @__PURE__ */ h("div", { class: "placeholder" }, /* @__PURE__ */ h(
+-        "input",
+-        {
+-          disabled: readonly.value,
+-          class: "hidden",
+-          id: fileInputId,
+-          type: "file",
+-          accept: "image/*",
+-          onChange: onUploadFile
+-        }
+-      ), /* @__PURE__ */ h("label", { class: "uploader", for: fileInputId }, /* @__PURE__ */ h(Icon, { icon: uploadButton })), /* @__PURE__ */ h("span", { class: "text", onClick: () => {
+-        var _a2;
+-        return (_a2 = linkInputRef.value) == null ? void 0 : _a2.focus();
+-      } }, uploadPlaceholderText))), currentLink.value && /* @__PURE__ */ h(Fragment, null, /* @__PURE__ */ h("div", { class: "image-preview" }, /* @__PURE__ */ h(
+-        "img",
+-        {
+-          src: currentLink.value,
+-          alt: "",
+-          onError: (e) => Promise.resolve(onImageLoadError == null ? void 0 : onImageLoadError(e)).catch(() => {
+-          })
++      const busy = uploading.value;
++      return h("div", {
++        class: clsx("image-edit", "nv-img-card", className, dragging.value && "nv-drag", bad.value && "nv-bad"),
++        onDragover: (e) => { if (readonly.value) return; e.preventDefault(); e.stopPropagation(); dragging.value = true; },
++        onDragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) dragging.value = false; },
++        onDrop: (e) => {
++          var _a2;
++          dragging.value = false;
++          const file = (_a2 = e.dataTransfer) == null ? void 0 : _a2.files[0];
++          if (!file || readonly.value) return;
++          e.preventDefault(); e.stopPropagation();
++          upload(file);
+         }
+-      )), /* @__PURE__ */ h("div", { class: "confirm", onClick: () => onConfirmLinkInput() }, /* @__PURE__ */ h(Icon, { icon: confirmButton }))));
++      },
++        h("button", { type: "button", class: "nv-ic-x", title: L.remove, "aria-label": L.remove, onClick: remove }, icon("M6.5 6.5l11 11M17.5 6.5l-11 11")),
++        h("div", { class: "nv-ic-tile" }, busy ? h("span", { class: "nv-ic-spin" }) : h(Icon, { icon: imageIcon, class: "image-icon" })),
++        h("div", { class: "nv-ic-title" }, busy ? L.loading : dragging.value ? L.drop : L.title),
++        busy || dragging.value ? h("div", { class: "nv-ic-hint" }, L.saved) : h("div", { class: "nv-ic-hint" }, L.hint, " ", h("span", { class: "nv-ic-kb", dir: "ltr" }, h("kbd", null, "Ctrl"), h("kbd", null, "V"))),
++        busy || dragging.value ? null : h("div", { class: "nv-ic-acts" },
++          h("input", { disabled: readonly.value, class: "hidden", id: fileInputId, type: "file", accept: "image/*", onChange: (e) => { var _a2; upload((_a2 = e.target.files) == null ? void 0 : _a2[0]); } }),
++          h("label", { class: "nv-ic-pick", for: fileInputId }, icon("M21.42 15.73C21.42 19.31 19.31 21.42 15.73 21.42H7.95C4.36 21.42 2.25 19.31 2.25 15.73V7.93C2.25 4.36 3.56 2.25 7.14 2.25H9.14C9.86 2.25 10.54 2.59 10.97 3.16L11.88 4.38C12.31 4.95 12.99 5.29 13.71 5.29H16.54C20.12 5.29 21.45 7.12 21.45 10.77L21.42 15.73ZM7.48 14.46H16.22"), h("span", null, uploadButton)),
++          h("span", { class: "nv-ic-or" }, L.or),
++          h("label", { class: clsx("nv-ic-url", focusLinkInput.value && "focus", currentLink.value && "on") },
++            h("input", {
++              id: linkId,
++              ref: linkInputRef,
++              draggable: "true",
++              onDragstart: (e) => { e.preventDefault(); e.stopPropagation(); },
++              disabled: readonly.value,
++              class: "link-input-area",
++              dir: "ltr",
++              placeholder: uploadPlaceholderText,
++              value: currentLink.value,
++              onInput: (e) => { bad.value = false; onEditLink(e); },
++              onKeydown: (e) => {
++                if (e.key === "Escape" && !currentLink.value) { e.preventDefault(); remove(e); return; }
++                if (e.key === "Enter" && currentLink.value && !bad.value) onKeydown(e);
++              },
++              onFocus: () => focusLinkInput.value = true,
++              onBlur: () => focusLinkInput.value = false
++            }),
++            h("button", { type: "button", class: "nv-ic-go", disabled: !currentLink.value || bad.value || readonly.value, onClick: () => onConfirmLinkInput() }, confirmButton)
++          )
++        ),
++        currentLink.value && !busy ? h("img", { class: "nv-ic-probe", src: currentLink.value, alt: "", onLoad: () => { bad.value = false; }, onError: (e) => { bad.value = true; Promise.resolve(onImageLoadError == null ? void 0 : onImageLoadError(e)).catch(() => {}); } }) : null,
++        bad.value && !busy ? h("div", { class: "nv-ic-bad", role: "alert" }, L.bad) : null
++      );
+     };
+   }
+ });
+@@ -557,7 +589,8 @@ const MilkdownImageBlock = defineComponent({
+             confirmButton: props.config.confirmButton,
+             uploadPlaceholderText: props.config.uploadPlaceholderText,
+             onUpload: props.config.onUpload,
+-            onImageLoadError: props.config.onImageLoadError
++            onImageLoadError: props.config.onImageLoadError,
++            labels: props.config.nvLabels
+           }
+         );
+       }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
 index 5ecaaae..0d94afa 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
