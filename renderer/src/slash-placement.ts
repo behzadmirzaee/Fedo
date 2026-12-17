@@ -1,4 +1,4 @@
-import { offset } from '@floating-ui/dom';
+import { offset, shift } from '@floating-ui/dom';
 import type { Middleware, MiddlewareState, Placement } from '@floating-ui/dom';
 import { scrollFade } from './scroll-fade.js';
 
@@ -21,9 +21,18 @@ function lowestY(): number {
   return bottom - EDGE;
 }
 
-function withSide(placement: Placement, side: 'top' | 'bottom'): Placement {
-  const align = placement.split('-')[1];
-  return align === 'start' || align === 'end' ? `${side}-${align}` : side;
+function caretLineDir(): string | null {
+  const node = window.getSelection()?.anchorNode;
+  const block = node instanceof Element ? node : node?.parentElement;
+  const line = block?.closest('p, h1, h2, h3, h4, h5, h6');
+  return line ? getComputedStyle(line).direction : null;
+}
+
+/** The menu starts where the line starts: an English line in a Persian window opens it from the left. */
+function placementFor(menu: HTMLElement, side: 'top' | 'bottom'): Placement {
+  const lineDir = caretLineDir();
+  const same = !lineDir || lineDir === getComputedStyle(menu).direction;
+  return `${side}-${same ? 'start' : 'end'}`;
 }
 
 function fitSide(state: MiddlewareState): { reset?: { placement: Placement; rects: true } } {
@@ -41,7 +50,7 @@ function fitSide(state: MiddlewareState): { reset?: { placement: Placement; rect
   const room = (side === 'bottom' ? below : above) - chrome;
   const maxList = `${String(Math.max(MIN_LIST, Math.min(MAX_LIST, Math.floor(room))))}px`;
 
-  const placement = withSide(state.placement, side);
+  const placement = placementFor(menu, side);
   const sizeChanged = list.style.maxHeight !== maxList;
   list.style.maxHeight = maxList;
   if (placement === state.placement && !sizeChanged) return {};
@@ -54,5 +63,5 @@ function fitSide(state: MiddlewareState): { reset?: { placement: Placement; rect
  */
 export function slashMenuPlacement(): { floatingUIOptions: { middleware: Middleware[] } } {
   const side: Middleware = { name: 'fedoSlashSide', fn: fitSide };
-  return { floatingUIOptions: { middleware: [side, offset(GAP)] } };
+  return { floatingUIOptions: { middleware: [side, offset(GAP), shift({ padding: EDGE })] } };
 }
