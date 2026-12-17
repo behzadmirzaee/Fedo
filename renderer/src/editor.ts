@@ -245,8 +245,13 @@ function dirDecos(doc, from, to, force) {
   return decos;
 }
 
-// ---------- a click never scrolls the page by itself ----------
+// ---------- a click or a drag-selection never scrolls the page by itself ----------
 let lastPointer = 0;
+let pointerHeld = false;
+const releasePointer = () => { if (pointerHeld) lastPointer = Date.now(); pointerHeld = false; };
+// a mouseup outside the window may never arrive, so a key press or leaving the window also ends the drag
+for (const type of ['mouseup', 'pointercancel', 'keydown']) document.addEventListener(type, releasePointer, true);
+window.addEventListener('blur', releasePointer);
 /**
  * Raw HTML that isn't a colour (e.g. «<h1 class="x">…</h1>») is a single atom node in the editor, so any
  * drag selected all of it (#36). It is drawn as its own small text field instead: part of it can be
@@ -330,10 +335,10 @@ const rawHtmlView = $prose(() => new Plugin({
 const noPointerScroll = $prose(() => new Plugin({
   key: new PluginKey('nv-no-pointer-scroll'),
   props: {
-    handleDOMEvents: { mousedown: () => { lastPointer = Date.now(); return false; } },
-    // ProseMirror scrolls the caret into view after a selection change; skip that when the
-    // change came from the mouse (the user already sees where they clicked)
-    handleScrollToSelection: () => Date.now() - lastPointer < 600,
+    handleDOMEvents: { mousedown: () => { lastPointer = Date.now(); pointerHeld = true; return false; } },
+    // ProseMirror scrolls the caret into view after a selection change; skip that when the change
+    // came from the mouse, also during a long drag-selection (it threw the page back to where the drag began)
+    handleScrollToSelection: () => pointerHeld || Date.now() - lastPointer < 600,
   },
 }));
 
