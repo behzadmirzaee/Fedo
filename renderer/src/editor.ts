@@ -105,7 +105,7 @@ export function dirOfText(text) {
   if (RTL_RE.test(text)) return 'rtl';
   return LETTER_RE.test(text) ? 'ltr' : null;
 }
-const SLASH_ONLY = /^\/[^\p{L}]*$/u;
+const KBD_SIDE_TEXT = /^(\/[^\p{L}]*)?$/u;
 const dirCache = new WeakMap(); // ProseMirror nodes are immutable, so caching by identity is safe
 function dirOfNode(node) {
   if (dirCache.has(node)) return dirCache.get(node);
@@ -240,9 +240,10 @@ function dirDecos(doc, from, to, force) {
         node.forEach((ch) => { if (!ch.isText || !ch.marks.some((m) => m.type.name === 'strong')) { if (!(ch.isText && !ch.text.trim())) allBold = false; } });
         if (allBold) attrs.class = 'nv-pseudo-h';
       }
-      // a line holding only the «/» command has no letters to set its side: it stays where the empty line's
-      // placeholder was (the keyboard language), so typing «/» on an English keyboard doesn't jump to the right
-      if (!d && t === 'paragraph' && SLASH_ONLY.test(node.textContent)) attrs.class = 'nv-kbd-line';
+      // an empty block, or one holding only the «/» command, has no letters to set its side: it starts where the
+      // empty line's placeholder was (the keyboard language), so «/» or a new empty list or heading made on an
+      // English keyboard doesn't jump to the right
+      if (!d && KBD_SIDE_TEXT.test(node.textContent)) attrs.class = 'nv-kbd-line';
       if (attrs.dir || attrs.class) decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
     }
     return !node.isTextblock;
