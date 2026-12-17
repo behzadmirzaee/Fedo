@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('api', {
   copyRelative: inv('file:copy-relative'),
   copyFile: inv('file:copy-to-clipboard'),
   translate: inv('translate:text'),
+  speech: inv('translate:speech'),
   aiKeyInfo: inv('ai:key-info'),
   aiKeySet: inv('ai:key-set'),
   aiModels: inv('ai:models'),

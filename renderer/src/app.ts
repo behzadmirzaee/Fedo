@@ -21,7 +21,8 @@ import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installKeyboardLang } from './kbdlang.js';
-import { openTranslate, closeTranslate, googleSearch, LANGS } from './translate.js';
+import { openTranslate, closeTranslate, googleSearch, LANGS, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
+import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot, settingsSection as fedoraSettings } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
@@ -275,10 +276,17 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
       try { v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(hit.pos)))); } catch {}
     }
     if (t.locked) {
+      // reading the text is still allowed: Google search and translate change nothing
+      const hasSel = !!selectedText(t);
+      const google = hasSel && settings.extGoogle !== false;
+      const translate = hasSel && settings.extTranslate !== false;
       showMenu([
         { label: tr('common.copy'), key: 'Ctrl+C', run: () => api.edit('copy') },
         { label: tr('context.copyPlain'), key: 'Ctrl+Shift+C', run: () => copyPlainText(t) },
         'sep',
+        google ? { icon: GOOGLE_ICON, label: tr('editor.toolbar.google'), run: () => searchSelection(t) } : null,
+        translate ? { icon: TRANSLATE_ICON, label: tr('context.googleTranslate'), key: 'Alt+T', run: () => translateSelection(t) } : null,
+        google || translate ? 'sep' : null,
         { label: tr('safeMode.turnOff'), key: 'F8', run: () => setLocked(t, false) },
       ], e.clientX, e.clientY);
       return;
@@ -289,6 +297,11 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
       ai: aiOn(settings) ? { icon: aiIconHTML(settings), name: aiName(settings), run: () => openFedora(t) } : null,
       translate: settings.extTranslate !== false ? { run: () => translateSelection(t) } : null });
   });
+  attachSafeBar(wys, () => !!t.locked && t.mode === 'wysiwyg', () => ({
+    google: settings.extGoogle !== false ? () => searchSelection(t) : null,
+    translate: settings.extTranslate !== false ? (b) => translateSelection(t, b) : null,
+    copy: () => api.edit('copy'),
+  }));
   // image editor: an «ویرایش» button on hover, and double-click, open it
   wys.addEventListener('mouseover', (e) => {
     const blk = closestFrom(e.target, '.milkdown-image-block');
@@ -1477,6 +1490,7 @@ function translateSelection(t, anchor = null) {
     view: s.v, text: s.text, from: s.from, to: s.to, anchor, api, toast, settings, align: tabAlign(t),
     setSettings: (patch) => updateSettings(patch),
     guard: () => { if (t.locked) { showLockedToast(); return true; } return false; },
+    readOnly: () => !!t.locked,
   });
   return true;
 }
@@ -3847,6 +3861,7 @@ window.addEventListener('blur', () => document.body.classList.remove('ctrl-down'
 // ======================================================================
 function setLocked(t, on, silent = false) {
   t.locked = !!on;
+  if (!t.locked) closeSafeBar();
   try { t.crepe.setReadonly(t.locked); } catch {}
   syncLockView(t);
   t.pane.classList.toggle('locked', t.locked);

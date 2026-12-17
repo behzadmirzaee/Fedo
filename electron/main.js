@@ -689,6 +689,23 @@ ipcMain.handle('translate:text', async (_e, text, sl, tl) => {
     return { ok: false, offline: true, error: String(e && e.message || e) };
   } finally { clearTimeout(timer); }
 });
+// spoken audio (MP3) of a short piece of text, for the translator's listen button
+ipcMain.handle('translate:speech', async (_e, text, lang) => {
+  text = String(text || '').slice(0, 200);
+  if (!text.trim()) return null;
+  const u = new URL('https://translate.googleapis.com/translate_tts');
+  for (const [k, v] of [['client', 'gtx'], ['ie', 'UTF-8'], ['tl', String(lang || 'en')], ['q', text]]) u.searchParams.append(k, v);
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 10000);
+  try {
+    const res = await net.fetch(u.toString(), { signal: ac.signal });
+    if (!res.ok) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.length ? buf : null;
+  } catch {
+    return null;
+  } finally { clearTimeout(timer); }
+});
 // put the file itself on the clipboard, so it can be pasted into Explorer, Telegram, an email…
 ipcMain.handle('file:copy-to-clipboard', async (_e, p) => {
   try { await fsp.access(p); } catch { return false; }

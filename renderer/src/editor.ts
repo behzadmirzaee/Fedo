@@ -9,6 +9,7 @@ import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
 import { listOrderAfterUiEvents } from './list-order.js';
 import { ICON, fa } from './ui.js';
+import { slashMenuPlacement } from './slash-placement.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
 import { splitFrontMatter, joinFrontMatter } from './front-matter.js';
@@ -510,6 +511,7 @@ export async function createEditor(root, markdownText, hooks) {
       [Crepe.Feature.Cursor]: { virtual: false },
       [Crepe.Feature.BlockEdit]: {
         textGroup: SLASH.textGroup, listGroup: SLASH.listGroup, advancedGroup: SLASH.advancedGroup,
+        slashMenu: slashMenuPlacement(),
         // the drag handle sits on the start side of the block: right for Persian, left for English
         blockHandle: {
           getPlacement: ({ active, blockDom }) => {
