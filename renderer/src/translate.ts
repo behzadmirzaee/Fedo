@@ -3,6 +3,8 @@
 // the meaning, so the language pickers and the actions (copy, replace, insert below) stay quiet.
 import { el, ICON } from './ui.js';
 import { t, getLang, langDir } from './i18n.js';
+import { speak } from './speech.js';
+import type { Speech, SpeechState } from './speech.js';
 
 export const GOOGLE_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0C14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3c-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 export const TRANSLATE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h9M7.5 3.5v2M5 5.5c.9 3.2 3.2 5.8 6.5 7.3M10 5.5c-.9 3.2-3.2 5.8-6.5 7.3M12.5 20.5l4-9l4 9M13.8 17.5h5.4"/></svg>';
@@ -11,6 +13,7 @@ const I = {
   replace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h11l-3-3M20 17H9l3 3"/></svg>',
   below: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v10M7 11l5 5l5-5M5 20h14"/></svg>',
   ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>',
 };
 
@@ -67,7 +70,8 @@ export const translateOpen = () => !!card;
 
 /**
  * opts: { view, text, from, to (selection range), settings, setSettings(patch), api, toast, guard() → true when
- *         editing is not allowed, anchor (toolbar button, for toggling) }
+ *         editing is not allowed, readOnly() → true in safe mode (replace / insert stay dimmed),
+ *         anchor (toolbar button, for toggling) }
  */
 export function openTranslate(opts) {
   if (card && card.anchor && card.anchor === opts.anchor) { closeTranslate(); return; }
@@ -95,16 +99,47 @@ export function openTranslate(opts) {
   const closeBtn = el('button', { class: 'tr-ic', title: t('common.close'), 'aria-label': t('common.close'), html: ICON.x });
   const head = el('div', { class: 'tr-head' }, el('div', { class: 'tr-langs' }, fromBtn, swapBtn, toBtn), closeBtn);
   const src = placeText(el('div', { class: 'tr-src' }, text.length > 400 ? text.slice(0, 400) + '…' : text), text, opts.align);
+  // listen: one voice at a time; the source reads in its detected language, the result in the target
+  let voice: { speech: Speech; btn: HTMLElement } | null = null;
+  const stopVoice = () => { if (voice) voice.speech.stop(); };
+  const paintListen = (b: HTMLElement, s: SpeechState) => {
+    b.classList.toggle('on', s === 'play');
+    b.classList.toggle('wait', s === 'wait');
+    b.classList.toggle('na', s === 'na');
+    const busy = s === 'play' || s === 'wait';
+    const label = s === 'na' ? t('translate.noVoice') : busy ? t('translate.stop') : t('translate.listen');
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = s === 'wait' ? '<span class="spin"></span>' : s === 'play' ? '<span class="eq"><i></i><i></i><i></i></span>' : I.speaker;
+  };
+  const listenBtn = (say: () => string, lang: () => string) => {
+    const b = el('button', { class: 'tr-say' });
+    paintListen(b, 'idle');
+    b.addEventListener('click', () => {
+      if (b.classList.contains('na')) return;
+      const mine = voice && voice.btn === b;
+      stopVoice();
+      if (mine) return;
+      const speech = speak(say(), lang(), (q, l) => api.speech(q, l), (s) => {
+        paintListen(b, s);
+        if ((s === 'idle' || s === 'na') && voice && voice.btn === b) voice = null;
+      });
+      voice = { speech, btn: b };
+    });
+    return b;
+  };
+  const srcLang = () => (st.sl === 'auto' ? st.detected || (PERSIAN.test(text) ? 'fa' : 'en') : st.sl);
+  const srcRow = el('div', { class: 'tr-row' }, src, listenBtn(() => text, srcLang));
   const body = el('div', { class: 'tr-body' });
   const gt = el('button', { class: 'tr-gt', title: t('translate.openInGoogle') }, el('span', {}, 'Google Translate'), el('span', { class: 'ic', html: I.ext }));
   const acts = el('span', { class: 'tr-acts' });
   const foot = el('div', { class: 'tr-foot' }, gt, el('span', { class: 'sp' }), acts);
-  const box = el('div', { class: 'tr-card', dir: langDir(), role: 'dialog', 'aria-label': t('translate.title') }, head, src, body, foot);
+  const box = el('div', { class: 'tr-card', dir: langDir(), role: 'dialog', 'aria-label': t('translate.title') }, head, srcRow, body, foot);
   document.body.append(box);
 
   const qa = (icon, label, run) => {
     const b = el('button', { class: 'tr-qa' }, el('span', { class: 'ic', html: icon }), el('span', { class: 'lb' }, label));
-    b.addEventListener('click', () => run(b));
+    b.addEventListener('click', () => { if (!b.classList.contains('off')) run(b); });
     return b;
   };
 
@@ -119,6 +154,7 @@ export function openTranslate(opts) {
     toBtn.setAttribute('aria-expanded', String(st.menu === 'to'));
   };
   const paintBody = () => {
+    if (voice && !srcRow.contains(voice.btn)) stopVoice();
     body.replaceChildren();
     acts.replaceChildren();
     if (st.state === 'loading') {
@@ -132,7 +168,7 @@ export function openTranslate(opts) {
       return;
     }
     const r = st.result;
-    body.append(placeText(el('div', { class: 'tr-out' }, r.text), r.text, opts.align));
+    body.append(el('div', { class: 'tr-row' }, placeText(el('div', { class: 'tr-out' }, r.text), r.text, opts.align), listenBtn(() => r.text, () => st.tl)));
     // only when there is something to show: no lonely alternatives label
     const alts = settings.trAlts !== false ? (r.alts || []).filter((a) => a && a !== r.text).slice(0, 6) : [];
     const chips = alts.map((a) => el('button', { class: 'tr-chip', title: t('common.copy'), onclick: (e) => copyText(a, e.currentTarget, a) }, a));
@@ -145,6 +181,13 @@ export function openTranslate(opts) {
       qa(I.replace, t('translate.replace'), () => replace(r.text)),
       qa(I.below, t('translate.insertBelow'), () => insertBelow(r.text)),
     );
+    if (opts.readOnly && opts.readOnly()) {
+      for (const b of [...acts.children].slice(1)) {
+        b.classList.add('off');
+        b.setAttribute('aria-disabled', 'true');
+        b.setAttribute('title', t('translate.lockedTip'));
+      }
+    }
   };
   const copyText = async (s, b, label?) => {
     try { await navigator.clipboard.writeText(s); } catch { toast(t('translate.copyFailed'), 'err'); return; }
@@ -349,6 +392,7 @@ export function openTranslate(opts) {
   const self = {
     anchor: opts.anchor || null,
     cleanup: () => {
+      stopVoice();
       document.removeEventListener('mousedown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onResize);

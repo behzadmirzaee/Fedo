@@ -91,6 +91,8 @@ interface FedoApi {
   copyRelative(fromDir: string, toDir: string, rels: string[]): Promise<{ copied: number; missing: string[] }>;
   copyFile(path: string): Promise<boolean>;
   translate(text: string, from: string, to: string): Promise<{ ok: boolean; text?: string; src?: string | null; alts?: string[]; error?: string; offline?: boolean }>;
+  /** MP3 bytes of `text` read aloud in `lang`, or null when Google's voice can't be reached */
+  speech(text: string, lang: string): Promise<Uint8Array | null>;
   aiKeyInfo(provider?: string): Promise<{ has: boolean; mask: string }>;
   aiKeySet(provider: string, key: string): Promise<{ has: boolean; mask: string }>;
   aiModels(config: unknown): Promise<unknown>;

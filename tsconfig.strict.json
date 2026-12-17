@@ -25,6 +25,8 @@
     "renderer/src/list-order.ts",
     "renderer/src/scroll-anchor.ts",
     "renderer/src/scroll-fade.ts",
+    "renderer/src/slash-placement.ts",
+    "renderer/src/speech.ts",
     "renderer/src/markdown-text.ts",
     "renderer/src/steady-width.ts",
     "renderer/src/table-selection.ts",

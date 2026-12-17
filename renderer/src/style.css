@@ -187,6 +187,8 @@ html.kbd-en .milkdown .ProseMirror > p.crepe-placeholder { direction: ltr; text-
 html.kbd-en .milkdown .ProseMirror > p.crepe-placeholder::before { content: 'Write here, or press /…'; font-family: 'Segoe UI', var(--font-text); }
 html.kbd-fa .milkdown .ProseMirror > p.crepe-placeholder { direction: rtl; text-align: right; }
 html.kbd-fa .milkdown .ProseMirror > p.crepe-placeholder::before { content: 'اینجا بنویسید، یا / را بزنید…'; font-family: var(--font-text); }
+html.kbd-en .milkdown .ProseMirror .nv-kbd-line { direction: ltr; text-align: left; }
+html.kbd-fa .milkdown .ProseMirror .nv-kbd-line { direction: rtl; text-align: right; }
 
 /* ---------- forced document direction (per tab) ----------
    Every block starts on the forced side; the words inside a line keep their own order (plaintext),
