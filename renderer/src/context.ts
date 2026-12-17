@@ -215,6 +215,12 @@ export function openColorPanel(crepe, anchor, color) {
 }
 
 export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, copyPlain, ai, translate }) {
+  // a submenu's own field (the emoji search) takes focus; give it back so the caret and paste stay in the text
+  const refocusEditor = () => {
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) view(crepe).focus();
+  };
+  const editHere = (op: string) => { view(crepe).focus(); edit(op); };
   const v = view(crepe);
   const st = v.state;
   const inTable = isInTable(st);
@@ -256,13 +262,13 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
 
   showMenu([
     { tiles: [
-      { icon: I.cut, label: tr('common.cut'), title: 'Ctrl+X', disabled: !hasSel, run: () => edit('cut') },
-      { icon: I.copy, label: tr('common.copy'), title: 'Ctrl+C', disabled: !hasSel, run: () => edit('copy') },
-      { icon: I.paste, label: tr('common.paste'), title: 'Ctrl+V', run: () => edit('paste') },
+      { icon: I.cut, label: tr('common.cut'), title: 'Ctrl+X', disabled: !hasSel, run: () => editHere('cut') },
+      { icon: I.copy, label: tr('common.copy'), title: 'Ctrl+C', disabled: !hasSel, run: () => editHere('copy') },
+      { icon: I.paste, label: tr('common.paste'), title: 'Ctrl+V', run: () => editHere('paste') },
       { icon: I.del, label: tr('common.delete'), title: 'Delete', disabled: !hasSel, run: () => { v.dispatch(v.state.tr.deleteSelection()); v.focus(); } },
     ] },
     { icon: I.copyPlain, label: tr('context.copyPlain'), key: 'Ctrl+Shift+C', disabled: !hasSel || !copyPlain, run: () => copyPlain() },
-    { icon: I.pastePlain, label: tr('context.pastePlain'), key: 'Ctrl+Shift+V', run: () => edit('pastePlain') },
+    { icon: I.pastePlain, label: tr('context.pastePlain'), key: 'Ctrl+Shift+V', run: () => editHere('pastePlain') },
     'sep',
     // the assistant and Google Translate, on the selected text
     ai ? { icon: `<span class="ctx-ai">${ai.icon}</span>`, label: ai.name, key: 'Ctrl+J', disabled: !hasSel, run: ai.run } : null,
@@ -305,5 +311,5 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
       { icon: I.diagram, label: tr('context.insertMermaid'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'mermaid')); view(crepe).focus(); } },
       { icon: I.hr, label: tr('editor.slash.divider'), run: run(crepe, insertHrCommand) },
     ] },
-  ], x, y);
+  ], x, y, refocusEditor);
 }

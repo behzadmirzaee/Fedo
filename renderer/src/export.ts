@@ -103,7 +103,7 @@ pre[dir='rtl'] { direction: rtl; text-align: right; }
 pre[dir='rtl'] code { direction: rtl; unicode-bidi: plaintext; }
 pre.nv-text, pre.nv-wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; }
 @media print { pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; } }
-table { border-collapse: collapse; margin: 1em 0; }
+table { border-collapse: collapse; margin: 1.2em 0; }
 td, th { border: 1px solid var(--border); padding: 6px 12px; }
 th { background: var(--panel); }
 hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }

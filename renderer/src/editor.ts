@@ -6,6 +6,8 @@ import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
+import { caretAfterTableDelete } from './table-selection.js';
+import { listOrderAfterUiEvents } from './list-order.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
@@ -356,22 +358,6 @@ export function headingBackspace(view) {
   return true;
 }
 
-// ---------- focus mode: mark the top-level block that holds the caret ----------
-const focusKey = new PluginKey('nv-focus');
-const focusPlugin = $prose(() => new Plugin({
-  key: focusKey,
-  props: {
-    decorations(state) {
-      const $pos = state.selection.$head;
-      if ($pos.depth < 1) return null;
-      const start = $pos.before(1);
-      const node = state.doc.nodeAt(start);
-      if (!node) return null;
-      return DecorationSet.create(state.doc, [Decoration.node(start, start + node.nodeSize, { class: 'nv-current' })]);
-    },
-  },
-}));
-
 // ---------- mermaid preview (loaded lazily) ----------
 // Mermaid sizes every label box for the font it is given, so it gets the document's own font (and waits
 // for it to load); style.css keeps the editor's text styles (line height, wrapping…) out of the diagram.
@@ -604,7 +590,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);

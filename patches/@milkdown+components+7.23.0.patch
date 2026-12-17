@@ -1,0 +1,29 @@
+diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
+index 5ecaaae..0d94afa 100644
+--- a/node_modules/@milkdown/components/lib/table-block/index.js
++++ b/node_modules/@milkdown/components/lib/table-block/index.js
+@@ -912,6 +912,7 @@ const TableBlock = defineComponent({
+             {
+               "data-show": "false",
+               class: "button-group",
++              onClick: (e) => e.stopPropagation(),
+               onPointermove: (e) => e.stopPropagation()
+             },
+             /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
+@@ -940,6 +941,7 @@ const TableBlock = defineComponent({
+             {
+               "data-show": "false",
+               class: "button-group",
++              onClick: (e) => e.stopPropagation(),
+               onPointermove: (e) => e.stopPropagation()
+             },
+             /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
+@@ -1022,7 +1024,7 @@ class TableNodeView {
+   update(node) {
+     if (node.type !== this.node.type) return false;
+     if (node.sameMarkup(this.node) && node.content.eq(this.node.content))
+-      return false;
++      return true;
+     this.node = node;
+     this.nodeRef.value = node;
+     return true;

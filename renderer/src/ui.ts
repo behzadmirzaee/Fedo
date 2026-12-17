@@ -436,12 +436,18 @@ export function saveToast({ title, name, folder, extra = null, actions = [], ms 
     bar);
   // the countdown: the line runs out, hovering the card pauses it
   let left = ms; let since = 0; let timer = null;
-  const run = () => { since = Date.now(); bar.style.transition = `transform ${left}ms linear`; bar.style.transform = 'scaleX(0)'; timer = setTimeout(close, left); };
-  const pause = () => { clearTimeout(timer); left = Math.max(800, left - (Date.now() - since)); const k = getComputedStyle(bar).transform; bar.style.transition = 'none'; bar.style.transform = k === 'none' ? 'scaleX(1)' : k; };
+  const run = () => { if (timer) return; since = Date.now(); bar.style.transition = `transform ${left}ms linear`; bar.style.transform = 'scaleX(0)'; timer = setTimeout(close, left); };
+  const pause = () => {
+    if (!timer) return;
+    clearTimeout(timer); timer = null;
+    left = Math.max(800, left - (Date.now() - since));
+    const k = getComputedStyle(bar).transform; bar.style.transition = 'none'; bar.style.transform = k === 'none' ? 'scaleX(1)' : k;
+  };
   card.addEventListener('mouseenter', pause);
   card.addEventListener('mouseleave', run);
   document.body.append(card);
-  requestAnimationFrame(() => requestAnimationFrame(run));
+  // a card born under the pointer waits for mouseleave before it starts counting
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!card.matches(':hover')) run(); }));
   return card;
 }
 

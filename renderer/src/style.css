@@ -18,6 +18,8 @@ button { font: inherit; color: inherit; }
 .pane { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; display: none; }
 .pane.active { display: block; }
 .pane .wysiwyg, .pane .source { min-height: 100%; }
+/* parked (hidden) table handles sit far to the left; in RTL that widened the scroll area and the page jumped while selecting */
+.pane > .wysiwyg { overflow-x: clip; }
 .pane.source-mode .wysiwyg { display: none; }
 .pane:not(.source-mode) .source { display: none; }
 .pane .wysiwyg[dir='rtl'] { direction: rtl; }
@@ -112,6 +114,11 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 /* tables: a chosen alignment wins over the paragraph direction; icon groups keep their visual order */
 .milkdown .ProseMirror :is(td, th)[style*='text-align'] > p[dir] { text-align: inherit; }
 .milkdown .milkdown-table-block .button-group { direction: ltr; }
+/* the handles inherit the text's tall line height, which pushed their icons below centre */
+.milkdown .milkdown-table-block :is(.cell-handle, .add-button) > .milkdown-icon {
+  display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; line-height: 0;
+}
+.milkdown .milkdown-table-block :is(.cell-handle, .add-button) > .milkdown-icon svg { display: block; }
 
 /* app icon picker */
 .logo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
@@ -145,6 +152,9 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 /* Enter (new paragraph) leaves a clear gap; Shift+Enter (line break) stays on the line rhythm */
 .milkdown .ProseMirror > p, .milkdown .ProseMirror blockquote > p { padding: 0; margin: 0.95em 0; }
 .milkdown .ProseMirror > p:first-child { margin-top: 0.2em; }
+/* tables and images get a little more room than a paragraph, so the text around them doesn't look stuck to them */
+.milkdown .ProseMirror :is(.milkdown-table-block, .milkdown-image-block) { margin-block: 1.2em; }
+.milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-image-block):first-child { margin-top: 0.2em; }
 /* code blocks whose lines are mostly Persian read right-to-left */
 .milkdown .cm-editor .cm-line { direction: ltr; text-align: left; }
 /* plain-text blocks: no line numbers, no sideways scroll, lines follow their own language */
