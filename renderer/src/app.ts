@@ -35,6 +35,7 @@ import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, 
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
+import { keepScrollAnchors } from './scroll-anchor.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
@@ -2471,14 +2472,25 @@ function applyCompact() {
   }
   checkNarrow();
 }
+// the block handle (⋮ +) hangs this far (px at 100% zoom) outside the page box, so the margin beside the page must hold it
+const BLOCK_HANDLE_OVERHANG = 26;
+const NARROW_EDITOR_W = 760;
+/** true when the margin beside the page is too thin for the block handle */
+function pageTooNarrow(editorWidth: number): boolean {
+  if (editorWidth < NARROW_EDITOR_W) return true;
+  const zoom = settings.zoom || 1;
+  const page = Math.min(editorWidth, settings.pageWidth * zoom);
+  return (editorWidth - page) / 2 < BLOCK_HANDLE_OVERHANG * zoom;
+}
 function checkNarrow() {
   const ed = $('#editors');
   if (!ed) return;
   const ed2 = $('#editors2');
   const w = document.body.classList.contains('split-on') && ed2 ? Math.min(ed.clientWidth, ed2.clientWidth) : ed.clientWidth;
-  document.body.classList.toggle('narrow-page', w < 760);
+  document.body.classList.toggle('narrow-page', pageTooNarrow(w));
 }
 window.addEventListener('resize', () => { applyCompact(); applySplit(); updateOutlineActive(false); });
+keepScrollAnchors();
 document.addEventListener('scroll', (e) => onOutlineScroll(e), true);
 document.addEventListener('scrollend', (e) => onOutlineScrollEnd(e), true);
 document.addEventListener('mousedown', (e) => {
@@ -2869,6 +2881,7 @@ function applyTheme() {
   root.setProperty('--page-width', settings.pageWidth + 'px');
   root.setProperty('--line-height', String(settings.lineHeight));
   root.setProperty('--zoom', String(settings.zoom || 1));
+  checkNarrow();
   const SANS = "'Vazirmatn', 'Segoe UI', system-ui, sans-serif";
   // the document: Persian letters in the Persian font, everything else (Latin, digits) in the English font
   for (const v of ['--font-text', '--font-head', '--font-ui']) root.removeProperty(v);
@@ -3397,11 +3410,16 @@ async function openSettings(section = 'look') {
   const secEl = (sc) => el('section', { class: 'set-sec', 'data-title': sc.name }, el('h2', {}, sc.name), sc.body());
   const built = new Map(SECTIONS.map((sc) => [sc.id, secEl(sc)]));
   let current = SECTIONS.find((x) => x.id === section) ? section : 'look';
+  // search hides rows (and whole sections) with a marker, so leaving the search restores only what it hid
+  const unhideSearched = (sec: HTMLElement) => {
+    for (const n of [sec, ...sec.querySelectorAll<HTMLElement>('[data-sh]')]) { n.hidden = false; delete n.dataset.sh; }
+  };
   const show = (id) => {
     current = id; search.value = '';
     nav.querySelectorAll<HTMLElement>('.nv').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
-    content.replaceChildren(built.get(id));
-    for (const n of built.get(id).querySelectorAll<HTMLElement>('[data-sh]')) { n.hidden = false; delete n.dataset.sh; }
+    const sec = built.get(id);
+    content.replaceChildren(sec);
+    unhideSearched(sec);
     content.scrollTop = 0;
     if (id === 'font') { paintPreview(); paintDefs(); }
   };
@@ -3410,7 +3428,6 @@ async function openSettings(section = 'look') {
       el('span', { class: 'sq', style: `background:${sc.color}`, html: sc.icon }), el('span', { class: 'nv-n' }, sc.name),
       sc.id === 'update' && updReady() ? el('span', { class: 'nv-dot', role: 'img', 'aria-label': tr('update.newReady') }) : null));
   }
-  // search hides rows with a marker, so leaving the search restores only what it hid
   const hideS = (n, h) => { n.hidden = h; if (h) n.dataset.sh = '1'; else delete n.dataset.sh; };
   search.addEventListener('input', () => {
     const q = search.value.trim().toLowerCase();
@@ -3434,7 +3451,7 @@ async function openSettings(section = 'look') {
   });
   const close = () => {
     ov.remove(); document.removeEventListener('keydown', onEsc, true); settingsOpen = null; updListeners.clear();
-    for (const n of built.values()) { n.hidden = false; n.querySelectorAll<HTMLElement>('[data-sh]').forEach((x) => { x.hidden = false; delete x.dataset.sh; }); }
+    for (const n of built.values()) unhideSearched(n);
   };
   const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .fd-mpop, .ex-sheet-wrap')) { e.preventDefault(); e.stopPropagation(); close(); } };
   const box = el('div', { class: 'modal set-modal', dir: langDir(), role: 'dialog', 'aria-label': tr('settings.title') }, nav,

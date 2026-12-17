@@ -6,6 +6,8 @@ import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
+import { caretAfterTableDelete } from './table-selection.js';
+import { listOrderAfterUiEvents } from './list-order.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
@@ -243,8 +245,13 @@ function dirDecos(doc, from, to, force) {
   return decos;
 }
 
-// ---------- a click never scrolls the page by itself ----------
+// ---------- a click or a drag-selection never scrolls the page by itself ----------
 let lastPointer = 0;
+let pointerHeld = false;
+const releasePointer = () => { if (pointerHeld) lastPointer = Date.now(); pointerHeld = false; };
+// a mouseup outside the window may never arrive, so a key press or leaving the window also ends the drag
+for (const type of ['mouseup', 'pointercancel', 'keydown']) document.addEventListener(type, releasePointer, true);
+window.addEventListener('blur', releasePointer);
 /**
  * Raw HTML that isn't a colour (e.g. «<h1 class="x">…</h1>») is a single atom node in the editor, so any
  * drag selected all of it (#36). It is drawn as its own small text field instead: part of it can be
@@ -328,10 +335,10 @@ const rawHtmlView = $prose(() => new Plugin({
 const noPointerScroll = $prose(() => new Plugin({
   key: new PluginKey('nv-no-pointer-scroll'),
   props: {
-    handleDOMEvents: { mousedown: () => { lastPointer = Date.now(); return false; } },
-    // ProseMirror scrolls the caret into view after a selection change; skip that when the
-    // change came from the mouse (the user already sees where they clicked)
-    handleScrollToSelection: () => Date.now() - lastPointer < 600,
+    handleDOMEvents: { mousedown: () => { lastPointer = Date.now(); pointerHeld = true; return false; } },
+    // ProseMirror scrolls the caret into view after a selection change; skip that when the change
+    // came from the mouse, also during a long drag-selection (it threw the page back to where the drag began)
+    handleScrollToSelection: () => pointerHeld || Date.now() - lastPointer < 600,
   },
 }));
 
@@ -355,22 +362,6 @@ export function headingBackspace(view) {
   view.dispatch(state.tr.setBlockType(start, start + $f.parent.nodeSize, state.schema.nodes.paragraph));
   return true;
 }
-
-// ---------- focus mode: mark the top-level block that holds the caret ----------
-const focusKey = new PluginKey('nv-focus');
-const focusPlugin = $prose(() => new Plugin({
-  key: focusKey,
-  props: {
-    decorations(state) {
-      const $pos = state.selection.$head;
-      if ($pos.depth < 1) return null;
-      const start = $pos.before(1);
-      const node = state.doc.nodeAt(start);
-      if (!node) return null;
-      return DecorationSet.create(state.doc, [Decoration.node(start, start + node.nodeSize, { class: 'nv-current' })]);
-    },
-  },
-}));
 
 // ---------- mermaid preview (loaded lazily) ----------
 // Mermaid sizes every label box for the font it is given, so it gets the document's own font (and waits
@@ -604,7 +595,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
