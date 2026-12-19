@@ -110,6 +110,20 @@ function cellsForTableNode(view: EditorView): boolean {
   return true;
 }
 
+/**
+ * Each table says which way it runs and whether that differs from the interface: the column tools then
+ * point where the column really moves, with the left arrow on the left.
+ */
+function markDirections(root: HTMLElement): void {
+  const ui = document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr';
+  root.querySelectorAll<HTMLElement>('.milkdown-table-block').forEach((b) => {
+    const table = b.querySelector('table.children');
+    const dir = table && getComputedStyle(table).direction === 'rtl' ? 'rtl' : 'ltr';
+    b.dataset.nvTdir = dir;
+    b.dataset.nvSwap = dir === ui ? '0' : '1';
+  });
+}
+
 /** Close a row or column toolbar whose row or column is no longer the selection. */
 function closeStaleGroups(root: HTMLElement, sel: Selection): void {
   const row = sel instanceof CellSelection && sel.isRowSelection() && !sel.isColSelection();
@@ -146,6 +160,7 @@ export function paintColumnAlign(block: HTMLElement, align: string | null): void
  */
 export function syncTableTools(view: EditorView, root: HTMLElement, actions: WholeTableActions): void {
   if (cellsForTableNode(view)) return;
+  markDirections(root);
   const sel = view.state.selection;
   closeStaleGroups(root, sel);
   markColumnAlign(view, root, sel);
