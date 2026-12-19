@@ -91,7 +91,8 @@ function isWholeTable(sel: Selection): sel is CellSelection {
 /** One alignment shared by every cell, or null when the columns differ. */
 function sharedAlign(sel: CellSelection): string | null {
   const seen = new Set<string>();
-  sel.forEachCell((cell) => { seen.add(String(cell.attrs.alignment ?? 'left')); });
+  sel.forEachCell((cell) => { const a: unknown = cell.attrs.alignment; seen.add(typeof a === 'string' && a ? a : 'none'); });
+  if (seen.has('none')) return null;
   return seen.size === 1 ? [...seen][0] ?? null : null;
 }
 
@@ -123,6 +124,22 @@ function closeStaleGroups(root: HTMLElement, sel: Selection): void {
   });
 }
 
+/** The column toolbar marks the selected column's alignment, as the table bar does for the whole table. */
+function markColumnAlign(view: EditorView, root: HTMLElement, sel: Selection): void {
+  if (!(sel instanceof CellSelection) || !sel.isColSelection() || sel.isRowSelection()) return;
+  const block = tableBlockAt(view, sel.$anchorCell.pos + 1) ?? root;
+  paintColumnAlign(block, sharedAlign(sel));
+}
+
+/** Mark `align` (or nothing, for null) in the column toolbar of `block`. */
+export function paintColumnAlign(block: HTMLElement, align: string | null): void {
+  block.querySelectorAll<HTMLElement>('[data-role="col-drag-handle"] .nv-align button').forEach((b) => {
+    const on = align != null && b.dataset.nv === 'align-' + align;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+
 /**
  * Call after every selection change in `root`'s editor. Keeps the table toolbars in step with the selection:
  * stale row and column bars close, and a whole selected table gets its ring and bar.
@@ -131,6 +148,7 @@ export function syncTableTools(view: EditorView, root: HTMLElement, actions: Who
   if (cellsForTableNode(view)) return;
   const sel = view.state.selection;
   closeStaleGroups(root, sel);
+  markColumnAlign(view, root, sel);
   const whole = isWholeTable(sel) ? sel : null;
   const block = whole ? tableBlockAt(view, whole.$anchorCell.pos + 1) : null;
   root.querySelectorAll('.milkdown-table-block.nv-whole').forEach((b) => { if (b !== block) b.classList.remove('nv-whole'); });

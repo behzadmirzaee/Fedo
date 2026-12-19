@@ -8,7 +8,7 @@ import {
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
 import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
-import { hideWholeTableBar, syncTableTools, type WholeTableActions } from './table-whole.js';
+import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { tableToolFrom } from './table-tools.js';
 import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
@@ -268,6 +268,12 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   t.crepe = await createEditor(wys, content, editorHooks(t));
   applyTabDir(t);
   applySpell(t);
+  // the alignment just picked in a column toolbar shows as chosen at once
+  wys.addEventListener('pointerdown', (e) => {
+    const b = closestFrom(e.target, '[data-role="col-drag-handle"] .nv-align button');
+    const block = b && closestFrom(b, '.milkdown-table-block');
+    if (b && block && !t.locked) paintColumnAlign(block, (b.dataset.nv || '').replace('align-', ''));
+  }, true);
   wys.addEventListener('nv-table-op', (e) => {
     const tool = e instanceof CustomEvent ? tableToolFrom(e.detail) : null;
     if (tool && !t.locked) runTableTool(t.crepe, tool);

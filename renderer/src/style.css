@@ -141,8 +141,8 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 .milkdown .milkdown-table-block.nv-whole table.children { box-shadow: 0 0 0 2px var(--accent); }
 /* the handles are small pills, but the area that takes the click is larger (it lies over the table's edge, not its text) */
 .milkdown .milkdown-table-block .cell-handle::before { content: ''; position: absolute; inset: -9px; border-radius: 10px; }
-.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle']::before { inset: -10px -8px; }
-.milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle']::before { inset: -8px -10px; }
+.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle']::before { inset: -13px -14px; }
+.milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle']::before { inset: -14px -13px; }
 .milkdown .milkdown-table-block th.selectedCell { color: var(--accent); font-weight: 600; }
 .milkdown .milkdown-table-block :is(th, td):has(.ProseMirror-selectednode) { outline: 1.5px solid var(--accent); outline-offset: -1.5px; border-radius: 6px; }
 /* handles: small pills on the start side of a row and above a column; the selected one turns accent */
@@ -153,8 +153,8 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 .milkdown .milkdown-table-block .cell-handle > .milkdown-icon { opacity: 0; }
 .milkdown .milkdown-table-block .cell-handle:hover { background: color-mix(in srgb, var(--accent) 35%, var(--sheet)); }
 .milkdown .milkdown-table-block .cell-handle:has(.button-group[data-show='true']) { background: var(--accent); box-shadow: none; }
-.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle'] { width: 24px; height: 8px; padding: 0; }
-.milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle'] { width: 8px; height: 22px; padding: 0; }
+.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle'] { width: 34px; height: 10px; padding: 0; }
+.milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle'] { width: 10px; height: 30px; padding: 0; }
 .milkdown .milkdown-table-block .line-handle { background: var(--accent); }
 .milkdown .milkdown-table-block .line-handle .add-button { background: var(--accent); color: #fff; box-shadow: 0 0 0 3px var(--sheet); }
 .milkdown .milkdown-table-block .line-handle .add-button svg { fill: currentColor; }
