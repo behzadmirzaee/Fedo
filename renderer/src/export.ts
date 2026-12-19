@@ -103,9 +103,16 @@ pre[dir='rtl'] { direction: rtl; text-align: right; }
 pre[dir='rtl'] code { direction: rtl; unicode-bidi: plaintext; }
 pre.nv-text, pre.nv-wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; }
 @media print { pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; } }
-table { border-collapse: collapse; margin: 1.2em 0; }
-td, th { border: 1px solid var(--border); padding: 6px 12px; }
-th { background: var(--panel); }
+table { border-collapse: separate; border-spacing: 0; margin: 1.2em 0; background: var(--panel); border-radius: 12px; padding: 0 4px 4px; break-inside: auto; }
+td, th { border: 0; padding: 6px 12px; }
+th { color: var(--muted); font-weight: 500; position: relative; }
+th + th::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--border); }
+td { background: var(--bg); border-top: 1px solid var(--border); }
+tr:first-child + tr > td { border-top: 0; }
+tr:first-child + tr > td:first-child { border-start-start-radius: 9px; }
+tr:first-child + tr > td:last-child { border-start-end-radius: 9px; }
+tr:last-child > td:first-child { border-end-start-radius: 9px; }
+tr:last-child > td:last-child { border-end-end-radius: 9px; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
 li[data-checked] { list-style: none; }
 .nv-color.has-bg { border-radius: 3px; padding-block: 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -163,7 +170,11 @@ p, h1, h2, h3, h4, h5, h6, li, td, th, figcaption { text-align: ${side === 'rtl'
 pre.nv-text { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
 pre.nv-text code { unicode-bidi: plaintext; }
 `;
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light' }) {
+/** the soft image frame (#82): rounded corners everywhere; the shadow only on screen, since it prints as a grey smudge */
+const IMG_FRAME_CSS = (shadow: boolean) => `
+img { border-radius: 8px; ${shadow ? 'box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent), 0 1px 2px rgba(0, 0, 0, 0.07), 0 6px 18px rgba(0, 0, 0, 0.1);' : ''} }
+`;
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false }) {
   if (!EXPORT_THEMES.includes(theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
@@ -199,7 +210,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
 <title>${title.replace(/</g, '&lt;')}</title>
 <style>${fonts}</style>
 <style>${katexCSS.replace(/url\([^)]*\)\s*format\(["']?(woff|truetype)["']?\),?/g, '')}</style>
-<style>:root { ${themeVars(theme)} } ${BASE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}</style>
+<style>:root { ${themeVars(theme)} } ${BASE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}${imgFrame ? IMG_FRAME_CSS(kind === 'html') : ''}</style>
 </head>
 <body>${doc.body.innerHTML}</body>
 </html>`;

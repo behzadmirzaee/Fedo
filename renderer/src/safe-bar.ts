@@ -26,6 +26,8 @@ function selectionIn(root: HTMLElement): Range | null {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer) || !String(sel).trim()) return null;
+  // a selected picture is not selected text: its caption must not bring up search and translate
+  if (root.querySelector('.milkdown-image-block.selected')) return null;
   return range;
 }
 

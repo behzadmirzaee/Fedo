@@ -7,6 +7,7 @@ import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
+import { tableToolsConfig } from './table-tools.js';
 import { listOrderAfterUiEvents } from './list-order.js';
 import { ICON, fa } from './ui.js';
 import { slashMenuPlacement } from './slash-placement.js';
@@ -637,6 +638,7 @@ export async function createEditor(root, markdownText, hooks) {
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
+  crepe.editor.config(tableToolsConfig);
   // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
   // Fedo does not use the stored ids (headings still get one when drawn, from their text)
   await crepe.editor.remove(syncHeadingIdPlugin);

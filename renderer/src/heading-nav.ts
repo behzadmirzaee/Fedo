@@ -93,6 +93,18 @@ export function headingNumbers(parents: readonly number[]): number[][] {
   return parts;
 }
 
+/** A spreadsheet-style letter for a position counted from 1: a, b, … z, aa, ab. */
+export function headingLetter(n: number): string {
+  let rest = Math.max(1, Math.floor(n));
+  let out = '';
+  while (rest > 0) {
+    const r = (rest - 1) % 26;
+    out = String.fromCharCode(97 + r) + out;
+    rest = Math.floor((rest - 1) / 26);
+  }
+  return out;
+}
+
 /** Index of the heading whose number is `parts`, or null when none matches. */
 export function headingIndexForParts(numbers: readonly (readonly number[])[], parts: readonly number[]): number | null {
   for (let i = 0; i < numbers.length; i++) {

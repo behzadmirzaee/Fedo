@@ -1,5 +1,5 @@
 diff --git a/node_modules/@milkdown/components/lib/image-block/index.js b/node_modules/@milkdown/components/lib/image-block/index.js
-index 04e3d5e..ec789bd 100644
+index 04e3d5e..7b75622 100644
 --- a/node_modules/@milkdown/components/lib/image-block/index.js
 +++ b/node_modules/@milkdown/components/lib/image-block/index.js
 @@ -239,6 +239,10 @@ const ImageInput = defineComponent({
@@ -137,7 +137,82 @@ index 04e3d5e..ec789bd 100644
      };
    }
  });
-@@ -557,7 +589,8 @@ const MilkdownImageBlock = defineComponent({
+@@ -398,7 +430,21 @@ const ImageViewer = defineComponent({
+       e.preventDefault();
+       e.stopPropagation();
+       if (readonly.value) return;
+-      showCaption.value = !showCaption.value;
++      // Fedo: the caption button opens the caption with the cursor already in it; a second press closes an empty one
++      const field = () => document.getElementById(captionId);
++      const input = field();
++      if (showCaption.value && input && (document.activeElement === input || !input.value)) {
++        showCaption.value = false;
++        return;
++      }
++      showCaption.value = true;
++      requestAnimationFrame(() => {
++        const el = field();
++        if (!el) return;
++        el.focus();
++        const end = el.value.length;
++        el.setSelectionRange(end, end);
++      });
+     };
+     const onInputCaption = (e) => {
+       const target = e.target;
+@@ -417,13 +463,20 @@ const ImageViewer = defineComponent({
+       }
+       setAttr("caption", value);
+     };
++    // Fedo: the grip follows how far the pointer moved since the press (no jump to wherever it landed), never makes
++    // the picture taller than it fits the page (which cropped it), and always ends on release or cancel
++    const drag = { startY: 0, startH: 0, moved: false };
+     const onResizeHandlePointerMove = (e) => {
+       e.preventDefault();
+       const image = imageRef.value;
+       if (!image) return;
+-      const top = image.getBoundingClientRect().top;
+-      let height = e.clientY - top;
+-      if (height < 100) height = 100;
++      const dy = e.clientY - drag.startY;
++      if (!drag.moved && Math.abs(dy) < 3) return;
++      drag.moved = true;
++      let height = drag.startH + dy;
++      const fit = Number(image.dataset.origin);
++      if (fit && height > fit) height = fit;
++      if (height < 60) height = 60;
+       if (config.maxHeight && height > config.maxHeight)
+         height = config.maxHeight;
+       const h2 = Number(height).toFixed(2);
+@@ -433,8 +486,10 @@ const ImageViewer = defineComponent({
+     const onResizeHandlePointerUp = () => {
+       window.removeEventListener("pointermove", onResizeHandlePointerMove);
+       window.removeEventListener("pointerup", onResizeHandlePointerUp);
++      window.removeEventListener("pointercancel", onResizeHandlePointerUp);
++      window.removeEventListener("blur", onResizeHandlePointerUp);
+       const image = imageRef.value;
+-      if (!image) return;
++      if (!image || !drag.moved) return;
+       const originHeight = Number(image.dataset.origin);
+       const currentHeight = Number(image.dataset.height);
+       const ratio2 = Number.parseFloat(
+@@ -447,8 +502,15 @@ const ImageViewer = defineComponent({
+       if (readonly.value) return;
+       e.preventDefault();
+       e.stopPropagation();
++      const image = imageRef.value;
++      if (!image) return;
++      drag.startY = e.clientY;
++      drag.startH = image.getBoundingClientRect().height;
++      drag.moved = false;
+       window.addEventListener("pointermove", onResizeHandlePointerMove);
+       window.addEventListener("pointerup", onResizeHandlePointerUp);
++      window.addEventListener("pointercancel", onResizeHandlePointerUp);
++      window.addEventListener("blur", onResizeHandlePointerUp);
+     };
+     return () => {
+       return /* @__PURE__ */ h(Fragment, null, /* @__PURE__ */ h("div", { class: "image-wrapper" }, /* @__PURE__ */ h("div", { class: "operation" }, /* @__PURE__ */ h("div", { class: "operation-item", onPointerdown: onToggleCaption }, /* @__PURE__ */ h(Icon, { icon: config.captionIcon }))), /* @__PURE__ */ h(
+@@ -557,7 +619,8 @@ const MilkdownImageBlock = defineComponent({
              confirmButton: props.config.confirmButton,
              uploadPlaceholderText: props.config.uploadPlaceholderText,
              onUpload: props.config.onUpload,
@@ -148,26 +223,150 @@ index 04e3d5e..ec789bd 100644
          );
        }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..0d94afa 100644
+index 5ecaaae..b319dac 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
-@@ -912,6 +912,7 @@ const TableBlock = defineComponent({
+@@ -714,19 +714,23 @@ function createPointerMoveHandler(refs, view) {
+     if (!dom) return;
+     const [rowIndex, colIndex] = index;
+     const boundary = dom.col.getBoundingClientRect();
+-    const closeToBoundaryLeft = Math.abs(e.clientX - boundary.left) < 8;
+-    const closeToBoundaryRight = Math.abs(boundary.right - e.clientX) < 8;
++    // Fedo: the table's outer left and right edges carry the row handle, so no «add column» line there
++    const contentBox = content.getBoundingClientRect();
++    const closeToBoundaryLeft = Math.abs(e.clientX - boundary.left) < 8 && boundary.left - contentBox.left > 6;
++    const closeToBoundaryRight = Math.abs(boundary.right - e.clientX) < 8 && contentBox.right - boundary.right > 6;
+     const closeToBoundaryTop = Math.abs(e.clientY - boundary.top) < 8;
+     const closeToBoundaryBottom = Math.abs(boundary.bottom - e.clientY) < 8;
+     const closeToBoundary = closeToBoundaryLeft || closeToBoundaryRight || closeToBoundaryTop || closeToBoundaryBottom;
++    // Fedo: an open toolbar stays where it is (with its handle) until the selection changes, not until the
++    // pointer drifts a few pixels; the app closes it when the selected row or column is no longer selected
+     const rowButtonGroup = rowHandle.querySelector(".button-group");
+     const colButtonGroup = colHandle.querySelector(".button-group");
+-    if (rowButtonGroup) rowButtonGroup.dataset.show = "false";
+-    if (colButtonGroup) colButtonGroup.dataset.show = "false";
++    const rowOpen = (rowButtonGroup == null ? void 0 : rowButtonGroup.dataset.show) === "true";
++    const colOpen = (colButtonGroup == null ? void 0 : colButtonGroup.dataset.show) === "true";
+     if (closeToBoundary) {
+       const contentBoundary = content.getBoundingClientRect();
+-      rowHandle.dataset.show = "false";
+-      colHandle.dataset.show = "false";
++      if (!rowOpen) rowHandle.dataset.show = "false";
++      if (!colOpen) colHandle.dataset.show = "false";
+       xHandle.dataset.displayType = "tool";
+       yHandle.dataset.displayType = "tool";
+       const yHandleWidth = yHandle.getBoundingClientRect().width;
+@@ -768,15 +772,15 @@ function createPointerMoveHandler(refs, view) {
+     xHandle.dataset.show = "false";
+     rowHandle.dataset.show = "true";
+     colHandle.dataset.show = "true";
+-    computeRowHandlePositionByIndex({
++    if (!rowOpen) computeRowHandlePositionByIndex({
+       refs,
+       index
+     });
+-    computeColHandlePositionByIndex({
++    if (!colOpen) computeColHandlePositionByIndex({
+       refs,
+       index
+     });
+-    hoverIndex.value = index;
++    hoverIndex.value = [rowOpen ? hoverIndex.value[0] : index[0], colOpen ? hoverIndex.value[1] : index[1]];
+   }, 20);
+ }
+ function createPointerLeaveHandler(refs) {
+@@ -791,8 +795,12 @@ function createPointerLeaveHandler(refs) {
+       if (!yHandle) return;
+       const xHandle = xLineHandleRef.value;
+       if (!xHandle) return;
+-      rowHandle.dataset.show = "false";
+-      colHandle.dataset.show = "false";
++      const open = (handle) => {
++        const group = handle.querySelector(".button-group");
++        return (group == null ? void 0 : group.dataset.show) === "true";
++      };
++      if (!open(rowHandle)) rowHandle.dataset.show = "false";
++      if (!open(colHandle)) colHandle.dataset.show = "false";
+       yHandle.dataset.show = "false";
+       xHandle.dataset.show = "false";
+     }, 200);
+@@ -882,6 +890,28 @@ const TableBlock = defineComponent({
+         if (view.editable) recoveryStateBetweenUpdate(refs, view, node.value);
+       });
+     });
++    // Fedo: extra tools in the floating groups; each one asks the app to run the command (nv-table-op)
++    const nvTitle = (type) => {
++      var _a;
++      return ((_a = config.nvTitle) == null ? void 0 : _a.call(config, type)) || void 0;
++    };
++    const nvLabel = (type) => /* @__PURE__ */ h("span", { class: "nv-lb" }, nvTitle(type) || "");
++    const nvSep = () => /* @__PURE__ */ h("span", { class: "nv-sep", "aria-hidden": "true" });
++    const nvButton = (type) => /* @__PURE__ */ h(
++      "button",
++      {
++        type: "button",
++        "data-nv": type,
++        title: nvTitle(type),
++        "aria-label": nvTitle(type),
++        onPointerdown: (e) => {
++          e.preventDefault();
++          e.stopPropagation();
++          e.currentTarget.dispatchEvent(new CustomEvent("nv-table-op", { bubbles: true, detail: type }));
++        }
++      },
++      /* @__PURE__ */ h(Icon, { icon: config.renderButton(type) })
++    );
+     return () => {
+       return /* @__PURE__ */ h(
+         "div",
+@@ -912,12 +942,23 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
 +              onClick: (e) => e.stopPropagation(),
                onPointermove: (e) => e.stopPropagation()
              },
-             /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
-@@ -940,6 +941,7 @@ const TableBlock = defineComponent({
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("center") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_center") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("right") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_right") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
++            nvLabel("nv_col_label"),
++            /* @__PURE__ */ h("span", { class: "nv-align" },
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-left", title: nvTitle("align_col_left"), onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-center", title: nvTitle("align_col_center"), onPointerdown: onAlign("center") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_center") })),
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-right", title: nvTitle("align_col_right"), onPointerdown: onAlign("right") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_right") }))
++            ),
++            nvSep(),
++            nvButton("nv_col_prev"),
++            nvButton("nv_col_next"),
++            nvSep(),
++            nvButton("nv_col_before"),
++            nvButton("nv_col_after"),
++            nvSep(),
++            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_col"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
+           )
+         ),
+         /* @__PURE__ */ h(
+@@ -940,9 +981,17 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
 +              onClick: (e) => e.stopPropagation(),
                onPointermove: (e) => e.stopPropagation()
              },
-             /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
-@@ -1022,7 +1024,7 @@ class TableNodeView {
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
++            nvLabel("nv_row_label"),
++            nvButton("nv_row_above"),
++            nvButton("nv_row_below"),
++            nvSep(),
++            nvButton("nv_row_up"),
++            nvButton("nv_row_down"),
++            nvSep(),
++            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_row"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
+           )
+         ),
+         /* @__PURE__ */ h("div", { class: "table-wrapper", ref: tableWrapperRef }, /* @__PURE__ */ h(
+@@ -1022,7 +1071,7 @@ class TableNodeView {
    update(node) {
      if (node.type !== this.node.type) return false;
      if (node.sameMarkup(this.node) && node.content.eq(this.node.content))

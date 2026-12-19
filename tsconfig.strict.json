@@ -30,6 +30,7 @@
     "renderer/src/markdown-text.ts",
     "renderer/src/steady-width.ts",
     "renderer/src/table-selection.ts",
+    "renderer/src/table-tools.ts",
     "renderer/src/textcolor.ts",
     "renderer/src/theme-catalog.ts",
     "renderer/src/types.ts",

@@ -7,15 +7,17 @@ import {
 } from './editor.js';
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
-import { applyColor, handleTableKey, openColorPanel, openEditorMenu } from './context.js';
+import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
+import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
+import { tableToolFrom } from './table-tools.js';
 import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
 import { DEFAULT_PINS } from './emoji.js';
 import { ensure, mix } from './contrast.js';
-import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js';
+import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
-import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
+import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
@@ -266,6 +268,16 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   t.crepe = await createEditor(wys, content, editorHooks(t));
   applyTabDir(t);
   applySpell(t);
+  // the alignment just picked in a column toolbar shows as chosen at once
+  wys.addEventListener('pointerdown', (e) => {
+    const b = closestFrom(e.target, '[data-role="col-drag-handle"] .nv-align button');
+    const block = b && closestFrom(b, '.milkdown-table-block');
+    if (b && block && !t.locked) paintColumnAlign(block, (b.dataset.nv || '').replace('align-', ''));
+  }, true);
+  wys.addEventListener('nv-table-op', (e) => {
+    const tool = e instanceof CustomEvent ? tableToolFrom(e.detail) : null;
+    if (tool && !t.locked) runTableTool(t.crepe, tool);
+  });
   wys.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const v = getView(t.crepe);
@@ -302,11 +314,30 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     translate: settings.extTranslate !== false ? (b) => translateSelection(t, b) : null,
     copy: () => api.edit('copy'),
   }));
-  // image editor: an «ویرایش» button on hover, and double-click, open it
+  // image tools appear above a selected image; build them when the pointer or the caret first reaches one
   wys.addEventListener('mouseover', (e) => {
     const blk = closestFrom(e.target, '.milkdown-image-block');
-    if (blk) addImageEditButton(t, blk);
+    if (blk) addImageTools(t, blk);
   });
+  wys.addEventListener('focusin', () => { const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected'); if (blk) addImageTools(t, blk); });
+  // typing while a picture is selected writes its caption instead of replacing the picture
+  wys.addEventListener('keydown', (e) => {
+    if (t.locked || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.isComposing) return;
+    const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected');
+    if (!blk || closestFrom(e.target, '.caption-input')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    typeIntoCaption(blk, e.key);
+  }, true);
+  // the same for text that arrives without a key press (an input method, a Persian layout in some setups)
+  wys.addEventListener('beforeinput', (e) => {
+    if (t.locked || e.inputType !== 'insertText' || !e.data) return;
+    const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected');
+    if (!blk || closestFrom(e.target, '.caption-input')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    typeIntoCaption(blk, e.data);
+  }, true);
   wys.addEventListener('dblclick', (e) => {
     const blk = closestFrom(e.target, '.milkdown-image-block');
     if (!blk || !closestFrom(e.target, 'img') || settings.extImage === false) return;
@@ -378,6 +409,15 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   return t;
 }
 
+function wholeTableActions(t: Tab): WholeTableActions {
+  const T = tableCommands(t.crepe);
+  return {
+    align: (a) => { if (t.locked) showLockedToast(); else T.alignSelected(a); },
+    copy: () => { void T.copyTable(); },
+    remove: () => { if (t.locked) showLockedToast(); else { T.deleteTable(); hideWholeTableBar(); } },
+    locked: () => !!t.locked,
+  };
+}
 function editorHooks(t) {
   return {
     onChange: (md) => { if (t.mode === 'wysiwyg') contentChanged(t, md); },
@@ -386,6 +426,8 @@ function editorHooks(t) {
       const v = getView(t.crepe);
       const { from, to, empty } = v.state.selection;
       showSelectionCount(empty ? '' : v.state.doc.textBetween(from, to, ' ', ' '));
+      // after the editor has finished this update: the table bars follow the new selection
+      setTimeout(() => { if (t.crepe) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
     },
     resolveImage: (url) => resolveImage(t, url),
     uploadImage: (file) => uploadImage(t, file),
@@ -1607,22 +1649,66 @@ function imageInfo(t, blk) {
   return { pos, node, src, ext, kind, abs, anim };
 }
 function canEditImage(info) { return info && !info.anim && info.kind !== 'none'; }
-function addImageEditButton(t, blk) {
-  if (settings.extImage === false || t.locked || t.mode !== 'wysiwyg') return;
-  const ops = blk.querySelector('.image-wrapper .operation');
-  if (!ops || ops.querySelector('.fd-img-edit')) return;
-  const info = imageInfo(t, blk);
-  if (!info || info.kind !== 'file' || info.anim) return;
-  const b = el('button', { class: 'fd-img-edit', type: 'button', title: tr('imgedit.title') }, el('span', { class: 'ic', html: ICON.edit }), tr('editor.code.edit'));
+/** a button of the floating image tools: keeps the editor selection, and refuses quietly in safe mode */
+function imageToolButton(t: Tab, cls: string, title: string, icon: string, run: () => void, text?: string) {
+  const b = el('button', { class: 'fd-img-tool ' + cls, type: 'button', title, 'aria-label': title }, el('span', { class: 'ic', html: icon }), text || null);
   b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
-  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); editImage(t, blk); });
-  ops.append(b);
+  b.addEventListener('pointerdown', (e) => e.stopPropagation());
+  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(); });
+  return b;
+}
+/** the tools above a selected image (#81): edit (with its label), then caption, copy and delete */
+function addImageTools(t: Tab, blk: HTMLElement) {
+  if (t.mode !== 'wysiwyg') return;
+  const ops = blk.querySelector('.image-wrapper .operation');
+  if (!ops || ops.querySelector('.fd-img-tool')) return;
+  const info = imageInfo(t, blk);
+  if (!info) return;
+  const guard = (run: () => void) => () => { if (t.locked) showLockedToast(); else run(); };
+  if (settings.extImage !== false && info.kind === 'file' && !info.anim) {
+    ops.prepend(imageToolButton(t, 'fd-img-edit lockable', tr('imgedit.title'), ICON.edit, guard(() => editImage(t, blk)), tr('editor.code.edit')),
+      el('span', { class: 'fd-img-sep', 'aria-hidden': 'true' }));
+  }
+  ops.append(
+    imageToolButton(t, 'fd-img-copy', tr('image.copy'), ICON.copy, () => copyImage(blk)),
+    imageToolButton(t, 'fd-img-del lockable', tr('image.delete'), ICON.trash, guard(() => deleteImageBlock(t, blk))));
+}
+/** keys typed while a caption is still opening, written once it appears, in order */
+let captionQueue: { blk: HTMLElement; text: string } | null = null;
+/** open the picture's caption if needed, put the cursor at its end and add `text` there */
+function typeIntoCaption(blk: HTMLElement, text: string) {
+  const write = (s: string) => {
+    const input = blk.querySelector<HTMLInputElement>('input.caption-input');
+    if (!input || input.classList.contains('hidden')) return false;
+    input.focus();
+    const end = input.value.length;
+    input.setRangeText(s, end, end, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  };
+  if (captionQueue && captionQueue.blk === blk) { captionQueue.text += text; return; }
+  if (write(text)) return;
+  captionQueue = { blk, text };
+  blk.querySelector('.operation-item')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+  // the caption is drawn before the next frame; writing then keeps the first keys ahead of the ones after
+  requestAnimationFrame(() => {
+    const q = captionQueue;
+    captionQueue = null;
+    if (q) write(q.text);
+  });
+}
+function deleteImageBlock(t: Tab, blk: HTMLElement) {
+  const info = imageInfo(t, blk);
+  if (!info) return;
+  const v = getView(t.crepe);
+  const n = v.state.doc.nodeAt(info.pos);
+  if (n) v.dispatch(v.state.tr.delete(info.pos, info.pos + n.nodeSize));
+  v.focus();
 }
 /** right-click on an image; false when the normal text menu should open instead */
 function openImageMenu(t, blk, x, y) {
   const info = imageInfo(t, blk);
   if (!info) return false;
-  const v = getView(t.crepe);
   const on = settings.extImage !== false;
   const items = [];
   if (on) {
@@ -1636,9 +1722,7 @@ function openImageMenu(t, blk, x, y) {
     'sep',
     { icon: ICON.trash, label: tr('image.delete'), danger: true, run: () => {
       if (t.locked) { showLockedToast(); return; }
-      const n = v.state.doc.nodeAt(info.pos);
-      if (n) v.dispatch(v.state.tr.delete(info.pos, info.pos + n.nodeSize));
-      v.focus();
+      deleteImageBlock(t, blk);
     } },
   );
   showMenu(items, x, y);
@@ -1933,7 +2017,7 @@ async function makeZip(t, zipPath, withPdf) {
   if (withPdf) {
     const tmp = zipPath + '.fedo-tmp.pdf';
     try {
-      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme() });
+      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
       entries.push({ name: name + '.pdf', path: tmp, remove: true });
     } catch { /* the zip still goes out without the PDF */ }
   }
@@ -1999,6 +2083,8 @@ function saveModal(t, as) {
     inp.placeholder = tr('save.fileNamePlaceholder');
     const tail = el('span', { class: 'sv-tail', dir: 'ltr' });
     const nameBox = el('label', { class: 'sv-field', for: 'sv-name' }, inp, tail);
+    // a file with the chosen name already in the folder: said here while typing, not only after «ذخیره» (the confirm stays)
+    const existsWarn = el('div', { class: 'sv-warn sv-exists', role: 'status', hidden: true });
     fieldDragSelect(nameBox, inp);
     // as in the design (both languages): «date and time» at the top right, the edit pencil at the top left
     const chips = el('div', { class: 'sv-chips', dir: 'rtl' });
@@ -2083,9 +2169,15 @@ function saveModal(t, as) {
     for (const [v, l, tip] of [['continuous', tr('pdf.continuous'), tr('pdf.continuousTip')], ['pages', tr('pdf.pages'), tr('pdf.pagesTip')]]) {
       pdfSeg.append(el('button', { 'data-v': v, title: tip, onclick: () => { layout.v = v; paint(); } }, l));
     }
-    const pdfRow = el('div', { class: 'sv-pdf' }, el('span', {}, tr('save.pdfLayout')), pdfSeg);
+    // each option row names the formats it changes, with their coloured tags, so «رنگ خروجی» clearly means PDF, HTML or the zip's PDF
+    const fmtTag = (ext) => { const f = SAVE_FORMATS.find((x) => x.ext === ext); return el('span', { class: 'sv-ftag', dir: 'ltr', style: `--c:${f.color}` }, f.tag); };
+    const optRow = (title, tags, note, control) => el('div', { class: 'sv-orw' },
+      el('span', { class: 'sv-ol' }, el('span', { class: 'sv-olt' }, el('span', {}, title), tags), note), control);
+    const pdfNote = el('small', {});
+    const pdfRow = optRow(tr('save.pdfLayout'), el('span', { class: 'sv-tags' }, fmtTag('pdf')), pdfNote, pdfSeg);
     const theme = { v: exportTheme() };
-    const themeRow = el('div', { class: 'sv-pdf' }, el('span', {}, tr('export.theme')), exportThemeSeg(theme));
+    const themeTags = el('span', { class: 'sv-tags' });
+    const themeRow = optRow(tr('export.theme'), themeTags, null, exportThemeSeg(theme));
     // what goes into the zip: the text, images/ (count and size), an optional PDF; pictures not found are named
     const zip = { pdf: !!settings.zipPdf };
     const zipCk = el('button', { class: 'sv-ck' + (zip.pdf ? ' on' : ''), role: 'checkbox', 'aria-checked': String(zip.pdf), html: ICON.check,
@@ -2110,8 +2202,10 @@ function saveModal(t, as) {
         zipWarn.replaceChildren(el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) })));
       });
     }
-    const outs = el('div', { class: 'sv-outs' });
+    const optsBox = el('div', { class: 'sv-opts' }, pdfRow, themeRow, zipBox);
     const summary = el('span', { class: 'sv-summary' });
+    let taken: string[] = [];
+    let existsAsk = 0;
     const okBtn = el('button', { class: 'btn primary' }, tr('common.save'));
 
     const fullName = () => { const n = cleanName(inp.value); return n ? n + (stamp ? '-' + stampText : '') : ''; };
@@ -2121,19 +2215,57 @@ function saveModal(t, as) {
       stampBtn.classList.toggle('on', stamp); stampBtn.setAttribute('aria-pressed', String(stamp));
       fmts.querySelectorAll<HTMLElement>('.sv-fmt').forEach((b) => { const on = picked.has(b.dataset.ext); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
       pdfRow.hidden = !picked.has('pdf');
-      themeRow.hidden = !picked.has('pdf') && !picked.has('html') && !(picked.has('zip') && zip.pdf);
+      const themed = ['pdf', 'zip', 'html'].filter((x) => picked.has(x) && (x !== 'zip' || zip.pdf));
+      themeRow.hidden = !themed.length;
+      themeTags.replaceChildren(...themed.map(fmtTag));
       zipBox.hidden = !picked.has('zip');
+      optsBox.hidden = pdfRow.hidden && themeRow.hidden && zipBox.hidden;
+      pdfNote.textContent = layout.v === 'pages' ? tr('pdf.pagesTip') : tr('pdf.continuousDesc');
       zipMd.textContent = (fullName() || tr('save.fileNamePlaceholder')) + '.md';
       pdfSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === layout.v));
-      const name = fullName() || tr('save.fileNamePlaceholder');
-      outs.replaceChildren(...order().map((x) => el('span', { class: 'sv-out', dir: 'ltr' }, el('b', {}, name), '.' + x)));
       const n = picked.size;
       const docKind = order().find((x) => SAVE_KINDS.has(x));
       okBtn.textContent = n > 1 ? tr('save.saveNFiles', { n: fa(n) }) : docKind ? tr('common.save') : picked.has('zip') ? tr('save.zip.make') : tr('save.exportBtn');
       summary.textContent = !docKind ? tr('save.exportOnlySummary')
         : n > 1 ? tr('save.withMoreSummary', { fmt: docKind === 'md' ? 'Markdown' : tr('save.format.txt'), n: fa(n - 1) }) : '';
-      summary.title = summary.textContent;
+      summary.classList.toggle('w', !docKind);
+      paintTaken();
       okBtn.disabled = !cleanName(inp.value) || !folder;
+      checkTaken();
+    }
+    const targets = () => {
+      const name = fullName();
+      if (!name || !folder) return [];
+      const sep = folder.includes('\\') ? '\\' : '/';
+      return order().map((x) => folder.replace(/[\\/]+$/, '') + sep + name + '.' + x).filter((p) => !samePath(p, t.path));
+    };
+    function paintTaken() {
+      existsWarn.hidden = !taken.length;
+      nameBox.classList.toggle('warn', taken.length > 0);
+      if (taken.length) {
+        existsWarn.replaceChildren(el('span', { class: 'ic', html: ICON.warn }),
+          el('span', {}, taken.length === 1 ? tr('save.existsInline', { name: taken[0] }) : tr('save.existsInlineMany', { n: fa(taken.length) })));
+        summary.textContent = taken.length === 1 ? tr('save.replaceOne') : tr('save.replaceMany', { n: fa(taken.length) });
+        summary.classList.add('w');
+      }
+      summary.title = summary.textContent;
+    }
+    // ask the disk after typing settles; an older answer never overwrites a newer one
+    let takenT = 0;
+    function checkTaken() {
+      clearTimeout(takenT);
+      takenT = window.setTimeout(async () => {
+        const ask = ++existsAsk;
+        const found = [];
+        for (const p of targets()) {
+          const st = await api.stat(p).catch(() => ({ exists: false }));
+          if (st.exists) found.push(basename(p));
+        }
+        if (ask !== existsAsk) return;
+        const changed = found.join('|') !== taken.join('|');
+        taken = found;
+        if (changed) paint();
+      }, 250);
     }
     const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     const submit = () => {
@@ -2163,9 +2295,9 @@ function saveModal(t, as) {
     const box = el('div', { class: 'modal save-modal', dir: langDir(), role: 'dialog', 'aria-label': as ? tr('menu.file.saveAs') : tr('common.save') },
       el('div', { class: 'm-body' },
         el('h3', {}, as ? tr('menu.file.saveAs') : tr('save.docTitle')),
-        el('div', { class: 'sv-block' }, lbl(tr('save.fileName')), nameBox, chips),
+        el('div', { class: 'sv-block' }, lbl(tr('save.fileName')), nameBox, existsWarn, chips),
         el('div', { class: 'sv-block' }, lbl(tr('save.folder'), el('button', { class: 'sv-link', title: tr('save.nativeDialogTip'), onclick: () => done({ native: true }) }, tr('save.nativeDialog'))), folderRow),
-        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, themeRow, pdfRow, zipBox, outs)),
+        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, optsBox)),
       el('div', { class: 'row' }, summary, el('button', { class: 'btn', onclick: () => done(null) }, tr('common.cancel')), okBtn));
     const ov = el('div', { class: 'overlay' }, box);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
@@ -2245,7 +2377,7 @@ async function exportTo(t, list) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf)); continue; }
-      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme() });
+      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
   }
@@ -2673,10 +2805,11 @@ function renderOutline() {
   }
   const items = outlineModel(raw);
   const numbers = headingNumbers(items.map((h: { parent: number }) => h.parent));
-  const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline') });
+  const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline'), style: `--ol-lines:${outlineLines()}` });
+  const letters = outlineNumFormat() === 'letters';
   items.forEach((h, i) => {
-    const parts = numbers[i] ?? [];
-    const key = parts.length ? el('kbd', { class: 'ol-key', dir: 'ltr', 'aria-hidden': 'true' }, headingKeyLabel(parts)) : null;
+    const parts = settings.outlineNumbers === false ? [] : numbers[i] ?? [];
+    const key = parts.length ? el('kbd', { class: 'ol-key' + (letters ? ' lt' : ''), dir: 'ltr', 'aria-hidden': 'true' }, letters ? headingLetter(parts[parts.length - 1] ?? 1) : headingKeyLabel(parts)) : null;
     const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind + (key ? ' has-key' : ''), 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
       key, el('span', { dir: bidi(h.text) }, h.text || '…'));
     row.addEventListener('click', () => outlineGo(t, i));
@@ -2827,12 +2960,36 @@ function outlineGo(t, i) {
   paintOutline();
   sc.scrollTo({ top: Math.max(0, sc.scrollTop + y - 24), behavior: 'smooth' });
 }
-function outlineOptions(btn) {
+type OutlineNumFormat = (typeof OUTLINE_NUM_FORMATS)[number];
+function outlineNumFormat(): OutlineNumFormat {
+  return OUTLINE_NUM_FORMATS.find((f) => f === settings.outlineNumFormat) ?? 'digits';
+}
+function outlineLines(): number {
+  const n = Math.round(Number(settings.outlineLines));
+  return Number.isFinite(n) ? Math.min(OUTLINE_MAX_LINES, Math.max(1, n)) : 2;
+}
+function setOutlineLines(n: number) {
+  updateSettings({ outlineLines: Math.min(OUTLINE_MAX_LINES, Math.max(1, n)) });
+  renderOutline();
+}
+function outlineOptions(btn: HTMLElement) {
   const r = btn.getBoundingClientRect();
   btn.classList.add('on');
+  const numbersOn = settings.outlineNumbers !== false;
+  const format = outlineNumFormat();
   showMenu([
     { label: tr('sidebar.outlineAllOpen'), switch: () => !!settings.outlineAll, run: () => { updateSettings({ outlineAll: !settings.outlineAll }); paintOutline(); } },
-    { note: tr('sidebar.outlineAllNote') },
+    'sep',
+    { label: tr('sidebar.outlineNumbers'), switch: () => settings.outlineNumbers !== false,
+      run: () => { updateSettings({ outlineNumbers: !numbersOn }); renderOutline(); outlineOptions(btn); } },
+    { label: tr('sidebar.outlineNumFormat'), dim: !numbersOn, keepOpen: true, segment: OUTLINE_NUM_FORMATS.map((f) => ({
+      text: tr('sidebar.outlineFormat.' + f), title: tr('sidebar.outlineFormatTip.' + f), on: f === format,
+      run: () => { updateSettings({ outlineNumFormat: f }); renderOutline(); } })) },
+    'sep',
+    { label: tr('sidebar.outlineLines'), stepper: { value: () => fa(outlineLines()),
+      up: () => setOutlineLines(outlineLines() + 1), down: () => setOutlineLines(outlineLines() - 1),
+      canUp: () => outlineLines() < OUTLINE_MAX_LINES, canDown: () => outlineLines() > 1 } },
+    { note: tr('sidebar.outlineLinesNote') },
   ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => btn.classList.remove('on'));
 }
 // one listener for every editor: scroll events don't bubble, so catch them on the way down
@@ -2952,6 +3109,9 @@ function syncTitleBar() {
     } catch { /* cosmetic only */ }
   });
 }
+// keyboard or pointer: a selected image draws a focus halo only when it was reached with the keys
+document.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) document.documentElement.dataset.input = 'keys'; }, true);
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.input = 'pointer'; }, true);
 function applyAll() {
   applyTheme();
   for (const t of tabs) applyTabDir(t);
@@ -2961,6 +3121,7 @@ function applyAll() {
   api.setLogo(settings.logo);
   document.body.classList.toggle('no-ext-color', settings.extColor === false);
   document.body.classList.toggle('no-ext-image', settings.extImage === false);
+  document.body.classList.toggle('img-soft', settings.imgFrame !== false);
   document.body.classList.toggle('no-ext-translate', settings.extTranslate === false);
   document.body.classList.toggle('no-ext-google', settings.extGoogle === false);
   if (settings.extTranslate === false) closeTranslate();
@@ -3350,6 +3511,10 @@ async function openSettings(section = 'look') {
       label(tr('settings.look.window')), group(
         toggle('verticalTabs', tr('settings.look.verticalTabs'), tr('settings.look.verticalTabsHint')),
         toggle('sidebar', tr('sidebar.title'), null, 'Ctrl+Shift+L')),
+      label(tr('settings.look.document')), group(
+        row(tr('settings.look.imgFrame'), tr('settings.look.imgFrameHint'), el('span', { class: 'row-end' },
+          el('span', { class: 'img-frame-thumb', 'aria-hidden': 'true' }),
+          sw(() => settings.imgFrame !== false, () => updateSettings({ imgFrame: settings.imgFrame === false }), tr('settings.look.imgFrame'))))),
     ] },
     { id: 'write', name: tr('settings.sec.write'), icon: ICON.edit, color: '#E8830C', body: () => [
       label(tr('settings.write.typing')), group(
