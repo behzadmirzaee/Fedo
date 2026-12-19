@@ -4654,6 +4654,7 @@ export async function start() {
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
   setLang(settings.uiLang);
   buildLayout();
+  paintBrand();
   settings.recent = (settings.recent || []).map((r) => (typeof r === 'string' ? { path: r, time: 0 } : r)).slice(0, RECENT_MAX);
   customThemes = await api.customThemes();
   applyTheme();
