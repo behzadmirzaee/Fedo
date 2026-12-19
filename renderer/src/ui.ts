@@ -269,25 +269,37 @@ function buildMenu(items, level, detached = false) {
       it.checked ? el('span', { class: 'tick', html: ICON.check }) : null,
       it.sub ? el('span', { class: 'arrow', html: ICON.chevron }) : null);
     mi.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor selection
+    if (it.dim) mi.classList.add('dim');
     if (it.disabled) mi.classList.add('disabled');
     else if (it.segment) {
       mi.classList.add('static');
       const sg = el('span', { class: 'mseg', role: 'group', 'aria-label': it.label });
       for (const b of it.segment) {
-        const btn = el('button', { class: b.on ? 'on' : '', title: b.title, 'aria-label': b.title, html: b.html });
+        const btn = el('button', { class: (b.on ? 'on' : '') + (b.text ? ' tx' : ''), title: b.title, 'aria-label': b.title, 'aria-pressed': String(!!b.on), html: b.html || null }, b.text || null);
         btn.addEventListener('mousedown', (e) => e.preventDefault());
-        btn.addEventListener('click', (e) => { e.stopPropagation(); closeMenu(); b.run(); });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!it.keepOpen) closeMenu();
+          b.run();
+          if (it.keepOpen) sg.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === btn); x.setAttribute('aria-pressed', String(x === btn)); });
+        });
         sg.append(btn);
       }
       mi.append(sg);
       mi.addEventListener('mouseenter', () => closeSubs(mi));
     } else if (it.stepper) {
       const val = el('span', { class: 'sv' }, it.stepper.value());
-      const step = (fn) => (e) => { e.stopPropagation(); fn(); val.textContent = it.stepper.value(); };
+      const step = (fn) => (e) => { e.stopPropagation(); fn(); val.textContent = it.stepper.value(); paintEnds(); };
       mi.classList.add('static');
-      mi.append(el('span', { class: 'mstep' },
-        ...plusValMinus(el('button', { title: t('common.more'), html: ICON.plus, onclick: step(it.stepper.up) }), val,
-          el('button', { title: t('common.less'), html: ICON.minus, onclick: step(it.stepper.down) }))));
+      const upBtn = el('button', { title: t('common.more'), 'aria-label': t('common.more'), html: ICON.plus, onclick: step(it.stepper.up) });
+      const downBtn = el('button', { title: t('common.less'), 'aria-label': t('common.less'), html: ICON.minus, onclick: step(it.stepper.down) });
+      // a stepper with limits greys out the end it has reached
+      const paintEnds = () => {
+        if (it.stepper.canUp) upBtn.disabled = !it.stepper.canUp();
+        if (it.stepper.canDown) downBtn.disabled = !it.stepper.canDown();
+      };
+      paintEnds();
+      mi.append(el('span', { class: 'mstep' }, ...plusValMinus(upBtn, val, downBtn)));
       mi.addEventListener('mouseenter', () => closeSubs(mi));
     } else if (it.switch) {
       const sw = el('span', { class: 'tg' + (it.switch() ? ' on' : ''), role: 'switch', 'aria-checked': String(!!it.switch()) });

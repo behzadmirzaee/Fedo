@@ -17,6 +17,7 @@ import { showMenu, closeMenu, menuOpen, modal, toast, ICON, el, fa } from './ui.
 import { emojiPanel, SMILE_ICON } from './emoji.js';
 import { TEXT_COLORS, BG_COLORS, setTextColorCommand, colorAt, styleOf } from './textcolor.js';
 import { t as tr } from './i18n.js';
+import type { TableTool } from './table-tools.js';
 
 const I = { ...ICON, del: ICON.trash, task: ICON.tickSquare, aL: ICON.alignL, aC: ICON.alignC, aR: ICON.alignR };
 
@@ -55,6 +56,16 @@ function tableInfo(state) {
     const r = selectedRect(state);
     return { row: r.top, col: r.left, rows: r.map.height, cols: r.map.width, rtl: false };
   } catch { return null; }
+}
+
+/** a button in the floating table tools (table-tools.ts) was pressed */
+export function runTableTool(crepe, tool: TableTool) {
+  const T = tableCommands(crepe);
+  const run: Record<TableTool, () => void> = {
+    nv_row_above: T.addRowAbove, nv_row_below: T.addRowBelow, nv_row_up: T.moveRowUp, nv_row_down: T.moveRowDown,
+    nv_col_prev: T.moveColPrev, nv_col_next: T.moveColNext, nv_col_before: T.addColBefore, nv_col_after: T.addColAfter,
+  };
+  run[tool]();
 }
 
 export function tableCommands(crepe) {

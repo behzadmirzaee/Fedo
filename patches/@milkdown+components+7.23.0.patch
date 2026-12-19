@@ -148,26 +148,86 @@ index 04e3d5e..ec789bd 100644
          );
        }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..0d94afa 100644
+index 5ecaaae..368d443 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
-@@ -912,6 +912,7 @@ const TableBlock = defineComponent({
+@@ -882,6 +882,28 @@ const TableBlock = defineComponent({
+         if (view.editable) recoveryStateBetweenUpdate(refs, view, node.value);
+       });
+     });
++    // Fedo: extra tools in the floating groups; each one asks the app to run the command (nv-table-op)
++    const nvTitle = (type) => {
++      var _a;
++      return ((_a = config.nvTitle) == null ? void 0 : _a.call(config, type)) || void 0;
++    };
++    const nvLabel = (type) => /* @__PURE__ */ h("span", { class: "nv-lb" }, nvTitle(type) || "");
++    const nvSep = () => /* @__PURE__ */ h("span", { class: "nv-sep", "aria-hidden": "true" });
++    const nvButton = (type) => /* @__PURE__ */ h(
++      "button",
++      {
++        type: "button",
++        "data-nv": type,
++        title: nvTitle(type),
++        "aria-label": nvTitle(type),
++        onPointerdown: (e) => {
++          e.preventDefault();
++          e.stopPropagation();
++          e.currentTarget.dispatchEvent(new CustomEvent("nv-table-op", { bubbles: true, detail: type }));
++        }
++      },
++      /* @__PURE__ */ h(Icon, { icon: config.renderButton(type) })
++    );
+     return () => {
+       return /* @__PURE__ */ h(
+         "div",
+@@ -912,12 +934,23 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
 +              onClick: (e) => e.stopPropagation(),
                onPointermove: (e) => e.stopPropagation()
              },
-             /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
-@@ -940,6 +941,7 @@ const TableBlock = defineComponent({
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("center") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_center") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: onAlign("right") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_right") })),
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
++            nvLabel("nv_col_label"),
++            /* @__PURE__ */ h("span", { class: "nv-align" },
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-left", title: nvTitle("align_col_left"), onPointerdown: onAlign("left") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_left") })),
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-center", title: nvTitle("align_col_center"), onPointerdown: onAlign("center") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_center") })),
++              /* @__PURE__ */ h("button", { type: "button", "data-nv": "align-right", title: nvTitle("align_col_right"), onPointerdown: onAlign("right") }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("align_col_right") }))
++            ),
++            nvSep(),
++            nvButton("nv_col_prev"),
++            nvButton("nv_col_next"),
++            nvSep(),
++            nvButton("nv_col_before"),
++            nvButton("nv_col_after"),
++            nvSep(),
++            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_col"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
+           )
+         ),
+         /* @__PURE__ */ h(
+@@ -940,9 +973,17 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
 +              onClick: (e) => e.stopPropagation(),
                onPointermove: (e) => e.stopPropagation()
              },
-             /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
-@@ -1022,7 +1024,7 @@ class TableNodeView {
+-            /* @__PURE__ */ h("button", { type: "button", onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
++            nvLabel("nv_row_label"),
++            nvButton("nv_row_above"),
++            nvButton("nv_row_below"),
++            nvSep(),
++            nvButton("nv_row_up"),
++            nvButton("nv_row_down"),
++            nvSep(),
++            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_row"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_row") }))
+           )
+         ),
+         /* @__PURE__ */ h("div", { class: "table-wrapper", ref: tableWrapperRef }, /* @__PURE__ */ h(
+@@ -1022,7 +1063,7 @@ class TableNodeView {
    update(node) {
      if (node.type !== this.node.type) return false;
      if (node.sameMarkup(this.node) && node.content.eq(this.node.content))

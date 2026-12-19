@@ -5,15 +5,20 @@ export const RECENT_MAX = 10;
 export const FEDO_DOC = { fontSize: 17, lineHeight: 1.95, pageWidth: 860 };
 export const DOC_KEYS = Object.keys(FEDO_DOC);
 
+/** the outline can show 1 line of a heading up to this many */
+export const OUTLINE_MAX_LINES = 8;
+/** how the outline labels each heading: 2.1, or a letter per level */
+export const OUTLINE_NUM_FORMATS = ['digits', 'letters'] as const;
+
 /** every setting the app knows, with the value a new install starts with */
 export const DEFAULTS = {
   textFont: '', headFont: '', uiFont: '', zoom: 1, positions: {},
   theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
   autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
-  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
+  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, outlineNumbers: true, outlineNumFormat: 'digits', outlineLines: 2, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
   autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
   userDefaults: null,
-  extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true,
+  extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true, imgFrame: true,
   extTranslate: true, extGoogle: true, trTo: 'auto', trAlts: true, trAltClick: true, trRecent: [],
   updateAuto: true, updateDownload: false, updateInstallOnQuit: true,
   // Fedora (AI assistant)
