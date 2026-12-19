@@ -91,6 +91,20 @@ export function installSelectionBar(find, openColor) {
 
   window.addEventListener('blur', () => root.classList.remove('nv-selecting'));
 
+  // Milkdown re-checks a toolbar only when its own editor changes, so in split view the other
+  // document's toolbar stayed open after a click or a Tab into this one (#85)
+  const hideOtherBars = (e: Event) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const pane = target.closest('.pane');
+    if (!pane || !target.closest('.milkdown .ProseMirror')) return;
+    document.querySelectorAll<HTMLElement>('.milkdown-toolbar[data-show="true"]').forEach((bar) => {
+      if (!pane.contains(bar)) bar.dataset.show = 'false';
+    });
+  };
+  document.addEventListener('mousedown', hideOtherBars, true);
+  document.addEventListener('focusin', hideOtherBars, true);
+
   // A selection drag that ends outside the text (margin, sidebar, top bar, even outside the window)
   // must leave the editor ready to type over the selection (#37). Over the top bar's drag area Windows
   // can swallow the mouseup entirely, so a plain move with no button held also ends the drag.

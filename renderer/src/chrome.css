@@ -487,7 +487,7 @@ body.vertical-tabs #tabstrip { display: none; }
 [dir='ltr'] .qo-item small { text-align: left; }
 .qo-item .qo-kind { font-size: 11.5px; color: var(--muted); flex: none; }
 .qo-item.sel .ic, .qo-item.sel small, .qo-item.sel .qo-kind { color: inherit; }
-.qo-item.sel small, .qo-item.sel .qo-kind { opacity: 0.85; }
+.qo-item.sel small, .qo-item.sel .qo-kind { color: color-mix(in srgb, var(--accent-fg) 85%, var(--accent)); }
 .qo-empty { color: var(--muted); padding: 28px 16px; text-align: center; line-height: 1.9; }
 .qo-foot { height: 38px; flex: none; display: flex; align-items: center; gap: 16px; padding-inline: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .qo-foot .grow { flex: 1; }

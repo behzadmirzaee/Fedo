@@ -77,6 +77,8 @@ export interface Tab {
   locked?: boolean;
   draftTimer?: number;
   pendingScroll?: number;
+  /** scroll kept while split view moves the pane between sheets; applied once the pane is visible */
+  splitScroll?: number;
   lastKeyAt?: number;
   aiNames?: unknown;
 }

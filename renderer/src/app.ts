@@ -533,7 +533,8 @@ function rememberPos(t) {
   if (!t || !t.path) return;
   let sel = 0;
   try { sel = t.mode === 'source' && t.cm ? t.cm.state.selection.main.head : getView(t.crepe).state.selection.head; } catch {}
-  const scroll = t.pane.classList.contains('active') ? t.pane.scrollTop : t.pendingScroll || 0;
+  const shown = t.pane.classList.contains('active') || (t.pane.classList.contains('shown') && paneVisible(t));
+  const scroll = shown ? t.pane.scrollTop : t.splitScroll ?? t.pendingScroll ?? 0;
   const positions = { ...settings.positions };
   delete positions[posKey(t.path)];
   positions[posKey(t.path)] = { sel, scroll, source: t.mode === 'source' };
@@ -1041,6 +1042,9 @@ function activateTab(id, { keepFocus = false } = {}) {
   if (t.groupId && groups.get(t.groupId)?.collapsed) { groups.get(t.groupId).collapsed = false; setTimeout(renderTabs, 0); }
   const prev = active();
   if (prev && prev !== t) rememberPos(prev);
+  // leaving a split pair: its other document keeps its place across a restart too
+  const mate = split && prev && (prev.id === split.a || prev.id === split.b) && tabById(prev.id === split.a ? split.b : split.a);
+  if (mate && mate !== t) rememberPos(mate);
   activeId = id;
   for (const x of tabs) x.pane.classList.toggle('active', x.id === id);
   applySplit();
@@ -1231,6 +1235,18 @@ function paintPicker() {
   if (list) scrollFade(list);
 }
 /** put each document in its sheet; idempotent, called whenever the active tab, the pair or the room changes */
+const paneVisible = (t) => t.pane.getClientRects().length > 0;
+/** a value not yet put back is never replaced: a pane that was just moved reads 0 */
+function keepSplitScroll(t) {
+  if (t.splitScroll == null && paneVisible(t)) t.splitScroll = t.pane.scrollTop;
+}
+function restoreSplitScroll(t) {
+  if (t.splitScroll == null || !paneVisible(t)) return;
+  const y = t.splitScroll;
+  t.splitScroll = undefined;
+  t.pane.scrollTop = y;
+  if (t.pane.scrollTop !== y) requestAnimationFrame(() => { t.pane.scrollTop = y; });
+}
 function applySplit() {
   const sheet = $('#sheet'), sheet2 = $('#sheet2'), dv = $('#split-dv'), ed = $('#editors'), ed2 = $('#editors2');
   if (!sheet2) return;
@@ -1244,15 +1260,19 @@ function applySplit() {
   const was = splitOn();
   document.body.classList.toggle('split-on', show);
   document.body.classList.toggle('split-vert', show && !!split.vert);
+  const sheetOf = (t) => (show && t === B ? ed2 : ed);
+  // moving a pane resets its scroll, and a hidden pane can be neither read nor scrolled (#86)
+  for (const t of tabs) if (t.pane.parentNode !== sheetOf(t)) keepSplitScroll(t);
   sheet2.hidden = !show; dv.hidden = !show;
   for (const t of tabs) {
-    const want = show && t === B ? ed2 : ed;
-    if (t.pane.parentNode !== want) { const y = t.pane.scrollTop; want.append(t.pane); t.pane.scrollTop = y; }
+    const want = sheetOf(t);
+    if (t.pane.parentNode !== want) want.append(t.pane);
     t.pane.classList.toggle('shown', show && (t === A || t === B));
   }
   const picking = show && !B;
   $('#split-pick').hidden = !picking;
   ed2.hidden = picking;
+  for (const t of tabs) restoreSplitScroll(t);
   if (picking) paintPicker();
   const actSheet = show && B && activeId === B.id ? sheet2 : sheet;
   sheet.classList.toggle('split-act', show && actSheet === sheet);
@@ -4634,6 +4654,7 @@ export async function start() {
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
   setLang(settings.uiLang);
   buildLayout();
+  paintBrand();
   settings.recent = (settings.recent || []).map((r) => (typeof r === 'string' ? { path: r, time: 0 } : r)).slice(0, RECENT_MAX);
   customThemes = await api.customThemes();
   applyTheme();
