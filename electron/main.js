@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
+const { followDisplay } = require('./taskbar-display');
 
 const isDev = !!process.env.VITE_DEV_URL;
 
@@ -126,6 +127,7 @@ function createWindow(opts = {}) {
   if (role === 'main') mainId = win.id;
   lastFocusedId = win.id;
   win.on('focus', () => { lastFocusedId = win.id; });
+  followDisplay(win);
   if (opts.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
   if (opts.inactive) {
     // shown (without taking focus) once its first frame is ready, so it never appears as an empty white box
