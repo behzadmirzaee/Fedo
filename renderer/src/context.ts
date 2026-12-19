@@ -95,6 +95,8 @@ export function tableCommands(crepe) {
     deleteRow: () => { const t = info(); if (t && t.row > 0) pm(crepe, deleteRow)(); else toast(tr('context.table.cantDeleteHeader')); },
     deleteCol: () => { const t = info(); if (t && t.cols > 1) pm(crepe, deleteColumn)(); else pm(crepe, deleteTable)(); },
     deleteTable: pm(crepe, deleteTable),
+    // every selected cell at once: with the whole table selected, all of its columns (#70)
+    alignSelected: (a) => { crepe.editor.action(callCommand(setAlignCommand.key, a)); },
     // alignment belongs to a whole column in Markdown, so select the column first
     align: (a) => () => {
       const t = info(); if (!t) return;

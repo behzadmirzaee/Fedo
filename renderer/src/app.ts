@@ -7,7 +7,8 @@ import {
 } from './editor.js';
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
-import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool } from './context.js';
+import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
+import { hideWholeTableBar, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { tableToolFrom } from './table-tools.js';
 import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
@@ -313,6 +314,24 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     if (blk) addImageTools(t, blk);
   });
   wys.addEventListener('focusin', () => { const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected'); if (blk) addImageTools(t, blk); });
+  // typing while a picture is selected writes its caption instead of replacing the picture
+  wys.addEventListener('keydown', (e) => {
+    if (t.locked || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.isComposing) return;
+    const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected');
+    if (!blk || closestFrom(e.target, '.caption-input')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    typeIntoCaption(blk, e.key);
+  }, true);
+  // the same for text that arrives without a key press (an input method, a Persian layout in some setups)
+  wys.addEventListener('beforeinput', (e) => {
+    if (t.locked || e.inputType !== 'insertText' || !e.data) return;
+    const blk = wys.querySelector<HTMLElement>('.milkdown-image-block.selected');
+    if (!blk || closestFrom(e.target, '.caption-input')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    typeIntoCaption(blk, e.data);
+  }, true);
   wys.addEventListener('dblclick', (e) => {
     const blk = closestFrom(e.target, '.milkdown-image-block');
     if (!blk || !closestFrom(e.target, 'img') || settings.extImage === false) return;
@@ -384,6 +403,15 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   return t;
 }
 
+function wholeTableActions(t: Tab): WholeTableActions {
+  const T = tableCommands(t.crepe);
+  return {
+    align: (a) => { if (t.locked) showLockedToast(); else T.alignSelected(a); },
+    copy: () => { void T.copyTable(); },
+    remove: () => { if (t.locked) showLockedToast(); else { T.deleteTable(); hideWholeTableBar(); } },
+    locked: () => !!t.locked,
+  };
+}
 function editorHooks(t) {
   return {
     onChange: (md) => { if (t.mode === 'wysiwyg') contentChanged(t, md); },
@@ -392,6 +420,8 @@ function editorHooks(t) {
       const v = getView(t.crepe);
       const { from, to, empty } = v.state.selection;
       showSelectionCount(empty ? '' : v.state.doc.textBetween(from, to, ' ', ' '));
+      // after the editor has finished this update: the table bars follow the new selection
+      setTimeout(() => { if (t.crepe) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
     },
     resolveImage: (url) => resolveImage(t, url),
     uploadImage: (file) => uploadImage(t, file),
@@ -1636,6 +1666,30 @@ function addImageTools(t: Tab, blk: HTMLElement) {
   ops.append(
     imageToolButton(t, 'fd-img-copy', tr('image.copy'), ICON.copy, () => copyImage(blk)),
     imageToolButton(t, 'fd-img-del lockable', tr('image.delete'), ICON.trash, guard(() => deleteImageBlock(t, blk))));
+}
+/** keys typed while a caption is still opening, written once it appears, in order */
+let captionQueue: { blk: HTMLElement; text: string } | null = null;
+/** open the picture's caption if needed, put the cursor at its end and add `text` there */
+function typeIntoCaption(blk: HTMLElement, text: string) {
+  const write = (s: string) => {
+    const input = blk.querySelector<HTMLInputElement>('input.caption-input');
+    if (!input || input.classList.contains('hidden')) return false;
+    input.focus();
+    const end = input.value.length;
+    input.setRangeText(s, end, end, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  };
+  if (captionQueue && captionQueue.blk === blk) { captionQueue.text += text; return; }
+  if (write(text)) return;
+  captionQueue = { blk, text };
+  blk.querySelector('.operation-item')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+  // the caption is drawn before the next frame; writing then keeps the first keys ahead of the ones after
+  requestAnimationFrame(() => {
+    const q = captionQueue;
+    captionQueue = null;
+    if (q) write(q.text);
+  });
 }
 function deleteImageBlock(t: Tab, blk: HTMLElement) {
   const info = imageInfo(t, blk);

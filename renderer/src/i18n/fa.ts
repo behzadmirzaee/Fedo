@@ -421,6 +421,7 @@ export default {
   'context.table.moveDown': 'انتقال به پایین',
   'context.table.moveUp': 'انتقال به بالا',
   'context.table.row': 'ردیف',
+  'context.table.wholeTable': 'جدول',
 
   // ---------- Dialogs ----------
   'dialog.external.keepMine': 'نگه داشتن نسخه‌ی من',

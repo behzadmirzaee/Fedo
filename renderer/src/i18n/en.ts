@@ -421,6 +421,7 @@ export default {
   'context.table.moveDown': 'Move down',
   'context.table.moveUp': 'Move up',
   'context.table.row': 'Row',
+  'context.table.wholeTable': 'Table',
 
   // ---------- Dialogs ----------
   'dialog.external.keepMine': 'Keep my version',
