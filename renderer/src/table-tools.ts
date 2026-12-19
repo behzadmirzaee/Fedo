@@ -2,7 +2,7 @@
 // The buttons themselves are added by the patched table block; each one sends `nv-table-op` with its type.
 import { tableBlockConfig } from '@milkdown/kit/component/table-block';
 import type { Ctx } from '@milkdown/kit/ctx';
-import { langDir, t as tr } from './i18n.js';
+import { t as tr } from './i18n.js';
 
 /** the tools Fedo adds next to Milkdown's own align and delete buttons */
 export const TABLE_TOOLS = ['nv_row_above', 'nv_row_below', 'nv_row_up', 'nv_row_down', 'nv_col_prev', 'nv_col_next', 'nv_col_before', 'nv_col_after'] as const;
@@ -24,15 +24,14 @@ const ICONS: Record<string, string> = {
 };
 ICONS.delete_col = ICONS.delete_row ?? '';
 
-/** «before» is the reading start: right in a right-to-left interface */
-function directionalIcon(type: string): string | null {
-  const rtl = langDir() === 'rtl';
-  if (type === 'nv_col_prev') return svg(rtl ? ARROW_RIGHT : ARROW_LEFT);
-  if (type === 'nv_col_next') return svg(rtl ? ARROW_LEFT : ARROW_RIGHT);
-  if (type === 'nv_col_before') return svg(rtl ? 'M20 4v16M16 4v16M4 12h8M8 8v8' : 'M4 4v16M8 4v16M20 12h-8M16 8v8');
-  if (type === 'nv_col_after') return svg(rtl ? 'M4 4v16M8 4v16M20 12h-8M16 8v8' : 'M20 4v16M16 4v16M4 12h8M8 8v8');
-  return null;
-}
+// Column icons are drawn for a left-to-right table (before = left). In a right-to-left table «before» is on the
+// right, so the stylesheet mirrors them there and swaps their places (table-whole.ts marks each table's direction).
+const COLUMN_ICONS: Record<string, string> = {
+  nv_col_prev: svg(ARROW_LEFT),
+  nv_col_next: svg(ARROW_RIGHT),
+  nv_col_before: svg('M20 4v16M16 4v16M4 12h8M8 8v8'),
+  nv_col_after: svg('M4 4v16M8 4v16M20 12h-8M16 8v8'),
+};
 
 const TITLES: Record<string, string> = {
   nv_row_label: 'context.table.row', nv_col_label: 'context.table.col',
@@ -53,7 +52,7 @@ export function tableToolFrom(value: unknown): TableTool | null {
 export function tableToolsConfig(ctx: Ctx): void {
   ctx.update(tableBlockConfig.key, (prev) => ({
     ...prev,
-    renderButton: (type) => directionalIcon(type) ?? ICONS[type] ?? prev.renderButton(type),
+    renderButton: (type) => COLUMN_ICONS[type] ?? ICONS[type] ?? prev.renderButton(type),
     nvTitle: (type: string) => { const key = TITLES[type]; return key ? tr(key) : ''; },
   }));
 }
