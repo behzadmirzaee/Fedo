@@ -177,6 +177,23 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 /* tables: a chosen alignment wins over the paragraph direction; icon groups keep their visual order */
 .milkdown .ProseMirror :is(td, th)[style*='text-align'] > p[dir] { text-align: inherit; }
 .milkdown .milkdown-table-block .button-group .nv-align { direction: ltr; }
+/* the tools read in the interface's direction; the column arrows follow the table's own direction */
+html[dir='ltr'] .milkdown .milkdown-table-block .button-group { direction: ltr; }
+html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; }
+.milkdown .milkdown-table-block[data-nv-tdir='rtl'] .button-group :is([data-nv='nv_col_prev'], [data-nv='nv_col_next'], [data-nv='nv_col_before'], [data-nv='nv_col_after']) svg { transform: scaleX(-1); }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(1) { order: 1; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(2) { order: 2; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(3) { order: 3; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(4) { order: 4; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(5) { order: 5; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(6) { order: 6; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(7) { order: 7; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(8) { order: 8; }
+.milkdown .milkdown-table-block [data-role='col-drag-handle'] .button-group > :nth-child(n + 9) { order: 9; }
+.milkdown .milkdown-table-block[data-nv-swap='1'] [data-role='col-drag-handle'] .button-group > [data-nv='nv_col_prev'] { order: 5; }
+.milkdown .milkdown-table-block[data-nv-swap='1'] [data-role='col-drag-handle'] .button-group > [data-nv='nv_col_next'] { order: 4; }
+.milkdown .milkdown-table-block[data-nv-swap='1'] [data-role='col-drag-handle'] .button-group > [data-nv='nv_col_before'] { order: 8; }
+.milkdown .milkdown-table-block[data-nv-swap='1'] [data-role='col-drag-handle'] .button-group > [data-nv='nv_col_after'] { order: 7; }
 /* hidden table handles stay in the page (Crepe only fades them), so a drag-selection could land on one
    and scroll the page to it; keep them out of hit-testing and out of the selection */
 .milkdown .milkdown-table-block :is(.handle, .button-group) { user-select: none; -webkit-user-select: none; }
