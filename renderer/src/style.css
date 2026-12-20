@@ -122,7 +122,9 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
   border-collapse: separate; border-spacing: 0; width: 100%;
   background: var(--tbl-tray); border-radius: 14px; padding: 0 4px 4px;
 }
-.milkdown .milkdown-table-block :is(th, td) { border: 0; padding: 7px 12px; }
+.milkdown .milkdown-table-block :is(th, td) { border: 0; padding: 7px 12px; overflow-wrap: anywhere; }
+/* columns have fixed widths, so a long path or URL in inline code must wrap inside its cell, not spill into the next one */
+.milkdown .milkdown-table-block :is(th, td) :not(pre) > code { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .milkdown .milkdown-table-block th { position: relative; background: transparent; color: var(--muted); font-weight: 500; font-size: 0.94em; }
 .milkdown .milkdown-table-block th + th::before {
   content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: 1px; height: 14px; margin-top: -7px;
