@@ -92,10 +92,11 @@ export function pmEngine(view) {
     }
   };
   return {
-    setQuery(regex) {
+    /** pick: also select the match nearest the caret (false for documents searched in the background) */
+    setQuery(regex, pick = true) {
       setMeta({ regex, current: -1 });
       const ms = st().matches;
-      if (!ms.length) return;
+      if (!ms.length || !pick) return;
       const from = view.state.selection.from;
       const i = ms.findIndex((m) => m.from >= from);
       select(i < 0 ? 0 : i);
@@ -107,6 +108,11 @@ export function pmEngine(view) {
       if (!s.matches.length) return;
       const n = s.matches.length;
       select(s.current < 0 ? (dir > 0 ? 0 : n - 1) : (s.current + dir + n) % n);
+    },
+    /** select match i (-1 = the last one) */
+    goTo(i) {
+      const n = st().matches.length;
+      if (n) select(i < 0 ? n - 1 : Math.min(i, n - 1));
     },
     replaceCurrent(rep) {
       const s = st();
@@ -210,10 +216,10 @@ export function cmEngine(view) {
     });
   };
   return {
-    setQuery(regex) {
+    setQuery(regex, pick = true) {
       view.dispatch({ effects: setCm.of({ regex, current: -1 }) });
       const ms = st().matches;
-      if (!ms.length) return;
+      if (!ms.length || !pick) return;
       const from = view.state.selection.main.from;
       const i = ms.findIndex((m) => m.from >= from);
       select(i < 0 ? 0 : i);
@@ -225,6 +231,11 @@ export function cmEngine(view) {
       if (!s.matches.length) return;
       const n = s.matches.length;
       select(s.current < 0 ? (dir > 0 ? 0 : n - 1) : (s.current + dir + n) % n);
+    },
+    /** select match i (-1 = the last one) */
+    goTo(i) {
+      const n = st().matches.length;
+      if (n) select(i < 0 ? n - 1 : Math.min(i, n - 1));
     },
     replaceCurrent(rep) {
       const s = st();

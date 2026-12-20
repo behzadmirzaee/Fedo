@@ -1,18 +1,10 @@
-import { offset, shift } from '@floating-ui/dom';
-import type { Middleware, MiddlewareState, Placement } from '@floating-ui/dom';
-import { scrollFade } from './scroll-fade.js';
+import { computePosition, offset, shift } from '@floating-ui/dom';
+import type { Placement } from '@floating-ui/dom';
 
 const GAP = 6;
 const EDGE = 8;
-const MAX_LIST = 380;
-const MIN_LIST = 96;
 
-const faded = new WeakSet<HTMLElement>();
-
-function menuList(menu: HTMLElement): HTMLElement | null {
-  const list = menu.querySelector('.menu-groups');
-  return list instanceof HTMLElement ? list : null;
-}
+interface CaretBox { left: number; right: number; top: number; bottom: number }
 
 /** The lowest point the menu may reach: just above the status bar, or the window's bottom edge. */
 function lowestY(): number {
@@ -35,33 +27,21 @@ function placementFor(menu: HTMLElement, side: 'top' | 'bottom'): Placement {
   return `${side}-${same ? 'start' : 'end'}`;
 }
 
-function fitSide(state: MiddlewareState): { reset?: { placement: Placement; rects: true } } {
-  const menu = state.elements.floating;
-  const list = menuList(menu);
-  if (!list) return {};
-  if (!faded.has(list)) { faded.add(list); scrollFade(list); }
-
-  const line = state.elements.reference.getBoundingClientRect();
-  const below = lowestY() - line.bottom - GAP;
-  const above = line.top - EDGE - GAP;
-  const chrome = menu.offsetHeight - list.clientHeight;
-  const wanted = chrome + Math.min(list.scrollHeight, MAX_LIST);
-  const side = wanted <= below || below >= above ? 'bottom' : 'top';
-  const room = (side === 'bottom' ? below : above) - chrome;
-  const maxList = `${String(Math.max(MIN_LIST, Math.min(MAX_LIST, Math.floor(room))))}px`;
-
-  const placement = placementFor(menu, side);
-  const sizeChanged = list.style.maxHeight !== maxList;
-  list.style.maxHeight = maxList;
-  if (placement === state.placement && !sizeChanged) return {};
-  return { reset: { placement, rects: true } };
-}
-
 /**
- * Placement for the insert-block («/») menu: it opens above the line when the space below
- * (down to the status bar) can't hold it, shrinks to the space it has, and fades its scrolling edges.
+ * Places the insert-block («/») menu at the caret: below the line, or above it when the space
+ * below (down to the status bar) can't hold the whole menu.
  */
-export function slashMenuPlacement(): { floatingUIOptions: { middleware: Middleware[] } } {
-  const side: Middleware = { name: 'fedoSlashSide', fn: fitSide };
-  return { floatingUIOptions: { middleware: [side, offset(GAP), shift({ padding: EDGE })] } };
+export function placeSlashMenu(menu: HTMLElement, caret: CaretBox): void {
+  const below = lowestY() - caret.bottom - GAP;
+  const above = caret.top - EDGE - GAP;
+  const side = menu.offsetHeight <= below || below >= above ? 'bottom' : 'top';
+  const reference = { getBoundingClientRect: () => DOMRect.fromRect({ x: caret.left, y: caret.top, width: Math.max(1, caret.right - caret.left), height: caret.bottom - caret.top }) };
+  void computePosition(reference, menu, {
+    strategy: 'fixed',
+    placement: placementFor(menu, side),
+    middleware: [offset(GAP), shift({ padding: EDGE })],
+  }).then(({ x, y }) => {
+    menu.style.left = `${String(Math.round(x))}px`;
+    menu.style.top = `${String(Math.round(y))}px`;
+  });
 }

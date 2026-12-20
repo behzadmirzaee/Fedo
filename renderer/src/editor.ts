@@ -9,8 +9,8 @@ import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
 import { tableToolsConfig } from './table-tools.js';
 import { listOrderAfterUiEvents } from './list-order.js';
-import { ICON, fa } from './ui.js';
-import { slashMenuPlacement } from './slash-placement.js';
+import { ICON } from './ui.js';
+import { slashMenuPlugin } from './slash-menu.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
 import { splitFrontMatter, joinFrontMatter } from './front-matter.js';
@@ -432,31 +432,9 @@ function mermaidPreviewOnly(root) {
 
 const colorIcon = () => `<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="15.5" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor" font-family="Vazirmatn, Segoe UI, sans-serif">${tr('color.glyph')}</text><rect x="5" y="18.5" width="14" height="3" rx="1.5" fill="var(--nv-last-color, #D93A3A)"/></svg>`;
 
-// the slash menu («/») uses the same Iconly Light outlines as the rest of the app
+// Crepe's own insert-block list is turned off: Fedo draws its own grid menu (slash-menu.ts)
 function slashConfig() {
-  return {
-    placeholder: tr('editor.placeholder'),
-    textGroup: {
-      label: tr('editor.slash.text'), text: { label: tr('editor.slash.plainText'), icon: ICON.paragraph },
-      h1: { label: tr('editor.heading', { n: fa(1) }), icon: ICON.h1 }, h2: { label: tr('editor.heading', { n: fa(2) }), icon: ICON.h2 },
-      h3: { label: tr('editor.heading', { n: fa(3) }), icon: ICON.h3 }, h4: { label: tr('editor.heading', { n: fa(4) }), icon: ICON.h4 },
-      h5: { label: tr('editor.heading', { n: fa(5) }), icon: ICON.h5 }, h6: { label: tr('editor.heading', { n: fa(6) }), icon: ICON.h6 },
-      quote: { label: tr('editor.slash.quote'), icon: ICON.quote }, divider: { label: tr('editor.slash.divider'), icon: ICON.hr },
-    },
-    listGroup: {
-      label: tr('editor.slash.list'),
-      bulletList: { label: tr('editor.slash.bulletList'), icon: ICON.ul },
-      orderedList: { label: tr('editor.slash.orderedList'), icon: ICON.ol },
-      taskList: { label: tr('editor.slash.taskList'), icon: ICON.tickSquare },
-    },
-    advancedGroup: {
-      label: tr('editor.slash.advanced'),
-      image: { label: tr('editor.slash.image'), icon: ICON.image },
-      codeBlock: { label: tr('editor.slash.codeBlock'), icon: ICON.code },
-      table: { label: tr('editor.slash.table'), icon: ICON.table },
-      math: { label: tr('editor.slash.math'), icon: ICON.formula },
-    },
-  };
+  return { placeholder: tr('editor.placeholder'), textGroup: null, listGroup: null, advancedGroup: null };
 }
 
 // ---------- image blocks keep their alt text ----------
@@ -545,7 +523,6 @@ export async function createEditor(root, markdownText, hooks) {
       [Crepe.Feature.Cursor]: { virtual: false },
       [Crepe.Feature.BlockEdit]: {
         textGroup: SLASH.textGroup, listGroup: SLASH.listGroup, advancedGroup: SLASH.advancedGroup,
-        slashMenu: slashMenuPlacement(),
         // the drag handle sits on the start side of the block: right for Persian, left for English
         blockHandle: {
           getPlacement: ({ active, blockDom }) => {
@@ -632,7 +609,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);

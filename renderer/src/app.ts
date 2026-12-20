@@ -28,6 +28,7 @@ import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot, settingsSection as fedoraSettings } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
+import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument, EXPORT_THEMES } from './export.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
@@ -100,24 +101,7 @@ function buildLayout() {
       el('div', { class: 'side-body', id: 'side-body' })));
   setupSideSplit(sidebar);
 
-  const findbar = el('div', { id: 'findbar', hidden: true, dir: langDir(), role: 'search' },
-    el('div', { class: 'r' },
-      el('label', { class: 'fld ops' },
-        el('span', { class: 'ic', html: ICON.search }),
-        el('input', { id: 'find-q', placeholder: tr('find.placeholder'), 'aria-label': tr('find.placeholder'), dir: 'auto', spellcheck: 'false' }),
-        el('span', { class: 'count', id: 'find-count' }),
-        el('button', { class: 'fb-opt', id: 'find-case', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, 'Aa'),
-        el('button', { class: 'fb-opt', id: 'find-word', title: tr('find.wholeWordTip'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('wholeWord') }, tr('find.wholeWord'))),
-      el('button', { class: 'fb-btn', title: tr('find.prev'), html: ICON.chevUp, onclick: () => findStep(-1) }),
-      el('button', { class: 'fb-btn', title: tr('find.next'), html: ICON.chevDown, onclick: () => findStep(1) }),
-      el('button', { class: 'fb-btn', title: tr('find.close'), html: ICON.x, onclick: closeFind })),
-    el('div', { class: 'r', id: 'replace-row' },
-      el('label', { class: 'fld' },
-        el('span', { class: 'ic', html: ICON.swap }),
-        el('input', { id: 'find-r', placeholder: tr('find.replacePlaceholder'), 'aria-label': tr('find.replacePlaceholder'), dir: 'auto', spellcheck: 'false' })),
-      el('button', { class: 'fb-act', title: tr('find.replaceOneTip'), onclick: replaceOne }, tr('find.replace')),
-      el('button', { class: 'fb-act', title: tr('find.replaceAllTip'), onclick: replaceAllText }, tr('find.all')),
-      el('button', { class: 'fb-act', id: 'find-presets', 'aria-expanded': 'false', onclick: (e) => openPresetMenu(e.currentTarget) }, el('span', {}, tr('find.presets')), el('span', { class: 'ic', html: ICON.chevDown }))));
+  const findbar = buildFindCard();
 
   const editors = el('div', { id: 'editors' });
   const history = el('div', { id: 'history', hidden: true });
@@ -1068,6 +1052,7 @@ function renderTabs() {
     box.append(tabNode(t, vertical));
   }
   updateSplitBits();
+  paintFindBadges();
   const act = box.querySelector('.tab.active');
   if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1104,7 +1089,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   if (historyPanel.visible()) historyPanel.refresh();
   applyPendingScroll(t);
   showSelectionCount('');
-  if (findOpen()) runFind();
+  if (findOpen()) findFollowTab();
   if (!keepFocus) focusEditor(t);
   saveSessionSoon();
 }
@@ -1319,11 +1304,10 @@ function applySplit() {
   const actSheet = show && B && activeId === B.id ? sheet2 : sheet;
   sheet.classList.toggle('split-act', show && actSheet === sheet);
   sheet2.classList.toggle('split-act', show && actSheet === sheet2);
-  // the find bar and the full status bar belong to the side being worked on
-  const fb = $('#findbar'), sb = $('#statusbar');
-  const edOf = actSheet === sheet ? ed : ed2;
-  if (fb.parentNode !== actSheet) actSheet.insertBefore(fb, edOf);
+  // the full status bar belongs to the side being worked on; the find card stays with its own document
+  const sb = $('#statusbar');
   if (sb.parentNode !== actSheet) actSheet.append(sb);
+  placeFindCard();
   sheet.style.flex = show ? `${split.ratio} 1 0` : '';
   sheet2.style.flex = show ? `${1 - split.ratio} 1 0` : '';
   updateSplitBits();
@@ -3713,163 +3697,356 @@ function openMainMenu(anchor) {
 const showShortcuts = () => openSettings('keys');
 
 // ======================================================================
-// find / replace
+// find / replace: a floating card in its document's top corner (#51)
 // ======================================================================
+type FindScope = 'doc' | 'all';
 const findOpts = { matchCase: false, wholeWord: false };
-let findEngineTab = null;
-function engineFor(t) {
+let findScope: FindScope = 'doc';
+let findOwner: Tab | null = null;
+const NARROW_FIND = 470;
+const findQ = () => $<HTMLInputElement>('#find-q');
+const findR = () => $<HTMLInputElement>('#find-r');
+function engineFor(t: Tab | null | undefined) {
   if (!t) return null;
   return t.mode === 'source' && t.cm ? cmEngine(t.cm) : pmEngine(getView(t.crepe));
 }
 function findOpen() { return !$('#findbar').hidden; }
-// the replace row is part of the bar; it only hides while the file is in safe mode (read-only)
-function toggleReplaceRow() {
-  const t = active();
-  $('#replace-row').style.display = t && t.locked ? 'none' : '';
+const findIsNarrow = () => { const sh = $('#findbar').closest('#sheet, #sheet2'); return !!sh && sh.clientWidth < NARROW_FIND; };
+
+function buildFindCard() {
+  const btn = (id: string, icon: string, title: string, run: () => void, extra = {}) =>
+    el('button', { class: 'fb-btn', id, type: 'button', title, 'aria-label': title, html: icon, onclick: run, ...extra });
+  const field = el('label', { class: 'fld', id: 'find-fld' },
+    el('span', { class: 'ic', html: ICON.search }),
+    el('input', { id: 'find-q', placeholder: tr('find.placeholder'), 'aria-label': tr('find.labelFind'), dir: 'auto', spellcheck: 'false' }),
+    el('span', { class: 'count', id: 'find-count', 'aria-live': 'polite' }),
+    el('button', { class: 'fb-opt', id: 'find-case', type: 'button', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, 'Aa'));
+  // «next» sits before «previous», so in Persian it is the one on the right
+  const nav = (sfx: string) => [
+    btn(`find-next${sfx}`, ICON.chevDown, tr('find.next'), () => findStep(1)),
+    btn(`find-prev${sfx}`, ICON.chevUp, tr('find.prev'), () => findStep(-1)),
+  ];
+  const more = (id: string) => btn(id, DOTS_ICON, tr('find.more'), () => openFindMore($(`#${id}`)), { 'aria-haspopup': 'menu' });
+  const pill = el('div', { class: 'fc-pill' }, field, ...nav(''),
+    el('button', { class: 'fb-text', id: 'find-rep-toggle', type: 'button', title: tr('find.replaceToggle'), 'aria-expanded': 'false', onclick: () => setFindReplace(true) },
+      el('span', { class: 'ic', html: ICON.swap }), el('span', { class: 'lb' }, tr('find.replaceToggle'))),
+    more('find-more'), btn('find-close', ICON.x, tr('find.close'), closeFind));
+  const row = (label: string, ...kids: (HTMLElement | null)[]) => el('div', { class: 'fc-row' }, el('span', { class: 'fc-lb' }, label), ...kids);
+  const panel = el('div', { class: 'fc-panel' },
+    el('div', { class: 'fc-head' }, el('b', {}, tr('find.panelTitle')), more('find-more2'), btn('find-close2', ICON.x, tr('find.close'), closeFind)),
+    row(tr('find.labelFind'), el('div', { class: 'fc-slot', id: 'find-slot' })),
+    row(tr('find.labelReplace'), el('label', { class: 'fld' },
+      el('span', { class: 'ic', html: ICON.swap }),
+      el('input', { id: 'find-r', placeholder: tr('find.replacePlaceholder'), 'aria-label': tr('find.labelReplace'), dir: 'auto', spellcheck: 'false' }))),
+    row(tr('find.labelScope'), el('button', { class: 'fc-dd', id: 'find-scope-dd', type: 'button', 'aria-haspopup': 'menu', onclick: () => openScopeMenu($('#find-scope-dd')) },
+      el('span', { id: 'find-scope-l' }, tr('find.scopeDoc')), el('span', { class: 'ic', html: ICON.chevDown }))),
+    el('div', { class: 'fc-acts' }, ...nav('2'), el('span', { class: 'grow' }),
+      btn('find-presets', ICON.wand, tr('find.presets'), () => openPresetMenu($('#find-presets')), { 'aria-haspopup': 'menu' }),
+      el('button', { class: 'fb-sec', type: 'button', title: tr('find.replaceAllTip'), onclick: replaceAllText }, tr('find.replaceAllBtn')),
+      el('button', { class: 'fb-pri', type: 'button', title: tr('find.replaceOneTip'), onclick: replaceOne }, tr('find.replace'))));
+  const other = el('button', { class: 'fc-other', id: 'find-other', type: 'button', hidden: true, onclick: () => setFindScope('all') });
+  const card = el('div', { id: 'findbar', class: 'fcard', hidden: true, dir: langDir(), role: 'search' }, pill, panel, other);
+  // a dimmed card (its document is not the one being edited) wakes its document on click
+  card.addEventListener('pointerdown', () => { if (card.classList.contains('idle') && findOwner) activateTab(findOwner.id, { keepFocus: true }); });
+  return card;
 }
-function toggleFindOpt(k) {
+
+function setFindReplace(on: boolean) {
+  const bar = $('#findbar');
+  const t = findOwner || active();
+  if (on && t && t.locked) { showLockedToast(); return; }
+  bar.classList.toggle('rep', on);
+  $('#find-rep-toggle').setAttribute('aria-expanded', String(on));
+  const fld = $('#find-fld');
+  if (on) $('#find-slot').append(fld); else $('#findbar .fc-pill').prepend(fld);
+  (on ? findR() : findQ()).focus();
+}
+function setFindScope(scope: FindScope) {
+  findScope = scope;
+  $('#find-scope-l').textContent = tr(scope === 'all' ? 'find.scopeAll' : 'find.scopeDoc');
+  runFind();
+  refocusFind();
+}
+/** After a menu choice, typing goes back into the card's field. */
+function refocusFind() {
+  (($('#findbar').classList.contains('rep') ? findR() : findQ())).focus();
+}
+function scopeItems() {
+  return [
+    { header: tr('find.labelScope') },
+    { label: tr('find.scopeDoc'), checked: findScope === 'doc', run: () => setFindScope('doc') },
+    { label: tr('find.scopeAll'), title: tr('find.scopeAllTip'), checked: findScope === 'all', run: () => setFindScope('all') },
+  ];
+}
+function menuAt(anchor: HTMLElement, items: unknown[]) {
+  const r = anchor.getBoundingClientRect();
+  anchor.classList.add('on');
+  showMenu(items, langDir() === 'rtl' ? r.right : r.left, r.bottom + 6, () => anchor.classList.remove('on'));
+}
+function openScopeMenu(anchor: HTMLElement) { menuAt(anchor, scopeItems()); }
+function openFindMore(anchor: HTMLElement) {
+  menuAt(anchor, [
+    ...scopeItems(),
+    'sep',
+    findIsNarrow() ? { label: tr('find.matchCase'), checked: findOpts.matchCase, run: () => toggleFindOpt('matchCase') } : null,
+    { label: tr('find.wholeWordTip'), checked: findOpts.wholeWord, run: () => toggleFindOpt('wholeWord') },
+    { label: tr('find.presets'), sub: presetItems() },
+  ].filter(Boolean));
+}
+function toggleFindOpt(k: keyof typeof findOpts) {
   findOpts[k] = !findOpts[k];
-  const toggles: [string, boolean][] = [['#find-case', findOpts.matchCase], ['#find-word', findOpts.wholeWord]];
-  for (const [id, on] of toggles) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
+  const b = $('#find-case');
+  b.classList.toggle('on', findOpts.matchCase); b.setAttribute('aria-pressed', String(findOpts.matchCase));
+  runFind();
+  refocusFind();
+}
+
+/** Puts the card in its document's sheet; it is dimmed while another document is being edited. */
+function placeFindCard() {
+  const bar = $('#findbar');
+  if (!bar || bar.hidden) return;
+  const t = active();
+  if (!findOwner || !tabs.includes(findOwner)) findOwner = t || null;
+  const sheet = findOwner?.pane.closest('#sheet, #sheet2') || $('#sheet');
+  if (bar.parentNode !== sheet) sheet.append(bar);
+  bar.classList.toggle('idle', !!t && findOwner !== t);
+}
+/** Called when another tab becomes active while the card is open. */
+function findFollowTab() {
+  const t = active();
+  if (!t) return;
+  const ownerShown = !!findOwner && findOwner !== t && splitOn() && findOwner.pane.classList.contains('shown');
+  if (ownerShown && findScope === 'doc') { placeFindCard(); return; }
+  findOwner = t;
+  placeFindCard();
   runFind();
 }
-function openFind() {
+
+function openFind(withReplace = false) {
   const t = active();
   const bar = $('#findbar');
+  const wasOpen = !bar.hidden;
   bar.hidden = false;
+  if (!wasOpen) { findScope = 'doc'; $('#find-scope-l').textContent = tr('find.scopeDoc'); }
   $('#btn-find').classList.add('open');
-  toggleReplaceRow();
-  const q = $<HTMLInputElement>('#find-q');
+  findOwner = t || null;
+  placeFindCard();
+  $('#find-rep-toggle').hidden = !!t?.locked;
+  const q = findQ();
   let sel = '';
   if (t && t.mode === 'source' && t.cm) { const r = t.cm.state.selection.main; sel = t.cm.state.sliceDoc(r.from, r.to); }
   else if (t) { const v = getView(t.crepe); const { from, to } = v.state.selection; sel = v.state.doc.textBetween(from, to, ' '); }
   if (sel && sel.length < 100 && !sel.includes('\n')) q.value = sel;
-  q.focus(); q.select();
+  if (withReplace && !t?.locked) setFindReplace(true);
+  else { if (bar.classList.contains('rep') && !withReplace && !wasOpen) setFindReplace(false); q.focus(); q.select(); }
   runFind();
 }
 function closeFind() {
-  $('#findbar').hidden = true;
+  const bar = $('#findbar');
+  bar.hidden = true;
+  if (bar.classList.contains('rep')) setFindReplace(false);
   $('#btn-find').classList.remove('open');
   for (const t of tabs) { try { engineFor(t).clear(); } catch {} }
+  findScope = 'doc';
   $('#find-count').textContent = '';
-  const t = active();
+  paintFindBadges();
+  const t = findOwner || active();
+  findOwner = null;
   if (t) focusEditor(t);
 }
+
+const searchedTabs = () => (findScope === 'all' ? tabs : findOwner ? [findOwner] : []);
+const countOf = (t: Tab) => { try { return engineFor(t).info().count; } catch { return 0; } };
+function countInText(text: string, regex: RegExp) {
+  return (text.match(new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : regex.flags + 'g')) || []).length;
+}
 function updateFindCount() {
-  const t = active();
-  const e = engineFor(t);
-  const q = $<HTMLInputElement>('#find-q').value;
-  const box = $('#find-count');
-  if (!e || !q) { box.textContent = ''; box.classList.remove('none'); return; }
-  const { count, current, capped } = e.info();
-  box.textContent = count ? tr('find.countOf', { cur: fa(current + 1), total: fa(count), cap: capped ? '+' : '' }) : tr('editor.code.noResult');
-  box.classList.toggle('none', !count);
+  const owner = findOwner || active();
+  const q = findQ().value;
+  const box = $('#find-count'), fld = $('#find-fld'), other = $('#find-other');
+  other.hidden = true;
+  let total = 0, pos = 0, capped = false;
+  if (owner && q) {
+    const info = engineFor(owner).info();
+    capped = info.capped;
+    if (findScope === 'all') {
+      const counts = tabs.map(countOf);
+      total = counts.reduce((a, b) => a + b, 0);
+      pos = overallPosition(counts, tabs.indexOf(owner), info.current);
+    } else { total = info.count; pos = info.current + 1; }
+  }
+  box.textContent = !q ? '' : total ? (pos ? tr('find.countShort', { cur: fa(pos), total: fa(total), cap: capped ? '+' : '' }) : fa(total)) : tr('find.nothingFound');
+  box.classList.toggle('none', !!q && !total);
+  fld.classList.toggle('bad', !!q && !total);
+  document.querySelectorAll('#findbar [id^="find-next"], #findbar [id^="find-prev"]').forEach((b) => b.classList.toggle('dis', !total));
+  // nothing here but the same words are in other open documents: offer to look there
+  const regex = q && !total && findScope === 'doc' ? buildRegex({ text: q, ...findOpts }) : null;
+  if (regex) {
+    const n = tabs.filter((t) => t !== owner).reduce((a, t) => a + countInText(t.md || '', regex), 0);
+    if (n) { other.hidden = false; other.textContent = tr('find.otherDocs', { n: fa(n) }); }
+  }
+  paintFindBadges();
+}
+/** In «all open documents», each tab shows how many matches it has. */
+function paintFindBadges() {
+  document.querySelectorAll('.tab .find-bd').forEach((n) => n.remove());
+  if (!findOpen() || findScope !== 'all' || !findQ().value) return;
+  for (const t of tabs) {
+    const n = countOf(t);
+    if (!n) continue;
+    document.querySelectorAll(`#tabs .tab[data-id="${t.id}"] .t-title, #vtabs-list .tab[data-id="${t.id}"] .t-title`)
+      .forEach((title) => title.after(el('span', { class: 'find-bd' }, fa(n))));
+  }
 }
 function runFind() {
   const t = active();
   if (!t || !findOpen()) return;
-  if (findEngineTab && findEngineTab !== t) { try { engineFor(findEngineTab).clear(); } catch {} }
-  findEngineTab = t;
-  const regex = buildRegex({ text: $<HTMLInputElement>('#find-q').value, ...findOpts });
-  const e = engineFor(t);
-  if (regex) e.setQuery(regex); else e.clear();
+  if (!findOwner || !tabs.includes(findOwner)) findOwner = t;
+  const regex = buildRegex({ text: findQ().value, ...findOpts });
+  const searched = new Set(searchedTabs());
+  for (const x of tabs) {
+    try {
+      const e = engineFor(x);
+      if (regex && searched.has(x)) e.setQuery(regex, x === findOwner); else e.clear();
+    } catch {}
+  }
   updateFindCount();
 }
-function findStep(dir) {
-  const e = engineFor(active());
+function findStep(dir: 1 | -1) {
+  const owner = findOwner || active();
+  const e = engineFor(owner);
   if (!e) return;
-  if (!e.info().count) runFind();
+  if (!e.info().count && findScope === 'doc') runFind();
+  const { count, current } = e.info();
+  if (findScope === 'all' && stepLeavesDoc(count, current, dir)) {
+    const counts = tabs.map(countOf);
+    const next = nextDocWithMatches(counts, tabs.indexOf(owner), dir);
+    if (next != null) {
+      const t = tabs[next];
+      findOwner = t;
+      activateTab(t.id, { keepFocus: true });
+      engineFor(t).goTo(dir > 0 ? 0 : -1);
+      updateFindCount();
+      return;
+    }
+  }
   e.step(dir);
   updateFindCount();
 }
 function guardLocked() {
-  const t = active();
+  const t = findOwner || active();
   if (t && t.locked) { showLockedToast(); return true; }
   return false;
 }
 function replaceOne() {
   if (guardLocked()) return;
-  const e = engineFor(active());
+  const e = engineFor(findOwner || active());
   if (!e) return;
   if (!e.info().count) { runFind(); if (!e.info().count) return; }
   if (e.info().current < 0) { e.step(1); updateFindCount(); return; }
-  e.replaceCurrent($<HTMLInputElement>('#find-r').value);
+  e.replaceCurrent(findR().value);
   updateFindCount();
 }
+const nameList = (list: Tab[]) => list.map((t) => tr('common.quote', { text: tabTitle(t) })).join(langDir() === 'rtl' ? '، ' : ', ');
 async function replaceAllText() {
-  if (guardLocked()) return;
-  const e = engineFor(active());
-  const q = $<HTMLInputElement>('#find-q').value;
-  if (!e || !q) return;
+  const q = findQ().value;
+  if (!q) return;
   runFind();
-  const n = e.info().count;
-  if (!n) { toast(tr('find.nothingFound')); return; }
-  const r = $<HTMLInputElement>('#find-r').value;
+  const r = findR().value;
+  const withHits = searchedTabs().filter((t) => countOf(t) > 0);
+  if (!withHits.length) { toast(tr('find.nothingFound')); return; }
+  if (findScope === 'doc' || withHits.length === 1) {
+    if (guardLocked()) return;
+    const e = engineFor(withHits[0]);
+    const n = e.info().count;
+    const ok = await modal({
+      title: tr('find.foundN', { n: fa(n) }),
+      text: r ? tr('find.replaceAllConfirm', { q, r }) : tr('find.deleteAllConfirm', { q }),
+      buttons: [{ label: tr('common.cancel'), value: false }, { label: r ? tr('find.replaceAllBtn') : tr('find.deleteAllBtn'), value: true, primary: true }],
+    });
+    if (!ok) return;
+    const done = e.replaceAll(r);
+    updateFindCount();
+    // the toast offers Ctrl+Z, and undo only works with the editor focused
+    focusEditor(withHits[0]);
+    toast(tr('find.replacedToast', { n: fa(done), key: 'Ctrl+Z' }), 4000);
+    return;
+  }
+  const open = withHits.filter((t) => !t.locked), locked = withHits.filter((t) => t.locked);
+  if (!open.length) { showLockedToast(); return; }
+  const n = open.reduce((a, t) => a + countOf(t), 0);
+  const text = [
+    r ? tr('find.replaceAllDocsText', { q, r, names: nameList(open) }) : tr('find.deleteAllDocsText', { q, names: nameList(open) }),
+    locked.length ? tr('find.lockedSkipped', { names: nameList(locked) }) : '',
+    tr('find.undoPerDoc', { key: 'Ctrl+Z' }),
+  ].filter(Boolean).join(' ');
   const ok = await modal({
-    title: tr('find.foundN', { n: fa(n) }),
-    text: r ? tr('find.replaceAllConfirm', { q, r }) : tr('find.deleteAllConfirm', { q }),
+    title: tr('find.replaceAllDocsTitle', { n: fa(n), d: fa(open.length) }),
+    text,
     buttons: [{ label: tr('common.cancel'), value: false }, { label: r ? tr('find.replaceAllBtn') : tr('find.deleteAllBtn'), value: true, primary: true }],
   });
   if (!ok) return;
-  const done = e.replaceAll(r);
+  let done = 0;
+  for (const t of open) done += engineFor(t).replaceAll(r);
   updateFindCount();
-  // the toast offers Ctrl+Z, and undo only works with the editor focused
-  focusEditor(active());
-  toast(tr('find.replacedToast', { n: fa(done), key: 'Ctrl+Z' }), 4000);
+  focusEditor(findOwner || active());
+  toast(tr('find.replacedDocsToast', { n: fa(done), d: fa(open.length), key: 'Ctrl+Z' }), 5000);
 }
 // each ready-made action shows how many places it would touch, before anything is applied
-function presetCount(t, p) {
+function presetCount(t: Tab, p) {
   try {
-    if (p.find) { const re = buildRegex({ text: p.find }); return re ? (t.md.match(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g')) || []).length : 0; }
+    if (p.find) { const re = buildRegex({ text: p.find }); return re ? countInText(t.md, re) : 0; }
     if (t.mode === 'source') return null;
     return pmCollectEdits(getView(t.crepe), p.rule).length;
   } catch { return null; }
 }
-function openPresetMenu(anchor) {
-  const t = active();
-  if (!t) return;
-  const r = anchor.getBoundingClientRect();
-  anchor.classList.add('on'); anchor.setAttribute('aria-expanded', 'true');
-  showMenu([
+/** Tabs a preset works on: the current document, or every open one that isn't in safe mode. */
+const presetTabs = () => (findScope === 'all' ? tabs.filter((t) => !t.locked) : [findOwner || active()].filter(Boolean));
+function presetItems() {
+  const list = presetTabs();
+  return [
     { header: tr('find.presetsHeader') },
     ...PRESETS.map((p) => {
-      const n = presetCount(t, p);
+      const counts = list.map((t) => presetCount(t, p));
+      const n = counts.every((c) => c == null) ? null : counts.reduce((a, c) => a + (c || 0), 0);
       return { label: p.label, count: n == null ? null : n ? tr('find.nItems', { n: fa(n) }) : tr('find.notInText'), disabled: n === 0, run: () => runPreset(p) };
     }),
-    { note: tr('find.presetsNote') },
-  ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 6, () => { anchor.classList.remove('on'); anchor.setAttribute('aria-expanded', 'false'); });
+    { note: findScope === 'all' ? tr('find.presetsScopeNote') : tr('find.presetsNote') },
+  ];
 }
+function openPresetMenu(anchor: HTMLElement) { menuAt(anchor, presetItems()); }
 async function runPreset(p) {
-  const t = active();
-  if (!t) return;
+  const list = presetTabs();
+  if (!list.length) return;
   if (p.find) {
-    $<HTMLInputElement>('#find-q').value = p.find;
+    findQ().value = p.find;
     runFind();
-    const n = engineFor(t).info().count;
+    const n = searchedTabs().reduce((a, t) => a + countOf(t), 0);
     toast(n ? tr('find.foundNamed', { n: fa(n), name: p.name || p.find }) : tr('find.notFoundNamed', { name: p.name || p.find }));
     return;
   }
-  if (guardLocked()) return;
-  if (t.mode === 'source') { setMode(t, 'wysiwyg'); toast(tr('find.switchedToLive')); }
-  const v = getView(t.crepe);
-  const edits = pmCollectEdits(v, p.rule);
-  if (!edits.length) { toast(tr('find.presetNone')); return; }
+  if (findScope === 'doc' && guardLocked()) return;
+  const owner = findOwner || active();
+  if (findScope === 'doc' && owner.mode === 'source') { setMode(owner, 'wysiwyg'); toast(tr('find.switchedToLive')); }
+  const jobs = list.filter((t) => t.mode !== 'source').map((t) => ({ t, edits: pmCollectEdits(getView(t.crepe), p.rule) })).filter((j) => j.edits.length);
+  const n = jobs.reduce((a, j) => a + j.edits.length, 0);
+  if (!n) { toast(tr('find.presetNone')); return; }
   const ok = await modal({
-    title: tr('find.foundN', { n: fa(edits.length) }),
+    title: tr('find.foundN', { n: fa(n) }),
     text: tr('find.presetConfirm', { label: p.label, sample: p.sample }),
     buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('find.applyAll'), value: true, primary: true }],
   });
   if (!ok) return;
-  pmApplyEdits(v, edits);
+  for (const j of jobs) pmApplyEdits(getView(j.t.crepe), j.edits);
   runFind();
-  focusEditor(t);
-  toast(tr('find.fixedToast', { n: fa(edits.length), key: 'Ctrl+Z' }), 4000);
+  focusEditor(owner);
+  toast(tr('find.fixedToast', { n: fa(n), key: 'Ctrl+Z' }), 4000);
 }
 function setupFindInputs() {
-  const q = $<HTMLInputElement>('#find-q');
-  const r = $<HTMLInputElement>('#find-r');
-  let t = null;
-  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(runFind, 120); });
+  const q = findQ();
+  const r = findR();
+  let timer = null;
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(runFind, 120); });
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
   });
@@ -4638,7 +4815,7 @@ function onKey(e) {
     case 'KeyW': handled(); if (tabSel.size > 1) closeTabs(selectedTabs()); else if (t) closeTab(t); break;
     case 'KeyT': handled(); if (e.shiftKey) reopenClosed(); else newTab(); break;
     case 'Slash': handled(); toggleSource(); break;
-    case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(); break;
+    case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
     case 'KeyF': handled(); openFind(); break;
     case 'KeyL': if (e.shiftKey) { handled(); toggleSidebar(); } break;
     case 'Digit1': if (e.shiftKey) { handled(); setSidePart('sideOutline', true); } break;
