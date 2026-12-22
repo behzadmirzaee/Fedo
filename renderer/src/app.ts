@@ -9,6 +9,7 @@ import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
 import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
+import { selectAllInReadOnlyTable, selectAllInTable } from './table-select-all.js';
 import { tableToolFrom } from './table-tools.js';
 import { redrawDiagrams } from './code-block.js';
 import { remeasureTables, tableSizings } from './table-columns.js';
@@ -4614,7 +4615,7 @@ function isTypingField() {
   const a = document.activeElement;
   return !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) || !!document.querySelector('.overlay');
 }
-/** Ctrl+A: select the document only (never the whole window), also in safe mode */
+/** Ctrl+A: select the document only (never the whole window), also in safe mode; in a table the cell and the table come first */
 function selectAllDoc(t) {
   if (t.mode === 'source' && t.cm) {
     t.cm.dispatch({ selection: { anchor: 0, head: t.cm.state.doc.length } });
@@ -4623,6 +4624,7 @@ function selectAllDoc(t) {
     return;
   }
   const v = getView(t.crepe);
+  if (t.locked ? selectAllInReadOnlyTable(v.dom) : selectAllInTable(v)) return;
   if (!t.locked) {
     v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
     v.focus();

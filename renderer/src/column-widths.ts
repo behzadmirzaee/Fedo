@@ -12,6 +12,8 @@ export interface ColumnNeed {
 
 /** up to this width a column is «short» (a number, a date, a name): it is never wrapped */
 const SHORT = 170;
+/** from this width on it is clearly running text, not just a long name */
+const LONG = 280;
 /** a long text column stays at least this wide */
 const TEXT_MIN = 150;
 /** a longer header than this may wrap */
@@ -44,9 +46,9 @@ function split(amount: number, weights: readonly number[]): number[] {
   });
 }
 
-/** the spare room goes to long text, else to every column that is more than a digit or two */
+/** the spare room goes to long text; without any, to every column that is more than a digit or two, the fuller ones first */
 function withSpare(widths: number[], needs: readonly ColumnNeed[], spare: number): number[] {
-  const long = needs.map((n) => (n.natural > SHORT ? n.natural : 0));
+  const long = needs.map((n) => (n.natural > LONG ? n.natural : 0));
   const roomy = needs.map((n) => (n.natural > TINY ? n.natural : 0));
   const weights = sum(long) ? long : sum(roomy) ? roomy : needs.map((n) => n.natural);
   const extra = split(spare, weights);

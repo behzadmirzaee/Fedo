@@ -6,6 +6,7 @@ import { CellSelection, TableMap } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { el, ICON } from './ui.js';
 import { t as tr } from './i18n.js';
+import { zoomOf } from './zoom.js';
 
 /** Column alignments, in the order the bar shows them (left, centre, right, as on paper). */
 export const TABLE_ALIGNS = ['left', 'center', 'right'] as const;
@@ -146,7 +147,7 @@ function keepColumnBarInside(root: HTMLElement): void {
     bar.style.translate = '';
     const box = bar.getBoundingClientRect();
     const by = Math.max(pane.left + PANE_GAP - box.left, 0) + Math.min(pane.right - PANE_GAP - box.right, 0);
-    if (by) bar.style.translate = `${String(Math.round(by))}px 0`;
+    if (by) bar.style.translate = `${String(Math.round(by / zoomOf(bar)))}px 0`;
   });
 }
 

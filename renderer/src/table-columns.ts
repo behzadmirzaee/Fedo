@@ -11,6 +11,7 @@ import { autoWidths, dragWidths, DRAG_MIN, isShort, readableWidth, refitWidths, 
 import { closestFrom } from './dom.js';
 import { t as tr } from './i18n.js';
 import { sideFade } from './side-fade.js';
+import { zoomOf } from './zoom.js';
 
 /** the button in the column tools that gives a dragged column its automatic width back */
 export const AUTO_WIDTH_TOOL = 'nv_col_auto';
@@ -242,12 +243,13 @@ class TableSizer {
     const parent = this.grip.offsetParent;
     if (!table || !th || !parent) return;
     const cell = th.getBoundingClientRect(), box = table.getBoundingClientRect(), base = parent.getBoundingClientRect();
+    const zoom = zoomOf(table);
     const edge = getComputedStyle(table).direction === 'rtl' ? cell.left : cell.right;
-    this.grip.style.left = `${String(edge - base.left + parent.scrollLeft - GRAB)}px`;
-    this.grip.style.top = `${String(box.top - base.top + parent.scrollTop + ADD_ZONE)}px`;
-    this.grip.style.height = `${String(cell.bottom - box.top - ADD_ZONE)}px`;
+    this.grip.style.left = `${String((edge - base.left) / zoom + parent.scrollLeft - GRAB)}px`;
+    this.grip.style.top = `${String((box.top - base.top) / zoom + parent.scrollTop + ADD_ZONE)}px`;
+    this.grip.style.height = `${String((cell.bottom - box.top) / zoom - ADD_ZONE)}px`;
     this.grip.style.setProperty('--add-zone', `${String(ADD_ZONE)}px`);
-    this.grip.style.setProperty('--table-height', `${String(box.height)}px`);
+    this.grip.style.setProperty('--table-height', `${String(box.height / zoom)}px`);
   }
 
   private readonly startDrag = (e: PointerEvent): void => {
@@ -257,9 +259,10 @@ class TableSizer {
     e.stopPropagation();
     const { block, column } = this.hover;
     const from = sized.widths, startX = e.clientX;
+    const zoom = zoomOf(block);
     const side = getComputedStyle(block.querySelector('table.children') ?? block).direction === 'rtl' ? -1 : 1;
     const move = (ev: PointerEvent): void => {
-      const by = (ev.clientX - startX) * side;
+      const by = (ev.clientX - startX) * side / zoom;
       if (!this.dragging && Math.abs(by) < 2) return;
       this.dragging = true;
       this.grip.classList.add('on');
@@ -328,11 +331,12 @@ function borderAt(th: Element, x: number, y: number): number | null {
   const cells = [...(th.parentElement?.children ?? [])];
   const at = cells.indexOf(th);
   const box = th.getBoundingClientRect();
-  if (y - box.top < ADD_ZONE) return null;
+  const zoom = zoomOf(th);
+  if (y - box.top < ADD_ZONE * zoom) return null;
   const rtl = getComputedStyle(th.closest('table') ?? th).direction === 'rtl';
   const toStart = Math.abs(x - (rtl ? box.right : box.left)), toEnd = Math.abs(x - (rtl ? box.left : box.right));
-  if (toEnd <= GRAB && at < cells.length - 1) return at;
-  if (toStart <= GRAB && at > 0) return at - 1;
+  if (toEnd <= GRAB * zoom && at < cells.length - 1) return at;
+  if (toStart <= GRAB * zoom && at > 0) return at - 1;
   return null;
 }
 
@@ -348,7 +352,7 @@ function textWidth(el: HTMLElement): number {
     left = Math.min(left, box.left);
     right = Math.max(right, box.right);
   }
-  return Math.max(0, right - left);
+  return Math.max(0, right - left) / zoomOf(el);
 }
 
 /** true when a paragraph of the cell runs over more than one line */
@@ -362,7 +366,8 @@ function measureColumns(block: HTMLElement, table: HTMLElement, count: number): 
   block.style.height = `${String(block.offsetHeight)}px`;
   block.classList.add('nv-measure');
   const head = [...table.querySelectorAll<HTMLElement>('tr:first-child > *')];
-  const widthOf = (i: number): number => Math.ceil(head[i]?.getBoundingClientRect().width ?? DRAG_MIN) + 1; // a hair more, so rounding never wraps the last letter
+  const zoom = zoomOf(table);
+  const widthOf = (i: number): number => Math.ceil((head[i]?.getBoundingClientRect().width ?? DRAG_MIN * zoom) / zoom) + 1; // a hair more, so rounding never wraps the last letter
   const rows = [...table.querySelectorAll('tr')].slice(1);
   const empty = (i: number): boolean => rows.every((r) => { const cell = r.children[i]; return !cell?.textContent.trim() && !cell?.querySelector('img'); });
   const needs = Array.from({ length: count }, (_, i) => {
