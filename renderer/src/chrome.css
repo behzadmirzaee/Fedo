@@ -60,8 +60,14 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .tab:hover { background: var(--ctl); color: var(--fg); }
 .tab.active { background: var(--ctl-2); color: var(--fg); box-shadow: var(--sh); font-weight: 600; }
 #tabs.crowded .tab.active { min-width: 104px; }
+/* a pair keeps room for its icon and both names; with the active side in it, for that side's × too */
+#tabs.crowded .tab-pair { min-width: 108px; }
+#tabs.crowded .tab-pair:has(.tab.active) { min-width: 200px; }
 /* dozens of tabs: not even the padding fits any more */
-#tabs.packed .tab:not(.active, .renaming) { padding-inline: 2px; }
+#tabs.packed { gap: 0; }
+#tabs.packed .tab:not(.active, .renaming) { padding-inline: 1px; }
+#tabs.packed .tab-pair { min-width: 72px; }
+#tabs.packed .tab-pair .tab:not(.active) { padding-inline: 4px; }
 #tabs.packed .tab.dirty:not(.active)::before { width: 4px; height: 4px; }
 #tabs .t-title { max-width: 170px; }
 #tabs .tab.renaming { flex: none; }
@@ -1324,7 +1330,7 @@ body.split-vert #split-sync { top: 50%; left: 16px; transform: translateY(-50%);
 #split-pick .sp-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 #split-pick .sp-hint { font-size: 11.5px; }
 /* the pair in the tab bar: one shared pill, the active side tinted */
-.tab-pair { flex: 2 1 0; min-width: 0; max-width: max-content; display: flex; align-items: center; gap: 0; height: 32px; border-radius: 999px; padding-inline: 6px 0; position: relative; }
+.tab-pair { flex: 2 1 28px; min-width: 0; max-width: max-content; display: flex; align-items: center; gap: 0; height: 32px; border-radius: 999px; padding-inline: 6px 0; position: relative; }
 .tab-pair .tp-ic { display: grid; place-items: center; width: 22px; color: var(--muted); flex: none; }
 .tab-pair .tp-ic svg { width: 16px; height: 16px; }
 .tab-pair .tab + .tab::after { content: ''; position: absolute; inset-inline-start: -1px; top: 9px; bottom: 9px; width: 1px; background: var(--line); }
