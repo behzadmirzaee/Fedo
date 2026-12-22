@@ -4,6 +4,7 @@ import katexCSS from 'katex/dist/katex.min.css?inline';
 import { dirOfText } from './editor.js';
 import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
+import { ISOLATE_CSS, isolateAll } from './ltr-isolate.js';
 import { isPlainLang } from './code-block-kinds.js';
 import type { TableSizing } from './table-columns.js';
 
@@ -301,6 +302,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     const d = force && box ? force : dirOfText(c.textContent);
     if (d) n.setAttribute('dir', d);
   });
+  isolateAll(doc);
   sizeTables(doc, tables, kind === 'pdf');
   renderMath(doc, kind === 'pdf');
   await renderMermaidBlocks(doc, theme);
@@ -325,7 +327,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
 <title>${title.replace(/</g, '&lt;')}</title>
 <style>${fonts}</style>
 <style>${katexCSS.replace(/url\([^)]*\)\s*format\(["']?(woff|truetype)["']?\),?/g, '')}</style>
-<style>:root { ${themeVars(theme)} } ${BASE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}${imgFrame ? IMG_FRAME_CSS(kind === 'html') : ''}</style>
+<style>:root { ${themeVars(theme)} } ${BASE_CSS}${ISOLATE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}${imgFrame ? IMG_FRAME_CSS(kind === 'html') : ''}</style>
 </head>
 <body>${doc.body.innerHTML}</body>
 </html>`;

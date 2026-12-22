@@ -10,7 +10,7 @@ export const SLASH_KEYS = [
   ...HEADING_KEYS,
   'text', 'quote', 'divider',
   'bulletList', 'orderedList', 'taskList',
-  'image', 'codeBlock', 'table', 'math',
+  'image', 'codeBlock', 'table', 'math', 'diagram',
 ] as const;
 export type SlashKey = (typeof SLASH_KEYS)[number];
 
@@ -40,6 +40,7 @@ export const SLASH_ITEMS: readonly SlashItem[] = [
   { key: 'codeBlock', section: 'advanced', level: 0, markdown: '```' },
   { key: 'table', section: 'advanced', level: 0, markdown: '' },
   { key: 'math', section: 'advanced', level: 0, markdown: '$$' },
+  { key: 'diagram', section: 'advanced', level: 0, markdown: '```mermaid' },
 ];
 
 /** i18n keys for an item's full name (hover tip) and its short tile label */
@@ -60,6 +61,7 @@ const EXTRA_WORDS: Partial<Record<SlashKey, string[]>> = {
   taskList: ['todo', 'task', 'checkbox', 'list', 'کارها', 'فهرست'],
   codeBlock: ['code'],
   math: ['latex', 'formula'],
+  diagram: ['mermaid', 'chart', 'flowchart', 'graph', 'فلوچارت', 'چارت'],
 };
 
 /** Lower case, Latin digits, no spaces or zero-width joiners: «تیتر ۲» and «h 2» both compare as one word. */

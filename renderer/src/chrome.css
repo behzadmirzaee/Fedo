@@ -49,20 +49,41 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 
 /* ---------- tabs: pills inside one capsule ---------- */
 .tabstrip { flex: 0 1 auto; min-width: 0; }
-#tabs { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-radius: 999px; }
-#tabs::-webkit-scrollbar { display: none; }
+#tabs { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; border-radius: 999px; }
 .tab {
-  position: relative; display: flex; align-items: center; gap: 8px; height: 32px;
+  position: relative; display: flex; align-items: center; gap: 6px; height: 32px;
   padding-inline: 12px 6px; border-radius: 999px; color: var(--muted); cursor: default; user-select: none;
-  flex: 0 1 auto; min-width: 72px; max-width: 220px;
+  /* the tabs share the bar equally and never scroll: a long name gives way like the others, a short one takes only what it needs */
+  flex: 1 1 0; min-width: 0; max-width: max-content; box-sizing: border-box;
   transition: background-color 0.12s, color 0.12s;
 }
 .tab:hover { background: var(--ctl); color: var(--fg); }
-.tab.active { background: var(--ctl-2); color: var(--fg); box-shadow: var(--sh); font-weight: 600; flex-shrink: 0; }
+.tab.active { background: var(--ctl-2); color: var(--fg); box-shadow: var(--sh); font-weight: 600; }
+#tabs.crowded .tab.active { min-width: 104px; }
+/* a pair keeps room for its icon and both names; with the active side in it, for that side's × too */
+#tabs.crowded .tab-pair { min-width: 108px; }
+#tabs.crowded .tab-pair:has(.tab.active) { min-width: 200px; }
+/* dozens of tabs: not even the padding fits any more */
+#tabs.packed { gap: 0; }
+#tabs.packed .tab:not(.active, .renaming) { padding-inline: 1px; }
+#tabs.packed .tab-pair { min-width: 72px; }
+#tabs.packed .tab-pair .tab:not(.active) { padding-inline: 4px; }
+#tabs.packed .tab.dirty:not(.active)::before { width: 4px; height: 4px; }
+#tabs .t-title { max-width: 170px; }
+#tabs .tab.renaming { flex: none; }
+/* a faint line between neighbours; the active or hovered tab has its own shape and needs none */
+#tabs > :is(.tab, .tab-pair) + .tab:not(.active, .ms, .renaming, .g-join, .drop-ghost, :hover) {
+  background: linear-gradient(color-mix(in srgb, var(--fg) 16%, transparent) 0 0) right 0 center / 1px 14px no-repeat; border-radius: 0;
+}
+html[dir='ltr'] #tabs > :is(.tab, .tab-pair) + .tab:not(.active, .ms, .renaming, .g-join, .drop-ghost, :hover) { background-position: left 0 center; }
+#tabs > :is(.active, .ms, .on, :hover) + .tab { background-size: 0 0 !important; }
 .tab .t-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; text-align: start; }
 /* unsaved changes: a small accent dot before the name */
-.tab.dirty::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.tab.dirty::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .tab .t-close { width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center; color: inherit; flex: none; line-height: 0; }
+/* names are cut: only the active tab keeps its × (tab-crowding.ts) */
+:is(#tabs, #vtabs-list).crowded .tab:not(.active) { padding-inline-end: 12px; }
+:is(#tabs, #vtabs-list).crowded .tab:not(.active) .t-close { display: none !important; }
 .tab .t-close:hover { background: var(--ctl); }
 .tab .t-close .x { display: grid; place-items: center; }
 .tab .t-close svg { width: 12px; height: 12px; display: block; }
@@ -74,7 +95,7 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 
 /* tab groups in the horizontal strip: a coloured dot and name, then a thin coloured line under each member */
 .tgroup {
-  flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding-inline: 10px; border-radius: 999px;
+  flex: 0 1 auto; min-width: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: 32px; padding-inline: 10px; border-radius: 999px;
   color: var(--gt, var(--g)); font-weight: 600; cursor: pointer; max-width: 150px; user-select: none;
 }
 .tgroup::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--g); flex: none; }
@@ -847,7 +868,7 @@ html[dir='ltr'] .ex-sheet { animation-name: ex-in-ltr; }
 .nv-slash .sm-st { width: 56px; flex: none; padding-top: 9px; font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .nv-slash .sm-line { height: 1px; background: var(--line); margin: 9px 3px; }
 .nv-slash .sm-chips { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding-block: 2px; }
-.nv-slash .sm-tiles { display: grid; grid-template-columns: repeat(4, 74px); gap: 6px; }
+.nv-slash .sm-tiles { display: grid; grid-template-columns: repeat(5, 62px); gap: 5px; }
 .nv-slash button { position: relative; font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 .nv-slash .sm-chip { height: 32px; min-width: 42px; border-radius: 8px; background: var(--ctl); color: var(--muted); display: grid; place-items: center; }
 .nv-slash .sm-h { font: 600 12px/1 'Inter', var(--font-ui); unicode-bidi: isolate; }
@@ -876,7 +897,7 @@ html[dir='ltr'] .ex-sheet { animation-name: ex-in-ltr; }
 .nv-slash.top { width: min(340px, calc(100vw - 24px)); box-sizing: border-box; }
 .nv-slash.top .sm-sec { flex-direction: column; gap: 2px; }
 .nv-slash.top .sm-st { width: auto; padding: 0 4px 4px; }
-.nv-slash.top .sm-chips, .nv-slash.top .sm-tiles { width: 100%; grid-template-columns: repeat(var(--cols, 4), 1fr); }
+.nv-slash.top .sm-chips, .nv-slash.top .sm-tiles { width: 100%; grid-template-columns: repeat(var(--cols, 5), 1fr); }
 .nv-slash.top .sm-chips { --cols: 6; min-width: 0; }
 .nv-slash.top .sm-chip { min-width: 0; }
 
@@ -1260,7 +1281,35 @@ body.split-resizing, body.split-resizing * { cursor: col-resize !important; user
 }
 .split-head[hidden] { display: none; }
 .split-act > .split-head { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.split-head .sh-name { padding-inline: 12px 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.split-head .sh-name { align-self: stretch; display: flex; align-items: center; gap: 4px; padding-inline: 12px 8px; min-width: 0; font-weight: 600; color: inherit; }
+.split-head .sh-name:hover, .split-head .sh-name.on { background: var(--ctl); }
+.split-head .sh-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.split-head .sh-c { display: grid; flex: none; opacity: 0.75; transition: transform 0.12s; }
+.split-head .sh-c svg { width: 12px; height: 12px; }
+.split-head .on .sh-c { transform: rotate(180deg); }
+.doc-switch { width: min(300px, calc(100vw - 20px)); box-sizing: border-box; }
+.ds-list { max-height: min(340px, 45vh); overflow-y: auto; scrollbar-width: thin; }
+.ds-panel .mi { width: 100%; text-align: start; }
+.ds-panel .mi .lb { overflow: hidden; text-overflow: ellipsis; text-align: start; unicode-bidi: isolate; }
+[dir='rtl'] .ds-panel .mi .lb { text-align: right; }
+.ds-panel .mi:focus-visible { background: var(--ctl); outline: none; }
+.ds-panel .mi.here { background: var(--sel); color: var(--accent); font-weight: 600; }
+.ds-panel .mi.here .ic { color: inherit; }
+.ds-search { display: flex; align-items: center; gap: 8px; height: 34px; padding-inline: 10px; margin-bottom: 4px; border-radius: 9px; background: var(--ctl); color: var(--muted); }
+.ds-search span { display: grid; }
+.ds-search svg { width: 16px; height: 16px; }
+.ds-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; color: var(--fg); }
+/* synced scrolling: a small button on the line, resting on both documents */
+#split-dv { position: relative; }
+#split-sync {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 24px; height: 24px; border-radius: 999px;
+  display: grid; place-items: center; cursor: pointer; background: var(--pop); color: var(--muted); box-shadow: 0 0 0 1px var(--line), var(--sh);
+}
+#split-sync[hidden] { display: none; }
+#split-sync svg { width: 13px; height: 13px; }
+#split-sync:hover { color: var(--fg); }
+#split-sync.on { background: var(--accent); color: var(--accent-fg); }
+body.split-vert #split-sync { top: 50%; left: 16px; transform: translateY(-50%); }
 .split-head .sh-sep { width: 1px; height: 14px; background: var(--line); flex: none; }
 .split-head .sh-b { width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); flex: none; }
 .split-head .sh-b:hover, .split-head .sh-b.on { background: var(--ctl); color: var(--fg); }
@@ -1281,17 +1330,16 @@ body.split-resizing, body.split-resizing * { cursor: col-resize !important; user
 #split-pick .sp-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 #split-pick .sp-hint { font-size: 11.5px; }
 /* the pair in the tab bar: one shared pill, the active side tinted */
-.tab-pair { flex: none; display: flex; align-items: center; gap: 0; height: 32px; border-radius: 999px; padding-inline: 6px 0; position: relative; }
+.tab-pair { flex: 2 1 28px; min-width: 0; max-width: max-content; display: flex; align-items: center; gap: 0; height: 32px; border-radius: 999px; padding-inline: 6px 0; position: relative; }
 .tab-pair .tp-ic { display: grid; place-items: center; width: 22px; color: var(--muted); flex: none; }
 .tab-pair .tp-ic svg { width: 16px; height: 16px; }
-.tab-pair .tab { max-width: 180px; }
 .tab-pair .tab + .tab::after { content: ''; position: absolute; inset-inline-start: -1px; top: 9px; bottom: 9px; width: 1px; background: var(--line); }
 .tab-pair.on { background: var(--ctl-2); box-shadow: var(--sh); }
 .tab-pair.on .tp-ic { color: var(--accent); }
 .tab-pair.on .tab { color: var(--fg); }
 .tab-pair.on .tab.active { background: var(--sel); color: var(--accent); box-shadow: none; }
 .tab-pair:not(.on) .tab.active { background: none; box-shadow: none; }
-.tab-pair.v { flex-direction: column; align-items: stretch; height: auto; border-radius: 12px; padding: 4px; gap: 2px; }
+.tab-pair.v { flex: none; max-width: none; flex-direction: column; align-items: stretch; height: auto; border-radius: 12px; padding: 4px; gap: 2px; }
 .tab-pair.v .tp-ic { display: none; }
 .tab-pair.v .tab + .tab::after { display: none; }
 .tab-pair.v::before { content: ''; position: absolute; inset-inline-start: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--accent); opacity: 0.6; }

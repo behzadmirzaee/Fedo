@@ -12,6 +12,7 @@ import { $prose } from '@milkdown/kit/utils';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { Slice } from '@milkdown/kit/prose/model';
 import { el, ICON, modal, fa, relTime } from './ui.js';
+import { isolateAll } from './ltr-isolate.js';
 import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
@@ -1001,6 +1002,7 @@ function mdLite(md) {
   }
   // the same direction rule as the document: any Persian letter → right to left
   root.querySelectorAll<HTMLElement>('p, ul, ol').forEach((n) => { n.dir = dirOfText(n.textContent) || 'auto'; });
+  isolateAll(root);
   return root;
 }
 

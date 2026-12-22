@@ -1,6 +1,10 @@
 // Editor wrapper: WYSIWYG (Milkdown Crepe) + source mode (CodeMirror)
 import { Crepe } from '@milkdown/crepe';
-import { autoPair, pairBackspace, pasteBehaviour, ltrIslands, changedBlocks } from './typing.js';
+import { autoPair, pairBackspace, pasteBehaviour } from './typing.js';
+import { changedBlocks } from './changed-blocks.js';
+import { ltrIslands } from './ltr-islands.js';
+import { RTL_LETTER } from './ltr-phrases.js';
+import { sourceIsolates } from './source-isolates.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
@@ -104,12 +108,11 @@ const DIR_BLOCKS = new Set([
   'table', 'table_row', 'table_cell', 'table_header', 'table_header_row',
 ]);
 const LTR_ONLY = new Set(['code_block', 'math_block', 'html', 'math_display']);
-const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const LETTER_RE = /\p{L}/u;
 
 // Any Persian/Arabic letter makes the block right-to-left; only all-Latin text is left-to-right.
 export function dirOfText(text) {
-  if (RTL_RE.test(text)) return 'rtl';
+  if (RTL_LETTER.test(text)) return 'rtl';
   return LETTER_RE.test(text) ? 'ltr' : null;
 }
 const KBD_SIDE_TEXT = /^(\/[^\p{L}]*)?$/u;
@@ -691,7 +694,7 @@ const codeLineDirs = ViewPlugin.fromClass(class {
     return CMDecoration.set(out);
   }
 }, { decorations: (v) => v.decorations });
-export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs];
+export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs, sourceIsolates];
 
 export function createSource(parent, md, onChange, onSelect) {
   const view = new EditorView({
@@ -726,6 +729,7 @@ export function createSource(parent, md, onChange, onSelect) {
         }),
         EditorView.contentAttributes.of({ spellcheck: 'true' }),
         lineDirs,
+        sourceIsolates,
         cmSearchExtension,
         readOnlyComp.of(EditorState.readOnly.of(false)),
       ],

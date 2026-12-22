@@ -323,7 +323,7 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
       { icon: I.table, label: tr('editor.slash.table'), run: () => { v.focus(); openTablePicker(v.coordsAtPos(v.state.selection.head), insertTable); } },
       { icon: I.code, label: tr('editor.slash.codeBlock'), run: run(crepe, createCodeBlockCommand) },
       { icon: I.formula, label: tr('editor.slash.math'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'LaTeX')); view(crepe).focus(); } },
-      { icon: I.diagram, label: tr('context.insertMermaid'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'mermaid')); view(crepe).focus(); } },
+      { icon: I.diagram, label: tr('editor.slash.diagram'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'mermaid')); view(crepe).focus(); } },
       { icon: I.hr, label: tr('editor.slash.divider'), run: run(crepe, insertHrCommand) },
     ] },
   ], x, y, refocusEditor);

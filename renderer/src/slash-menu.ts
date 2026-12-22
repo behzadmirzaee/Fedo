@@ -17,6 +17,7 @@ import { ICON, el } from './ui.js';
 import { t as tr, langDir } from './i18n.js';
 import { SLASH_SECTIONS, matchSlashItems, slashLabelKeys, slashItemOf } from './slash-items.js';
 import type { SlashItem, SlashKey, SlashSection } from './slash-items.js';
+import { MERMAID_LANG } from './code-block-kinds.js';
 import { placeSlashMenu } from './slash-placement.js';
 import { openTablePicker } from './table-picker.js';
 import type { TableSize } from './table-picker.js';
@@ -27,7 +28,7 @@ const ITEM_ICON: Record<SlashKey, string> = {
   h1: '', h2: '', h3: '', h4: '', h5: '', h6: '',
   text: ICON.paragraph, quote: ICON.quote, divider: ICON.hr,
   bulletList: ICON.ul, orderedList: ICON.ol, taskList: ICON.tickSquare,
-  image: ICON.image, codeBlock: ICON.code, table: ICON.table, math: ICON.formula,
+  image: ICON.image, codeBlock: ICON.code, table: ICON.table, math: ICON.formula, diagram: ICON.diagram,
 };
 const SECTION_LABEL: Record<SlashSection, string> = {
   heading: 'editor.slash.heading', text: 'editor.slash.text', list: 'editor.slash.list', advanced: 'editor.slash.advanced',
@@ -55,6 +56,7 @@ function runItem(ctx: Ctx, view: EditorView, item: SlashItem, size: TableSize = 
     case 'image': add(imageBlockSchema.type(ctx)); return;
     case 'codeBlock': setType(codeBlockSchema.type(ctx)); return;
     case 'math': add(codeBlockSchema.type(ctx), { language: 'LaTeX' }); return;
+    case 'diagram': add(codeBlockSchema.type(ctx), { language: MERMAID_LANG }); return;
     case 'table': {
       const { from } = view.state.selection;
       add(createTable(ctx, size.rows, size.cols));
