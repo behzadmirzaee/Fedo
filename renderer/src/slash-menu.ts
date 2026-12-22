@@ -18,6 +18,8 @@ import { t as tr, langDir } from './i18n.js';
 import { SLASH_SECTIONS, matchSlashItems, slashLabelKeys, slashItemOf } from './slash-items.js';
 import type { SlashItem, SlashKey, SlashSection } from './slash-items.js';
 import { placeSlashMenu } from './slash-placement.js';
+import { openTablePicker } from './table-picker.js';
+import type { TableSize } from './table-picker.js';
 
 const KEY = new PluginKey('nv-slash-menu');
 const NARROW_SHEET = 460;
@@ -36,7 +38,7 @@ function fullLabel(item: SlashItem): string {
   return tr(slashLabelKeys(item).full, { n: String(item.level) });
 }
 
-function runItem(ctx: Ctx, view: EditorView, item: SlashItem): void {
+function runItem(ctx: Ctx, view: EditorView, item: SlashItem, size: TableSize = { cols: 3, rows: 3 }): void {
   const commands = ctx.get(commandsCtx);
   commands.call(clearTextInCurrentBlockCommand.key);
   const setType = (nodeType: NodeType, attrs?: Record<string, unknown>) => commands.call(setBlockTypeCommand.key, { nodeType, attrs });
@@ -55,7 +57,7 @@ function runItem(ctx: Ctx, view: EditorView, item: SlashItem): void {
     case 'math': add(codeBlockSchema.type(ctx), { language: 'LaTeX' }); return;
     case 'table': {
       const { from } = view.state.selection;
-      add(createTable(ctx, 3, 3));
+      add(createTable(ctx, size.rows, size.cols));
       commands.call(selectTextNearPosCommand.key, { pos: from });
       return;
     }
@@ -249,10 +251,22 @@ class SlashMenuView {
   }
 
   private run(item: SlashItem): void {
+    if (item.key === 'table') { this.pickTable(item); return; }
     this.forcedAt = null;
     this.hide();
     runItem(this.ctx, this.view, item);
     this.view.focus();
+  }
+
+  /** a table asks for its size first; the typed «/…» stays in the line until a size is picked */
+  private pickTable(item: SlashItem): void {
+    this.dismiss();
+    this.view.focus();
+    const sheet = this.view.dom.closest('#sheet, #sheet2');
+    openTablePicker(this.view.coordsAtPos(this.view.state.selection.from), (size) => {
+      runItem(this.ctx, this.view, item, size);
+      this.view.focus();
+    }, !!sheet && sheet.clientWidth < NARROW_SHEET);
   }
 
   destroy(): void {

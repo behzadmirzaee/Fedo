@@ -2,7 +2,7 @@
 import { insert } from '@milkdown/kit/utils';
 import {
   createEditor, setMarkdown, documentMarkdown, getView, headingsFromView, jumpTo,
-  createSource, setForcedDir, sourceHeadings, setMermaidDark, getEditorHTML, dirOfText, headingBackspace,
+  createSource, setForcedDir, sourceHeadings, getEditorHTML, dirOfText, headingBackspace,
   readOnlyComp,
 } from './editor.js';
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
@@ -10,6 +10,8 @@ import { createHistoryPanel } from './history.js';
 import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { tableToolFrom } from './table-tools.js';
+import { redrawDiagrams } from './code-block.js';
+import { openDrawnBlockMenu } from './code-block-menu.js';
 import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
 import { DEFAULT_PINS } from './emoji.js';
@@ -264,6 +266,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   });
   wys.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (openDrawnBlockMenu(e, !!t.locked)) return;
     const v = getView(t.crepe);
     // right-click outside the current selection moves the caret there first (like Typora)
     const hit = v.posAtCoords({ left: e.clientX, top: e.clientY });
@@ -426,14 +429,6 @@ function editorHooks(t) {
     plugins: [marksPlugin, reviewPlugin],
   };
 }
-// code block «کپی» turns into «کپی شد» for two seconds, then back
-document.addEventListener('click', (e) => {
-  const b: (HTMLElement & { _nvT?: number }) | null = closestFrom(e.target, '.milkdown-code-block .copy-button');
-  if (!b) return;
-  b.classList.add('nv-copied');
-  clearTimeout(b._nvT);
-  b._nvT = setTimeout(() => b.classList.remove('nv-copied'), 2000);
-});
 // Fedora, the AI assistant
 initFedora({
   api,
@@ -3048,8 +3043,6 @@ function applyTheme() {
     delete document.documentElement.dataset.custom;
     document.documentElement.dataset.theme = THEMES.find((x) => x.id === id) ? id : 'light';
   }
-  const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-  setMermaidDark(dark);
   if (tabs.length) renderTabs(); // group names take readable colours for the theme
   const root = document.documentElement.style;
   root.setProperty('--text-size', settings.fontSize + 'px');
@@ -3075,6 +3068,7 @@ function applyTheme() {
   else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
   syncTitleBar();
+  redrawDiagrams();
 }
 // the native caption buttons (− □ ✕) are drawn by Windows over the top bar: keep their colours in step with the theme
 const toHex = (css) => {

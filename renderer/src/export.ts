@@ -1,7 +1,9 @@
 // Export the current document as standalone HTML or PDF
 import katex from 'katex';
 import katexCSS from 'katex/dist/katex.min.css?inline';
-import { dirOfText, mermaidSVG } from './editor.js';
+import { dirOfText } from './editor.js';
+import { renderMermaid, sheetColors } from './mermaid-render.js';
+import { isPlainLang } from './code-block-kinds.js';
 
 const AUTO = 'p,h1,h2,h3,h4,h5,h6,li,ul,ol,blockquote,table,td,th,figcaption';
 
@@ -102,6 +104,10 @@ pre code { background: none; padding: 0; }
 pre[dir='rtl'] { direction: rtl; text-align: right; }
 pre[dir='rtl'] code { direction: rtl; unicode-bidi: plaintext; }
 pre.nv-text, pre.nv-wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; }
+pre.nv-num { padding-inline-start: 0; }
+pre.nv-num code { display: block; counter-reset: ln; }
+pre.nv-num .ln { display: block; position: relative; padding-left: 3.4em; }
+pre.nv-num .ln::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 2.4em; text-align: right; color: var(--muted); opacity: 0.75; user-select: none; }
 @media print { pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; } }
 table { border-collapse: separate; border-spacing: 0; margin: 1.2em 0; background: var(--panel); border-radius: 12px; padding: 0 4px 4px; break-inside: auto; }
 td, th { border: 0; padding: 6px 12px; }
@@ -118,8 +124,14 @@ li[data-checked] { list-style: none; }
 .nv-color.has-bg { border-radius: 3px; padding-block: 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 li[data-checked]::before { content: '☐'; margin-inline-end: 6px; }
 li[data-checked='true']::before { content: '☑'; }
+.katex { direction: ltr; unicode-bidi: isolate; }
 .katex-display { direction: ltr; }
-.mermaid svg { max-width: 100%; direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal; }
+.math-block { margin: 1.2em 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
+@media print { .math-block { overflow: visible; } }
+.mermaid { margin: 1.4em 0; text-align: center; break-inside: avoid; }
+h1, h2, h3, h4, h5, h6 { break-after: avoid; }
+.mermaid { break-inside: avoid; }
+.mermaid svg { max-width: 100%; height: auto; direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal; }
 .mermaid svg foreignObject { overflow: visible; }
 .mermaid svg :is(p, span, div) { line-height: 1.5; margin: 0; }
 .mermaid svg foreignObject p { unicode-bidi: plaintext; }
@@ -130,38 +142,76 @@ html.continuous article { max-width: none; padding: 40px 48px; }
 html.continuous { overflow: hidden; }
 `;
 
-async function renderMermaidBlocks(doc, dark) {
-  const blocks = [...doc.querySelectorAll('pre[data-language="mermaid"], pre code.language-mermaid')].map((n) => n.closest('pre'));
+/** the colours of the exported sheet, for diagrams */
+function exportColors(theme: string) {
+  const app = getComputedStyle(document.documentElement);
+  const palette: Record<string, string> | undefined = PALETTES[theme];
+  return sheetColors((name) => palette?.[name] ?? app.getPropertyValue(name), isDarkSheet(theme));
+}
+
+async function renderMermaidBlocks(doc: Document, theme: string) {
+  const blocks = [...doc.querySelectorAll('pre[data-language="mermaid" i], pre code.language-mermaid')].map((n) => n.closest('pre'));
   if (!blocks.length) return;
-  let i = 0;
+  const colors = exportColors(theme);
+  // the sheet has no grey block behind a diagram: it sits on the page itself
+  colors.panel = colors.bg;
   for (const pre of blocks) {
     try {
-      // same font, theme and sizing as the editor preview
-      const { svg } = await mermaidSVG('nv-exp-' + ++i, pre.textContent, dark);
+      // same font and sizing as the editor's picture
+      const svg = await renderMermaid(pre.textContent ?? '', colors);
       const div = doc.createElement('div');
       div.className = 'mermaid';
       div.innerHTML = svg;
       pre.replaceWith(div);
-    } catch {}
+    } catch { /* a broken diagram stays as its code */ }
   }
 }
 
-function renderMath(doc) {
-  doc.querySelectorAll('[data-type="math_inline"], [data-type="math_block"], span.math, div.math').forEach((n) => {
-    const block = n.getAttribute('data-type') === 'math_block' || n.tagName === 'DIV';
-    const tex = n.getAttribute('data-value') || n.textContent;
+/** A4 minus the page's side padding, in CSS pixels */
+const PAPER_WIDTH = 672;
+/** how much a formula wider than the paper must shrink to fit on it whole */
+function fitScale(markup: string): number {
+  const probe = document.createElement('div');
+  probe.className = 'nv-mmd-measure';
+  probe.style.cssText = 'width: max-content; font-size: var(--text-size)';
+  probe.innerHTML = markup;
+  document.body.append(probe);
+  const width = probe.getBoundingClientRect().width;
+  probe.remove();
+  return width > PAPER_WIDTH ? PAPER_WIDTH / width : 1;
+}
+
+function renderMath(doc: Document, onPaper: boolean) {
+  const draw = (n: Element, tex: string, block: boolean) => {
+    const wrap = doc.createElement(block ? 'div' : 'span');
     try {
-      const wrap = doc.createElement(block ? 'div' : 'span');
-      wrap.innerHTML = katex.renderToString(tex, { displayMode: block, throwOnError: false });
-      n.replaceWith(wrap);
-    } catch {}
+      wrap.innerHTML = katex.renderToString(tex, { displayMode: block, throwOnError: true });
+      if (block) {
+        wrap.className = 'math-block';
+        const scale = onPaper ? fitScale(wrap.innerHTML) : 1;
+        if (scale < 1) wrap.style.fontSize = `${String(Math.floor(scale * 100))}%`;
+      }
+    } catch {
+      // a formula that can't be drawn is printed as its source, without error colours
+      wrap.append(Object.assign(doc.createElement('code'), { textContent: tex }));
+    }
+    n.replaceWith(wrap);
+  };
+  doc.querySelectorAll('[data-type="math_inline"], [data-type="math_block"], span.math, div.math').forEach((n) => {
+    draw(n, n.getAttribute('data-value') || n.textContent || '', n.getAttribute('data-type') === 'math_block' || n.tagName === 'DIV');
   });
-  // math code blocks (```latex) are stored as code blocks in Crepe
-  doc.querySelectorAll('pre[data-language="latex"], pre[data-language="LaTeX"]').forEach((pre) => {
-    const div = doc.createElement('div');
-    div.innerHTML = katex.renderToString(pre.textContent, { displayMode: true, throwOnError: false });
-    pre.replaceWith(div);
-  });
+  // block formulas are stored as code blocks in Crepe
+  doc.querySelectorAll('pre[data-language="latex" i]').forEach((pre) => { draw(pre, pre.textContent ?? '', true); });
+}
+
+/** numbers beside the lines of real code; a long line wraps and keeps its number on its first row */
+function numberLines(pre: HTMLElement) {
+  const doc = pre.ownerDocument;
+  const lines = (pre.textContent ?? '').replace(/\n$/, '').split('\n');
+  const code = doc.createElement('code');
+  code.append(...lines.map((line) => Object.assign(doc.createElement('span'), { className: 'ln', textContent: line || '\u200b' })));
+  pre.replaceChildren(code);
+  pre.classList.add('nv-num');
 }
 
 /** a tab with a forced direction: every block starts on that side, words keep their own order */
@@ -187,18 +237,18 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     const d = force && box ? force : dirOfText(c.textContent);
     if (d) n.setAttribute('dir', d);
   });
+  renderMath(doc, kind === 'pdf');
+  await renderMermaidBlocks(doc, theme);
   // code blocks: real code stays LTR; plain-text blocks follow their text. Nothing scrolls on paper.
   doc.querySelectorAll('pre').forEach((n) => {
-    const lang = (n.getAttribute('data-language') || '').toLowerCase();
-    const plain = ['', 'text', 'txt', 'plain', 'plaintext'].includes(lang);
+    const plain = isPlainLang(n.getAttribute('data-language') || '');
     const txt = n.textContent;
     const fa = (txt.match(/[\u0600-\u06FF]/g) || []).length, en = (txt.match(/[A-Za-z]/g) || []).length;
     n.setAttribute('dir', plain && force ? force : plain && fa > en ? 'rtl' : 'ltr');
     if (plain) n.classList.add('nv-text');
+    else numberLines(n);
     if (kind === 'pdf') n.classList.add('nv-wrap');
   });
-  renderMath(doc);
-  await renderMermaidBlocks(doc, dark);
   const fonts = await fontFaces();
   const plainText = doc.body.textContent || '';
   const docLang = /[A-Za-z]/.test(plainText) && !/[\u0600-\u06FF]/.test(plainText) ? 'en' : 'fa';
