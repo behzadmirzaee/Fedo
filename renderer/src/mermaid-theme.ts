@@ -30,8 +30,10 @@ export function mermaidVariables(c: SheetColors, font: string, fontSize: string)
   const palette = seriesPalette(c);
   const series = (i: number): string => palette[i % palette.length] ?? c.accent;
   const tint = (color: string, pct: number): string => mix(color, pct, c.panel);
-  const strongBorder = mix(c.fg, 24, c.panel);
+  const strongBorder = mix(c.fg, 18, c.panel);
   const grid = mix(c.fg, 12, c.panel);
+  // on an exported sheet the diagram sits on the page itself, where a tile of the page's colour would vanish
+  const tile = c.bg === c.panel ? mix(c.fg, 4, c.panel) : c.bg;
   const orange = series(1);
   const danger = c.dark ? DANGER.dark : DANGER.light;
   const fgOn = (color: string): string => (contrast(c.fg, color) >= 4.5 ? c.fg : onColor(color));
@@ -42,6 +44,7 @@ export function mermaidVariables(c: SheetColors, font: string, fontSize: string)
     tertiaryColor: mix(c.fg, 4, c.panel), tertiaryTextColor: c.fg, tertiaryBorderColor: grid,
     lineColor: c.muted, textColor: c.fg, titleColor: c.fg, mainBkg: c.bg, nodeBorder: strongBorder, nodeTextColor: c.fg,
     clusterBkg: mix(c.fg, 4, c.panel), clusterBorder: grid, edgeLabelBackground: c.panel,
+    specialStateColor: c.accent, innerEndBackground: c.accent, stateBorder: strongBorder,
     // sequence
     actorBkg: c.bg, actorBorder: strongBorder, actorTextColor: c.fg, actorLineColor: grid, signalColor: c.muted, signalTextColor: c.fg,
     noteBkgColor: tint(c.accent, 12), noteBorderColor: tint(c.accent, 45), noteTextColor: c.fg,
@@ -58,8 +61,8 @@ export function mermaidVariables(c: SheetColors, font: string, fontSize: string)
     pieSectionTextColor: c.dark ? '#141414' : '#ffffff', pieStrokeColor: c.panel, pieStrokeWidth: '2px', pieOuterStrokeWidth: '0px', pieOpacity: '1',
     pieTitleTextColor: c.fg, pieLegendTextColor: c.fg, pieTitleTextSize: '17px', pieLegendTextSize: '14px',
     // mindmap, timeline, kanban, treemap, radar
-    ...each(SCALE, 'cScale', (i) => tint(series(i), 45)),
-    ...each(SCALE, 'cScaleLabel', (i) => fgOn(tint(series(i), 45))),
+    ...each(SCALE, 'cScale', (i) => tint(series(i), 28)),
+    ...each(SCALE, 'cScaleLabel', (i) => fgOn(tint(series(i), 28))),
     ...each(SCALE, 'cScalePeer', (i) => series(i)),
     ...each(SCALE, 'cScaleInv', (i) => series(i)),
     ...each(GIT_COLORS, 'git', series), ...each(GIT_COLORS, 'gitInv', series),
@@ -68,7 +71,7 @@ export function mermaidVariables(c: SheetColors, font: string, fontSize: string)
     // journey
     ...each(GIT_COLORS, 'fillType', (i) => tint(series(i), 20)), faceColor: tint('#E3B341', 45),
     // quadrant
-    quadrant1Fill: tint(c.accent, 12), quadrant2Fill: mix(c.fg, 3, c.panel), quadrant3Fill: c.panel, quadrant4Fill: mix(c.fg, 3, c.panel),
+    quadrant1Fill: tint(c.accent, 12), quadrant2Fill: tile, quadrant3Fill: tile, quadrant4Fill: tile,
     quadrant1TextFill: c.muted, quadrant2TextFill: c.muted, quadrant3TextFill: c.muted, quadrant4TextFill: c.muted,
     quadrantPointFill: c.accent, quadrantPointTextFill: c.fg, quadrantXAxisTextFill: c.muted, quadrantYAxisTextFill: c.muted,
     quadrantInternalBorderStrokeFill: grid, quadrantExternalBorderStrokeFill: grid, quadrantTitleFill: c.fg,

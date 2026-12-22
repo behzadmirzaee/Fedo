@@ -129,6 +129,8 @@ li[data-checked='true']::before { content: '☑'; }
 .math-block { margin: 1.2em 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
 @media print { .math-block { overflow: visible; } }
 .mermaid { margin: 1.4em 0; text-align: center; break-inside: avoid; }
+h1, h2, h3, h4, h5, h6 { break-after: avoid; }
+.mermaid { break-inside: avoid; }
 .mermaid svg { max-width: 100%; height: auto; direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal; }
 .mermaid svg foreignObject { overflow: visible; }
 .mermaid svg :is(p, span, div) { line-height: 1.5; margin: 0; }
