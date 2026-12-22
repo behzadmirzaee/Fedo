@@ -131,6 +131,9 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 }
 .milkdown .milkdown-table-block td { background: var(--tbl-card); }
 .milkdown .milkdown-table-block tr + tr + tr > td { border-top: 1px solid var(--tbl-hair); }
+/* a strip above the table where its column handles already answer */
+.milkdown .milkdown-table-block { display: flow-root; }
+.milkdown .milkdown-table-block > div { margin-top: -14px; padding-top: 14px; }
 /* column widths (#54, table-columns.ts): a table wider than the page scrolls; the room above it is for the «+» of a column */
 .milkdown .milkdown-table-block.nv-wide .table-wrapper { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-top: 14px; margin-top: -14px; padding-bottom: 4px; }
 .milkdown .milkdown-table-block .table-wrapper.fade-left { mask-image: linear-gradient(to right, transparent, #000 48px); }

@@ -14,6 +14,8 @@ export interface ColumnNeed {
 const SHORT = 170;
 /** a long text column stays at least this wide */
 const TEXT_MIN = 150;
+/** a longer header than this may wrap */
+const HEADER_MAX = 260;
 /** a longer word than this may break after all */
 const WORD_MAX = 320;
 /** narrower than this it holds a digit or two, and gets no spare room */
@@ -23,8 +25,11 @@ export const DRAG_MIN = 44;
 
 const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
 
+/** short columns are never wrapped; long text ones wrap */
+export const isShort = (n: ColumnNeed): boolean => n.natural <= SHORT;
+
 /** the least a column needs to stay readable */
-export const readableWidth = (n: ColumnNeed): number => (n.natural <= SHORT ? n.natural : Math.max(TEXT_MIN, n.header, Math.min(n.word, WORD_MAX)));
+export const readableWidth = (n: ColumnNeed): number => (isShort(n) ? n.natural : Math.max(TEXT_MIN, Math.min(n.header, HEADER_MAX), Math.min(n.word, WORD_MAX)));
 
 /** `amount` split by weight, in whole pixels that add up to it exactly */
 function split(amount: number, weights: readonly number[]): number[] {

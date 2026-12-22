@@ -138,6 +138,18 @@ function closeStaleGroups(root: HTMLElement, sel: Selection): void {
   });
 }
 
+const PANE_GAP = 8;
+/** The toolbar is centred on its column; beside the page's edge it moves in, so none of it is cut off. */
+function keepColumnBarInside(root: HTMLElement): void {
+  const pane = root.getBoundingClientRect();
+  root.querySelectorAll<HTMLElement>('[data-role="col-drag-handle"] .button-group[data-show="true"]').forEach((bar) => {
+    bar.style.translate = '';
+    const box = bar.getBoundingClientRect();
+    const by = Math.max(pane.left + PANE_GAP - box.left, 0) + Math.min(pane.right - PANE_GAP - box.right, 0);
+    if (by) bar.style.translate = `${String(Math.round(by))}px 0`;
+  });
+}
+
 /** The column toolbar marks the selected column's alignment, as the table bar does for the whole table. */
 function markColumnAlign(view: EditorView, root: HTMLElement, sel: Selection): void {
   if (!(sel instanceof CellSelection) || !sel.isColSelection() || sel.isRowSelection()) return;
@@ -164,6 +176,7 @@ export function syncTableTools(view: EditorView, root: HTMLElement, actions: Who
   const sel = view.state.selection;
   closeStaleGroups(root, sel);
   markColumnAlign(view, root, sel);
+  keepColumnBarInside(root);
   const whole = isWholeTable(sel) ? sel : null;
   const block = whole ? tableBlockAt(view, whole.$anchorCell.pos + 1) : null;
   root.querySelectorAll('.milkdown-table-block.nv-whole').forEach((b) => { if (b !== block) b.classList.remove('nv-whole'); });

@@ -7,7 +7,7 @@ import type { MilkdownPlugin } from '@milkdown/kit/ctx';
 import type { Node } from '@milkdown/kit/prose/model';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import { autoWidths, dragWidths, DRAG_MIN, readableWidth, refitWidths, type ColumnNeed } from './column-widths.js';
+import { autoWidths, dragWidths, DRAG_MIN, isShort, readableWidth, refitWidths, type ColumnNeed } from './column-widths.js';
 import { closestFrom } from './dom.js';
 import { t as tr } from './i18n.js';
 import { sideFade } from './side-fade.js';
@@ -33,9 +33,10 @@ interface SizedTable {
 const TRAY = 8;
 const GRAB = 5;
 const SETTLE = 40;
-/** a column no wider than its padding has nothing in it yet: it gets room to write in */
-const EMPTY = 28;
-const NEW_COLUMN = 96;
+/** a column with nothing under its header yet gets room to write in */
+const NEW_COLUMN = 128;
+/** a cell this close to full gets more room before the next letter would wrap */
+const ALMOST_FULL = 18;
 /** the top of a border belongs to the «+» that adds a column */
 const ADD_ZONE = 10;
 
@@ -116,9 +117,33 @@ class TableSizer {
       const room = this.roomOf(block);
       if (!room) return;
       const writing = known?.cell === cell && cell.startsWith(`${String(pos)}:`) && columnCount(known.node) === columnCount(node);
-      if (known && known.room === room && (known.node === node || writing)) return;
+      if (known && known.room === room && known.node === node) return;
+      if (known && known.room === room && writing) { this.growWhileWriting(block, known, node, cell); return; }
       this.layout(block, node, known?.node !== node);
     });
+  }
+
+  /** The cell being written in never wraps for want of a little room: its column grows with the text, and only grows. */
+  private growWhileWriting(block: HTMLElement, sized: SizedTable, node: Node, cell: string): void {
+    const [row = 0, column = 0] = cell.split(':').slice(1).map(Number);
+    const need = sized.needs[column], width = sized.widths[column] ?? 0;
+    const td = block.querySelectorAll('table.children tr')[row]?.children[column];
+    if (!need || !(td instanceof HTMLElement) || (row > 0 && !isShort(need))) return;
+    const cs = getComputedStyle(td);
+    const inner = width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!isWrapped(td) && inner - textWidth(td) > ALMOST_FULL) return;
+    const table = block.querySelector<HTMLTableElement>('table.children');
+    if (!table) return;
+    const needs = measureColumns(block, table, columnCount(node));
+    const now = needs[column];
+    if (!now) return;
+    now.natural += ALMOST_FULL;
+    now.header += row ? 0 : ALMOST_FULL;
+    const widths = sized.hand ? changeWidth(sized.widths, { ...sized, needs }, column, readableWidth(now) - width) : autoWidths(needs, sized.room);
+    if ((widths[column] ?? 0) <= width) return;
+    sized.needs = needs;
+    if (sized.hand) sized.hand.widths = widths;
+    this.apply(block, sized, widths);
   }
 
   private eachTable(run: (block: HTMLElement, node: Node, pos: number) => void): void {
@@ -326,6 +351,10 @@ function textWidth(el: HTMLElement): number {
   return Math.max(0, right - left);
 }
 
+/** true when a paragraph of the cell runs over more than one line */
+const isWrapped = (cell: HTMLElement): boolean =>
+  [...cell.querySelectorAll<HTMLElement>(':scope > p')].some((p) => p.offsetHeight > 1.6 * (parseFloat(getComputedStyle(p).lineHeight) || Infinity));
+
 /** Lays the table out on single lines for a moment and reads what each column wants. */
 function measureColumns(block: HTMLElement, table: HTMLElement, count: number): ColumnNeed[] {
   const height = block.style.height;
@@ -334,12 +363,13 @@ function measureColumns(block: HTMLElement, table: HTMLElement, count: number): 
   block.classList.add('nv-measure');
   const head = [...table.querySelectorAll<HTMLElement>('tr:first-child > *')];
   const widthOf = (i: number): number => Math.ceil(head[i]?.getBoundingClientRect().width ?? DRAG_MIN) + 1; // a hair more, so rounding never wraps the last letter
+  const rows = [...table.querySelectorAll('tr')].slice(1);
+  const empty = (i: number): boolean => rows.every((r) => { const cell = r.children[i]; return !cell?.textContent.trim() && !cell?.querySelector('img'); });
   const needs = Array.from({ length: count }, (_, i) => {
     const th = head[i];
     const cs = th && getComputedStyle(th);
     const header = th && cs ? Math.ceil(textWidth(th) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 1 : DRAG_MIN;
-    const natural = widthOf(i);
-    return { natural: natural < EMPTY ? NEW_COLUMN : natural, header, word: 0 };
+    return { natural: Math.max(widthOf(i), empty(i) ? NEW_COLUMN : 0), header, word: 0 };
   });
   block.classList.add('nv-measure-word');
   needs.forEach((n, i) => { n.word = widthOf(i); });
