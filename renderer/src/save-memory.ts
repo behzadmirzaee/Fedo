@@ -25,3 +25,8 @@ export function offeredFormats(memory: SaveMemory | null, offered: readonly stri
   const usable = memory?.formats.filter((x) => offered.includes(x)) ?? [];
   return usable.length ? usable : [fallback];
 }
+
+/** The document itself is always among the formats to start from, also when only exports were made last time. */
+export function withDocument(memory: SaveMemory | null, documentFormat: string): SaveMemory | null {
+  return memory && { ...memory, formats: [...new Set([documentFormat, ...memory.formats])] };
+}

@@ -37,7 +37,7 @@ import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
 import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
 import type { ExportLook } from './export-options.js';
-import { offeredFormats, readSaveMemory } from './save-memory.js';
+import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
 import type { SaveMemory } from './save-memory.js';
 import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
@@ -2150,6 +2150,8 @@ async function editNamePresets() {
 }
 
 const SAVE_KINDS = new Set(['md', 'txt']);
+/** the format the document itself is kept in */
+const documentFormat = (t: Tab): string => (/\.txt$/i.test(t.path ?? `.${settings.defaultExt}`) ? 'txt' : 'md');
 /**
  * Fedo's own save window: name, ready-made names, time stamp, folder and one or more formats.
  * Resolves to { path, ext, folder, copies: [path], exports: [{ kind, path }] } or null.
@@ -2165,8 +2167,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     let folder = t.path ? dirname(t.path) : settings.lastSaveDir || appInfo.documents || '';
     const imgs = docImages(t);
     const formats = SAVE_FORMATS.filter((f) => !f.needsImages || imgs.length);
-    const ownFormat = t.path ? (/\.txt$/i.test(t.path) ? 'txt' : 'md') : (settings.defaultExt === 'txt' ? 'txt' : 'md');
-    const picked = new Set(offeredFormats(memory, formats.map((f) => f.ext), ownFormat));
+    const picked = new Set(offeredFormats(memory, formats.map((f) => f.ext), documentFormat(t)));
     const look: ExportLook = memory ?? exportLook();
 
     const inp = el('input', { type: 'text', class: 'sv-name', dir: 'auto', lang: 'en', spellcheck: 'false', 'aria-label': tr('save.fileName'), id: 'sv-name' });
@@ -2439,7 +2440,7 @@ function fieldDragSelect(box, inp) {
   });
 }
 async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
-  let memory = t.path ? readSaveMemory(settings.saveMemory[posKey(t.path)]) : null;
+  let memory = t.path ? withDocument(readSaveMemory(settings.saveMemory[posKey(t.path)]), documentFormat(t)) : null;
   for (;;) {
     const r = await saveModal(t, as, memory);
     if (!r) return null;
