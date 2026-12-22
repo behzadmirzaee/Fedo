@@ -1,4 +1,5 @@
 // Shapes shared by several modules. Types only: nothing here ends up in the bundle.
+import type { SaveMemory } from './save-memory.js';
 import type { Crepe } from '@milkdown/crepe';
 import type { EditorView } from '@codemirror/view';
 import type { DEFAULTS } from './default-settings.js';
@@ -15,10 +16,11 @@ export interface DraftMeta {
 }
 
 /** every setting: the ones with a default, plus those that exist only once the person has used a feature */
-export type Settings = Omit<typeof DEFAULTS, 'recent' | 'locked' | 'positions' | 'userDefaults' | 'folder' | 'lastColor' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
+export type Settings = Omit<typeof DEFAULTS, 'recent' | 'locked' | 'positions' | 'saveMemory' | 'userDefaults' | 'folder' | 'lastColor' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
   recent: RecentFile[];
   locked: string[];
   positions: Record<string, { sel: number; scroll: number; source: boolean }>;
+  saveMemory: Record<string, SaveMemory>;
   userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth'>> | null;
   folder: string | null;
   lastColor: { color: string | null; bg: string | null };
@@ -104,6 +106,8 @@ export interface SaveChoice {
   folder?: string;
   copies?: string[];
   exports?: { kind: string; path: string; pdf?: boolean }[];
+  /** the choices to remember for this file */
+  memory?: SaveMemory;
 }
 
 /** two documents side by side */

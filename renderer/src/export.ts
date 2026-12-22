@@ -5,6 +5,7 @@ import { dirOfText } from './editor.js';
 import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
 import { ISOLATE_CSS, isolateAll } from './ltr-isolate.js';
+import { EXPORT_THEMES } from './export-options.js';
 import { isPlainLang } from './code-block-kinds.js';
 import type { TableSizing } from './table-columns.js';
 
@@ -51,7 +52,6 @@ const PALETTES = {
 };
 const COLOR_VARS = ['--bg', '--fg', '--muted', '--border', '--panel', '--code-bg', '--quote', '--link', '--accent'];
 const LAYOUT_VARS = ['--font-text', '--font-head', '--font-code', '--text-size', '--line-height', '--page-width'];
-export const EXPORT_THEMES = ['light', 'fedo', 'dark'];
 /** is the sheet dark? (decides the mermaid theme and the dark twins of the text-colour palette) */
 function isDarkSheet(theme) {
   if (theme === 'dark') return true;
@@ -290,7 +290,7 @@ interface ExportJob {
   tables?: TableSizing[];
 }
 export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [] }: ExportJob) {
-  if (!EXPORT_THEMES.includes(theme)) theme = 'light';
+  if (!EXPORT_THEMES.some((x) => x === theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
   const doc = new DOMParser().parseFromString(`<article>${html}</article>`, 'text/html');
