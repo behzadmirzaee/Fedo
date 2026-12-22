@@ -2,6 +2,7 @@
 import { diffLines } from 'diff';
 import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
 import { dirOfText } from './editor.js';
+import { isolatePhrases } from './ltr-isolate.js';
 import { t } from './i18n.js';
 
 const KIND = {
@@ -123,9 +124,11 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
       return;
     }
     const CTX = 3;
-    const line = (cls, mark, text) => el('div', { class: 'ln ' + cls },
-      el('span', { class: 'mk' }, mark),
-      el('span', { class: 'tx', dir: dirOfText(text) || 'auto' }, text));
+    const line = (cls, mark, text) => {
+      const words = el('span', { class: 'tx', dir: dirOfText(text) || 'auto' }, text);
+      isolatePhrases(words, true);
+      return el('div', { class: 'ln ' + cls }, el('span', { class: 'mk' }, mark), words);
+    };
     parts.forEach((p, i) => {
       const lines = p.value.replace(/\n$/, '').split('\n');
       if (p.added || p.removed) {

@@ -54,6 +54,13 @@
     "renderer/src/theme-catalog.ts",
     "renderer/src/types.ts",
     "renderer/src/typing.ts",
+    "renderer/src/changed-blocks.ts",
+    "renderer/src/ltr-phrases.ts",
+    "renderer/src/ltr-isolate.ts",
+    "renderer/src/ltr-islands.ts",
+    "renderer/src/source-isolates.ts",
+    "renderer/src/split-pair.ts",
+    "renderer/src/tab-crowding.ts",
     "renderer/src/zoom.ts"
   ]
 }

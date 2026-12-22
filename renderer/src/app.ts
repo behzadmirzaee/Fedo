@@ -39,6 +39,9 @@ import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n
 import { closestFrom, isInside } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { GroupId } from './ids.js';
+import { isolatePhrases } from './ltr-isolate.js';
+import { watchTabCrowding } from './tab-crowding.js';
+import { placePair } from './split-pair.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 import { scrollFade } from './scroll-fade.js';
@@ -696,6 +699,18 @@ async function closeTabs(list) {
   for (const t of list) if (!(await closeTab(t, { skipPrompt: true }))) return false;
   return true;
 }
+/** the first item of the menu for exactly two selected tabs: show them side by side, or separate them */
+function pairMenuItem(list: Tab[]) {
+  const [first, second] = list;
+  if (list.length !== 2) return null;
+  if (inSplit(first) && inSplit(second)) return { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => { tabSel.clear(); endSplit(activeId); } };
+  return { icon: ICON_SPLIT, label: tr('split.openSelectedSideBySide'), run: () => {
+    if (!roomForTwo()) { noRoom(); return; }
+    const { stay, join, side } = placePair(first, second, activeId, split);
+    tabSel.clear();
+    openSplit(stay, join, side);
+  } };
+}
 function multiTabMenu(list, x, y) {
   const n = list.length;
   const inGroup = list.some((t) => t.groupId);
@@ -703,6 +718,8 @@ function multiTabMenu(list, x, y) {
   const each = (fn) => () => { for (const t of list) fn(t); normalizeGroups(); renderTabs(); saveSessionSoon(); };
   showMenu([
     { header: tr('tabs.selectedCount', { n: fa(n) }) },
+    pairMenuItem(list),
+    n === 2 ? 'sep' : null,
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => {
       const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
       groups.set(g.id, g);
@@ -1028,6 +1045,7 @@ function groupChip(g, vertical) {
   chip.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(g, e.clientX, e.clientY); });
   return chip;
 }
+const markCrowding = watchTabCrowding(() => (vertTabsOn() ? $('#vtabs-list') : $('#tabs')), () => vertTabsOn());
 function renderTabs() {
   normalizeSplit();
   normalizeGroups();
@@ -1051,6 +1069,7 @@ function renderTabs() {
   }
   updateSplitBits();
   paintFindBadges();
+  markCrowding();
   const act = box.querySelector('.tab.active');
   if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -2792,8 +2811,10 @@ function renderOutline() {
   items.forEach((h, i) => {
     const parts = settings.outlineNumbers === false ? [] : numbers[i] ?? [];
     const key = parts.length ? el('kbd', { class: 'ol-key' + (letters ? ' lt' : ''), dir: 'ltr', 'aria-hidden': 'true' }, letters ? headingLetter(parts[parts.length - 1] ?? 1) : headingKeyLabel(parts)) : null;
+    const name = el('span', { dir: bidi(h.text) }, h.text || '…');
+    isolatePhrases(name);
     const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind + (key ? ' has-key' : ''), 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
-      key, el('span', { dir: bidi(h.text) }, h.text || '…'));
+      key, name);
     row.addEventListener('click', () => outlineGo(t, i));
     // a mouse press doesn't focus the row: focusing a half-hidden row scrolled the list under the pointer
     row.addEventListener('mousedown', (e) => {

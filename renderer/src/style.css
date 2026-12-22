@@ -45,7 +45,10 @@ button { font: inherit; color: inherit; }
 .milkdown .ProseMirror h6 { font-size: 1em; font-weight: 700; margin: 1.8em 0 0.3em; color: var(--muted); }
 .milkdown .ProseMirror > h1:first-child, .milkdown .ProseMirror > h2:first-child, .milkdown .ProseMirror > h3:first-child { margin-top: 0.2em; }
 .milkdown .ProseMirror a { color: var(--link); unicode-bidi: plaintext; }
-.milkdown .ProseMirror .nv-ltr { unicode-bidi: isolate; direction: ltr; }
+.nv-cm-ltr { unicode-bidi: isolate; direction: ltr; }
+/* an English phrase in a Persian line: invisible marks around it keep its order (ltr-isolate.ts) */
+.nv-iso-a::before { content: '\2066'; }
+.nv-iso-z::before { content: '\2069'; }
 body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: underline; }
 .milkdown .ProseMirror [dir] { text-align: start; }
 .milkdown .ProseMirror pre, .milkdown .ProseMirror code, .milkdown .cm-editor { direction: ltr; unicode-bidi: isolate; text-align: left; }
