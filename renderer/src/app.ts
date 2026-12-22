@@ -42,6 +42,9 @@ import type { GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
+import { docSwitcher } from './doc-switcher.js';
+import { watchScrollSync } from './scroll-sync.js';
+import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 import { scrollFade } from './scroll-fade.js';
@@ -138,7 +141,8 @@ function buildLayout() {
   const sheet = el('div', { id: 'sheet' }, splitHead('a'), findbar, editors, el('div', { class: 'st-mini', 'data-side': 'a' }), status);
   // split view: the second document sits in its own sheet on the left, with a draggable line between
   const sheet2 = el('div', { id: 'sheet2', hidden: true }, splitHead('b'), el('div', { id: 'editors2' }), splitPicker(), el('div', { class: 'st-mini', 'data-side': 'b' }));
-  const divider = el('div', { id: 'split-dv', hidden: true, role: 'separator', 'aria-orientation': 'vertical', 'aria-label': tr('split.dividerLabel'), title: tr('split.dividerTip') }, el('i'));
+  const divider = el('div', { id: 'split-dv', hidden: true },
+    el('i', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': tr('split.dividerLabel'), title: tr('split.dividerTip') }), syncButton());
   setupDivider(divider);
   const sides: [HTMLElement, string][] = [[sheet, 'a'], [sheet2, 'b']];
   for (const [sh, side] of sides) {
@@ -168,6 +172,7 @@ function buildLayout() {
       return true;
     },
   });
+  lineUpScroll = watchScrollSync($('#split-wrap'), syncedPair);
   history.addEventListener('toggle', () => { $('#btn-history').classList.toggle('open', !history.hidden); applySplit(); });
   // tabs, group chips and buttons have their own menus; everything else in the bar gets the strip menu
   const onStripMenu = (e) => {
@@ -1045,7 +1050,7 @@ function groupChip(g, vertical) {
   chip.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(g, e.clientX, e.clientY); });
   return chip;
 }
-const markCrowding = watchTabCrowding(() => (vertTabsOn() ? $('#vtabs-list') : $('#tabs')), () => vertTabsOn());
+const markCrowding = watchTabCrowding(() => (vertTabsOn() ? $('#vtabs-list') : $('#tabs')));
 function renderTabs() {
   normalizeSplit();
   normalizeGroups();
@@ -1070,13 +1075,8 @@ function renderTabs() {
   updateSplitBits();
   paintFindBadges();
   markCrowding();
-  const act = box.querySelector('.tab.active');
-  if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (vertical) box.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest' });
 }
-$('#app') && document.addEventListener('wheel', (e) => {
-  const box = $('#tabs');
-  if (box && isInside(box, e.target) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft -= e.deltaY; e.preventDefault(); }
-}, { passive: false });
 
 function activateTab(id, { keepFocus = false } = {}) {
   closeTranslate();
@@ -1096,8 +1096,8 @@ function activateTab(id, { keepFocus = false } = {}) {
   const nodes = document.querySelectorAll<HTMLElement>('#tabs .tab, #vtabs-list .tab');
   if (nodes.length === tabs.length && !(t.groupId && groups.get(t.groupId)?.collapsed)) {
     nodes.forEach((n) => n.classList.toggle('active', Number(n.dataset.id) === id));
-    const act = document.querySelector('#tabs .tab.active, #vtabs-list .tab.active');
-    if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    document.querySelector('#vtabs-list .tab.active')?.scrollIntoView({ block: 'nearest' });
+    markCrowding();
   } else renderTabs();
   updateTitle();
   updateStatus();
@@ -1197,7 +1197,7 @@ function toggleSplit() {
 }
 function swapSides() {
   if (!split || split.b == null) return;
-  split = { a: split.b, b: split.a, ratio: 1 - split.ratio, vert: split.vert };
+  split = { ...split, a: split.b, b: split.a, ratio: 1 - split.ratio };
   renderTabs();
   applySplit();
   saveSessionSoon();
@@ -1217,12 +1217,52 @@ function hideSide(t) {
     split = prev; renderTabs(); activateTab(t.id); saveSessionSoon();
   } });
 }
+/** the document shown on one side of the pair changes; the other side stays */
+function switchSide(side: 'a' | 'b', t: Tab) {
+  if (!split || split[side] === t.id) return;
+  if (inSplit(t)) swapSides();
+  else split = { ...split, [side]: t.id };
+  renderTabs();
+  activateTab(t.id);
+  saveSessionSoon();
+}
+/** a document from «open file» or «new document», or null when nothing came of it */
+async function documentFrom(make: () => Promise<Tab | null>): Promise<Tab | null> {
+  const before = new Set(tabs);
+  const made = await make();
+  return made ?? tabs.find((x) => !before.has(x)) ?? active() ?? null;
+}
+const fromDialog = async (): Promise<Tab | null> => { await openDialog(); return null; };
+const fromNewTab = (): Promise<Tab | null> => newTab({ activate: false });
+function openSwitcher(side: 'a' | 'b', name: HTMLElement) {
+  const here = tabById(split?.[side]);
+  if (!here) return;
+  if (here.id !== activeId) activateTab(here.id);
+  const pair = { ...split };
+  const fill = async (make: () => Promise<Tab | null>) => {
+    const got = await documentFrom(make);
+    if (!got || got.id === pair[side === 'a' ? 'b' : 'a']) return;
+    // opening a file replaces an empty untitled tab, and with it goes the pair it was part of
+    if (!split && tabById(pair[side === 'a' ? 'b' : 'a'])) split = pair;
+    switchSide(side, got);
+  };
+  const docs = tabs.map((t) => ({
+    title: tabTitle(t), dir: bidi(tabTitle(t)), state: t === here ? 'here' as const : inSplit(t) ? 'other-side' as const : 'open' as const,
+    pick: () => { switchSide(side, t); },
+  }));
+  const r = name.getBoundingClientRect();
+  name.classList.add('on');
+  showMenu([{ className: 'doc-switch', panel: () => docSwitcher({ docs, openFile: () => { void fill(fromDialog); }, newDoc: () => { void fill(fromNewTab); } }) }],
+    langDir() === 'rtl' ? r.right : r.left, r.bottom + 6, () => name.classList.remove('on'));
+}
 function splitHead(side) {
   const tabOf = () => tabById(split ? (side === 'a' ? split.a : split.b) : null);
   const dots = el('button', { class: 'sh-b', type: 'button', title: tr('split.sideOptions'), 'aria-label': tr('split.sideOptions'), 'aria-haspopup': 'menu', html: DOTS_ICON });
   const x = el('button', { class: 'sh-b', type: 'button', title: tr('split.closeSide'), 'aria-label': tr('split.closeSide'), html: ICON.x });
+  const name = el('button', { class: 'sh-name', type: 'button', title: tr('split.switchDoc'), 'aria-haspopup': 'menu' }, el('span', { class: 'sh-t' }), el('span', { class: 'sh-c', html: ICON.chevDown }));
+  name.addEventListener('click', () => { openSwitcher(side, name); });
   const head = el('div', { class: 'split-head', 'data-side': side, hidden: true },
-    el('span', { class: 'sh-name' }), el('span', { class: 'sh-sep' }), dots, x);
+    name, el('span', { class: 'sh-sep' }), dots, x);
   dots.addEventListener('click', () => {
     const t = tabOf();
     if (!t) return;
@@ -1258,9 +1298,7 @@ function paintPicker() {
   const others = tabs.filter((t) => t !== a);
   const chooseNew = async (make) => {
     const keep = split && split.a;
-    const before = new Set(tabs);
-    const t = await make();
-    const got = t && t.id ? t : tabs.find((x) => !before.has(x)) || active();
+    const got = await documentFrom(make);
     const ka = tabById(keep);
     if (ka && got && got !== ka) openSplit(ka, got);
   };
@@ -1271,8 +1309,8 @@ function paintPicker() {
     others.length ? el('div', { class: 'sp-list' }, others.map((t) => el('button', { type: 'button', onclick: () => openSplit(a, t) },
       el('span', { class: 'ic', html: ICON.file || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, tabTitle(t))))) : null,
     el('div', { class: 'sp-acts' },
-      el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(() => newTab({ activate: false })) }, tr('menu.file.newTab')),
-      el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(async () => { await openDialog(); return null; }) }, tr('split.openFile')),
+      el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(fromNewTab) }, tr('menu.file.newTab')),
+      el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(fromDialog) }, tr('split.openFile')),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => endSplit(a.id) }, tr('common.cancel'))),
     el('span', { class: 'sp-hint' }, tr('split.dragHint')));
   const list = box.querySelector<HTMLElement>('.sp-list');
@@ -1308,6 +1346,7 @@ function applySplit() {
   // moving a pane resets its scroll, and a hidden pane can be neither read nor scrolled (#86)
   for (const t of tabs) if (t.pane.parentNode !== sheetOf(t)) keepSplitScroll(t);
   sheet2.hidden = !show; dv.hidden = !show;
+  paintSync();
   for (const t of tabs) {
     const want = sheetOf(t);
     if (t.pane.parentNode !== want) want.append(t.pane);
@@ -1345,7 +1384,7 @@ function updateSplitBits() {
   for (const h of document.querySelectorAll<HTMLElement>('.split-head')) {
     const t = on && split ? tabById(h.dataset.side === 'a' ? split.a : split.b) : null;
     h.hidden = !t;
-    if (t) { const n = h.querySelector<HTMLElement>('.sh-name'); n.textContent = tabTitle(t); n.dir = bidi(tabTitle(t)); h.title = t.path || tabTitle(t); }
+    if (t) { const n = h.querySelector<HTMLElement>('.sh-t'); n.textContent = tabTitle(t); n.dir = bidi(tabTitle(t)); }
   }
 }
 /** the side not being worked on keeps a quiet status bar of its own */
@@ -1363,6 +1402,52 @@ function paintMiniBars() {
     if (t.locked) m.append(el('span', { class: 'chip', html: ICON.lock + `<span>${tr('safeMode.on')}</span>` }));
     if (t.dirty) m.append(el('span', { class: 'chip' }, tr('status.unsaved')));
   }
+}
+const SYNC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16M8 4L4.8 7.2M8 4l3.2 3.2M16 20V4M16 20l-3.2-3.2M16 20l3.2-3.2"/></svg>';
+/** on the line between the two documents, because it belongs to both */
+function syncButton() {
+  const b = el('button', { id: 'split-sync', type: 'button', html: SYNC_ICON });
+  // pressing the button must not start dragging the divider under it
+  for (const type of ['pointerdown', 'dblclick']) b.addEventListener(type, (e) => { e.stopPropagation(); });
+  b.addEventListener('click', () => {
+    if (!split) return;
+    split.sync = !split.sync;
+    paintSync();
+    const t = active();
+    if (t) lineUpScroll?.(t.pane);
+    saveSessionSoon();
+  });
+  return b;
+}
+function paintSync() {
+  const b = $('#split-sync');
+  const on = !!split?.sync;
+  b.hidden = !split || split.b == null;
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', tr('split.sync'));
+  b.title = on ? tr('split.syncOff') : tr('split.sync');
+}
+let lineUpScroll: ((leader: HTMLElement) => void) | null = null;
+function syncedDoc(t: Tab): SyncedDoc {
+  return {
+    scroller: t.pane,
+    side: () => {
+      const headings: { text: string; top: number }[] = [];
+      for (const h of docHeadings(t)) {
+        const top = outlineTop(t, h, t.pane);
+        if (top != null) headings.push({ text: h.text.trim(), top: top + t.pane.scrollTop - SYNC_HEADING_GAP });
+      }
+      return { headings, max: t.pane.scrollHeight - t.pane.clientHeight };
+    },
+  };
+}
+/** a heading counts as «at the top» a little below the edge */
+const SYNC_HEADING_GAP = 24;
+function syncedPair(): [SyncedDoc, SyncedDoc] | null {
+  if (!split?.sync || !splitOn()) return null;
+  const a = tabById(split.a), b = tabById(split.b);
+  return a && b ? [syncedDoc(a), syncedDoc(b)] : null;
 }
 function setupDivider(dv) {
   dv.addEventListener('pointerdown', (e) => {
@@ -4269,7 +4354,7 @@ function syncLockView(t: Tab): void {
   if (!t.cm) return;
   t.cm.dispatch({ effects: readOnlyComp.reconfigure(CMState.readOnly.of(!!t.locked)) });
 }
-interface NavHeading { dom?: unknown; line?: number }
+interface NavHeading { text: string; dom?: unknown; line?: number }
 function docHeadings(t: Tab): NavHeading[] {
   if (t.mode === 'source') return t.cm ? sourceHeadings(t.cm.state.doc.toString()) : [];
   return t.crepe ? headingsFromView(t.crepe) : [];
@@ -4709,7 +4794,7 @@ function saveSession() {
   const used = new Set(list.map((x) => x.group).filter(Boolean));
   const a = active();
   const keyOf = (id) => { const x = tabById(id); return x ? x.path || x.draftId || null : null; };
-  const sp = split && split.b != null && keyOf(split.a) && keyOf(split.b) ? { a: keyOf(split.a), b: keyOf(split.b), ratio: split.ratio, vert: !!split.vert } : null;
+  const sp = split && split.b != null && keyOf(split.a) && keyOf(split.b) ? { a: keyOf(split.a), b: keyOf(split.b), ratio: split.ratio, vert: !!split.vert, sync: !!split.sync } : null;
   return api.setSession({
     tabs: list, active: a ? a.path || a.draftId || null : null, split: sp,
     groups: [...groups.values()].filter((g) => used.has(g.id)),
@@ -4760,7 +4845,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
   if (entry.split) {
     const find = (k) => tabs.find((t) => samePath(t.path, k) || t.draftId === k);
     const a = find(entry.split.a), b = find(entry.split.b);
-    if (a && b && a !== b) split = { a: a.id, b: b.id, ratio: Math.min(0.8, Math.max(0.2, Number(entry.split.ratio) || 0.5)), vert: !!entry.split.vert };
+    if (a && b && a !== b) split = { a: a.id, b: b.id, ratio: Math.min(0.8, Math.max(0.2, Number(entry.split.ratio) || 0.5)), vert: !!entry.split.vert, sync: !!entry.split.sync };
   }
   renderTabs();
   const a = tabs.find((t) => (entry.active && (samePath(t.path, entry.active) || t.draftId === entry.active)));

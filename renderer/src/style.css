@@ -55,6 +55,8 @@ body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: unde
 .milkdown .ProseMirror code { font-family: var(--font-code); }
 /* inline code, links, math inside a Persian line keep their own direction */
 .milkdown .ProseMirror :not(pre) > code, .milkdown .ProseMirror .katex { unicode-bidi: isolate; }
+/* as an inline-block, code was a left-to-right box of its own: in a Persian line the arrow keys turned back at its edge */
+.milkdown .ProseMirror :not(pre) > code { display: inline; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
 /* blockquote bar follows the paragraph direction */
 .milkdown .ProseMirror blockquote { padding-left: 0; padding-inline-start: 28px; }

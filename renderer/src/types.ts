@@ -115,13 +115,15 @@ export interface SplitState {
   /** the right side's share of the width */
   ratio: number;
   vert: boolean;
+  /** scrolling one document scrolls the other */
+  sync?: boolean;
 }
 
 /** one window's part of the saved session */
 export interface SessionWindow {
   tabs?: { path?: string; draft?: DraftId; mode?: string; group?: GroupId | null; align?: string | null }[];
   active?: string | null;
-  split?: { a: string; b: string; ratio: number; vert: boolean } | null;
+  split?: { a: string; b: string; ratio: number; vert: boolean; sync?: boolean } | null;
   groups?: TabGroup[];
 }
 
