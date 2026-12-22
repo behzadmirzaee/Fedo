@@ -2,8 +2,10 @@
 import katex from 'katex';
 import katexCSS from 'katex/dist/katex.min.css?inline';
 import { dirOfText } from './editor.js';
+import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
 import { isPlainLang } from './code-block-kinds.js';
+import type { TableSizing } from './table-columns.js';
 
 const AUTO = 'p,h1,h2,h3,h4,h5,h6,li,ul,ol,blockquote,table,td,th,figcaption';
 
@@ -110,8 +112,14 @@ pre.nv-num .ln { display: block; position: relative; padding-left: 3.4em; }
 pre.nv-num .ln::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 2.4em; text-align: right; color: var(--muted); opacity: 0.75; user-select: none; }
 @media print { pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; } }
 table { border-collapse: separate; border-spacing: 0; margin: 1.2em 0; background: var(--panel); border-radius: 12px; padding: 0 4px 4px; break-inside: auto; }
+table.nv-cols { width: 100%; table-layout: fixed; }
+.nv-cols :is(td, th) { overflow-wrap: anywhere; }
+.nv-scroll { overflow-x: auto; }
+table.nv-tight { table-layout: auto; }
+.nv-tight :is(td, th) { overflow-wrap: break-word; padding: 0.45em 0.6em; }
+.nv-tight.nv-break :is(td, th) { overflow-wrap: anywhere; }
 td, th { border: 0; padding: 6px 12px; }
-th { color: var(--muted); font-weight: 500; position: relative; }
+th { color: var(--muted); font-weight: 500; font-size: 0.94em; position: relative; }
 th + th::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--border); }
 td { background: var(--bg); border-top: 1px solid var(--border); }
 tr:first-child + tr > td { border-top: 0; }
@@ -204,6 +212,48 @@ function renderMath(doc: Document, onPaper: boolean) {
   doc.querySelectorAll('pre[data-language="latex" i]').forEach((pre) => { draw(pre, pre.textContent ?? '', true); });
 }
 
+/** the width of a web page when the document doesn't say, in CSS pixels */
+const WEB_WIDTH = 860;
+const PAGE_PADDING = 80;
+/** the smallest text of a table that is too wide for paper, where nothing scrolls */
+const MIN_TABLE_TEXT = 0.6;
+const TRAY = 8;
+/** tables keep the columns they have on screen; one too wide for the page scrolls on the web and gets smaller text on paper */
+function sizeTables(doc: Document, sizings: TableSizing[], onPaper: boolean) {
+  const tables = [...doc.querySelectorAll('table')];
+  if (tables.length !== sizings.length) return;
+  const page = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-width')) || WEB_WIDTH;
+  const room = (onPaper ? PAPER_WIDTH : page - PAGE_PADDING) - TRAY;
+  tables.forEach((table, i) => {
+    const { needs = [], hand = null } = sizings[i] ?? {};
+    if (!needs.length || needs.length !== table.rows[0]?.cells.length) return;
+    const least = needs.map(readableWidth);
+    const widths = hand ? refitWidths(hand, least, Math.max(room, sum(least))) : autoWidths(needs, room);
+    const total = sum(widths);
+    table.classList.add('nv-cols');
+    if (onPaper && total > room + 1) {
+      const scale = Math.max(MIN_TABLE_TEXT, room / total);
+      // the browser finds the best split here; words break only when even the longest ones don't fit side by side
+      table.classList.add('nv-tight');
+      if (sum(needs.map((n) => n.word)) * scale > room) table.classList.add('nv-break');
+      table.style.fontSize = `${String(Math.round(scale * 100))}%`;
+      return;
+    }
+    const cols = doc.createElement('colgroup');
+    cols.append(...widths.map((w) => { const col = doc.createElement('col'); col.style.width = `${(w / total * 100).toFixed(2)}%`; return col; }));
+    table.prepend(cols);
+    if (onPaper) return;
+    const box = doc.createElement('div');
+    box.className = 'nv-scroll';
+    // a sideways-scrolling table starts at its own first column
+    box.dir = table.dir;
+    table.style.minWidth = `${String(Math.max(sum(least), total > room + 1 ? total : 0) + TRAY)}px`;
+    table.replaceWith(box);
+    box.append(table);
+  });
+}
+const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
+
 /** numbers beside the lines of real code; a long line wraps and keeps its number on its first row */
 function numberLines(pre: HTMLElement) {
   const doc = pre.ownerDocument;
@@ -224,7 +274,21 @@ pre.nv-text code { unicode-bidi: plaintext; }
 const IMG_FRAME_CSS = (shadow: boolean) => `
 img { border-radius: 8px; ${shadow ? 'box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent), 0 1px 2px rgba(0, 0, 0, 0.07), 0 6px 18px rgba(0, 0, 0, 0.1);' : ''} }
 `;
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false }) {
+interface ExportJob {
+  kind: string;
+  layout: string;
+  html: string;
+  title: string;
+  baseDir: string;
+  align?: string;
+  docPath?: string | null;
+  directPath?: string;
+  theme?: string;
+  imgFrame?: boolean;
+  /** each table's columns, in document order */
+  tables?: TableSizing[];
+}
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [] }: ExportJob) {
   if (!EXPORT_THEMES.includes(theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
@@ -237,6 +301,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     const d = force && box ? force : dirOfText(c.textContent);
     if (d) n.setAttribute('dir', d);
   });
+  sizeTables(doc, tables, kind === 'pdf');
   renderMath(doc, kind === 'pdf');
   await renderMermaidBlocks(doc, theme);
   // code blocks: real code stays LTR; plain-text blocks follow their text. Nothing scrolls on paper.

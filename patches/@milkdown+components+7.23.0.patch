@@ -285,10 +285,19 @@ index 04e3d5e..7b75622 100644
          );
        }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..b319dac 100644
+index 5ecaaae..461183c 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
-@@ -714,19 +714,23 @@ function createPointerMoveHandler(refs, view) {
+@@ -708,31 +708,39 @@ function createPointerMoveHandler(refs, view) {
+     if (!rowHandle) return;
+     const colHandle = colHandleRef.value;
+     if (!colHandle) return;
+-    const index = findPointerIndex(e, view);
++    // Fedo: over the grip of a column border there is no cell under the pointer; the grip says whose border it is
++    const grip = e.target instanceof HTMLElement ? e.target.closest(".nv-col-grip") : null;
++    const index = grip ? [0, Number(grip.dataset.column)] : findPointerIndex(e, view);
+     if (!index) return;
+     const dom = getRelatedDOM(contentWrapperRef, index);
      if (!dom) return;
      const [rowIndex, colIndex] = index;
      const boundary = dom.col.getBoundingClientRect();
@@ -318,7 +327,16 @@ index 5ecaaae..b319dac 100644
        xHandle.dataset.displayType = "tool";
        yHandle.dataset.displayType = "tool";
        const yHandleWidth = yHandle.getBoundingClientRect().width;
-@@ -768,15 +772,15 @@ function createPointerMoveHandler(refs, view) {
+       const xHandleHeight = xHandle.getBoundingClientRect().height;
+       if (closeToBoundaryLeft || closeToBoundaryRight) {
+-        lineHoverIndex.value[1] = closeToBoundaryLeft ? colIndex : colIndex + 1;
++        // Fedo: in a right-to-left table the left edge is where the column ends
++        const rtl = getComputedStyle(content).direction === "rtl";
++        lineHoverIndex.value[1] = closeToBoundaryLeft !== rtl ? colIndex : colIndex + 1;
+         computePosition(dom.col, yHandle, {
+           placement: closeToBoundaryLeft ? "left" : "right",
+           middleware: [offset(closeToBoundaryLeft ? -1 * yHandleWidth : 0)]
+@@ -768,15 +776,15 @@ function createPointerMoveHandler(refs, view) {
      xHandle.dataset.show = "false";
      rowHandle.dataset.show = "true";
      colHandle.dataset.show = "true";
@@ -337,12 +355,15 @@ index 5ecaaae..b319dac 100644
    }, 20);
  }
  function createPointerLeaveHandler(refs) {
-@@ -791,8 +795,12 @@ function createPointerLeaveHandler(refs) {
+@@ -791,8 +799,15 @@ function createPointerLeaveHandler(refs) {
        if (!yHandle) return;
        const xHandle = xLineHandleRef.value;
        if (!xHandle) return;
 -      rowHandle.dataset.show = "false";
 -      colHandle.dataset.show = "false";
++      // Fedo: the pointer came back in the meantime (e.g. after dragging a column border)
++      const block = rowHandle.closest(".milkdown-table-block");
++      if (block && block.matches(":hover")) return;
 +      const open = (handle) => {
 +        const group = handle.querySelector(".button-group");
 +        return (group == null ? void 0 : group.dataset.show) === "true";
@@ -352,7 +373,7 @@ index 5ecaaae..b319dac 100644
        yHandle.dataset.show = "false";
        xHandle.dataset.show = "false";
      }, 200);
-@@ -882,6 +890,28 @@ const TableBlock = defineComponent({
+@@ -882,6 +897,28 @@ const TableBlock = defineComponent({
          if (view.editable) recoveryStateBetweenUpdate(refs, view, node.value);
        });
      });
@@ -381,7 +402,7 @@ index 5ecaaae..b319dac 100644
      return () => {
        return /* @__PURE__ */ h(
          "div",
-@@ -912,12 +942,23 @@ const TableBlock = defineComponent({
+@@ -912,12 +949,25 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -405,11 +426,13 @@ index 5ecaaae..b319dac 100644
 +            nvButton("nv_col_before"),
 +            nvButton("nv_col_after"),
 +            nvSep(),
++            nvButton("nv_col_auto"),
++            nvSep(),
 +            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_col"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
            )
          ),
          /* @__PURE__ */ h(
-@@ -940,9 +981,17 @@ const TableBlock = defineComponent({
+@@ -940,9 +990,17 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -428,7 +451,7 @@ index 5ecaaae..b319dac 100644
            )
          ),
          /* @__PURE__ */ h("div", { class: "table-wrapper", ref: tableWrapperRef }, /* @__PURE__ */ h(
-@@ -1022,7 +1071,7 @@ class TableNodeView {
+@@ -1022,7 +1080,7 @@ class TableNodeView {
    update(node) {
      if (node.type !== this.node.type) return false;
      if (node.sameMarkup(this.node) && node.content.eq(this.node.content))

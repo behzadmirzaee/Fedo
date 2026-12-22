@@ -11,6 +11,7 @@ import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableToo
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { tableToolFrom } from './table-tools.js';
 import { redrawDiagrams } from './code-block.js';
+import { remeasureTables, tableSizings } from './table-columns.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
@@ -416,6 +417,7 @@ function editorHooks(t) {
       // after the editor has finished this update: the table bars follow the new selection
       setTimeout(() => { if (t.crepe) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
     },
+    docId: () => t.path ?? String(t.draftId ?? t.id),
     resolveImage: (url) => resolveImage(t, url),
     uploadImage: (file) => uploadImage(t, file),
     // a click lands after the hover already opened the panel: reopen once the click's own mousedown has passed
@@ -1996,7 +1998,7 @@ async function makeZip(t, zipPath, withPdf) {
   if (withPdf) {
     const tmp = zipPath + '.fedo-tmp.pdf';
     try {
-      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
+      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
       entries.push({ name: name + '.pdf', path: tmp, remove: true });
     } catch { /* the zip still goes out without the PDF */ }
   }
@@ -2356,7 +2358,7 @@ async function exportTo(t, list) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf)); continue; }
-      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
+      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
   }
@@ -3069,6 +3071,7 @@ function applyTheme() {
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
   syncTitleBar();
   redrawDiagrams();
+  remeasureTables();
 }
 // the native caption buttons (− □ ✕) are drawn by Windows over the top bar: keep their colours in step with the theme
 const toHex = (css) => {
