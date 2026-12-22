@@ -8,6 +8,11 @@ import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/imag
 import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
 import { tableToolsConfig } from './table-tools.js';
+import { tableHeaderHint } from './table-header-hint.js';
+import { inlineMathView } from './inline-math.js';
+import { useFedoCodeBlock } from './code-block.js';
+import { errorMark } from './error-mark.js';
+import { isPlainLang } from './code-block-kinds.js';
 import { listOrderAfterUiEvents } from './list-order.js';
 import { ICON } from './ui.js';
 import { slashMenuPlugin } from './slash-menu.js';
@@ -96,7 +101,6 @@ const DIR_BLOCKS = new Set([
   'paragraph', 'heading', 'blockquote', 'bullet_list', 'ordered_list', 'list_item',
   'table', 'table_row', 'table_cell', 'table_header', 'table_header_row',
 ]);
-export const PLAIN_LANGS = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'plain text']);
 const LTR_ONLY = new Set(['code_block', 'math_block', 'html', 'math_display']);
 const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const LETTER_RE = /\p{L}/u;
@@ -228,7 +232,7 @@ function dirDecos(doc, from, to, force) {
     const t = node.type.name;
     if (LTR_ONLY.has(t)) {
       // plain-text blocks (no language) wrap and follow their text; real code keeps LTR + scrolling
-      const plain = t === 'code_block' && PLAIN_LANGS.has(String(node.attrs.language || '').toLowerCase());
+      const plain = t === 'code_block' && isPlainLang(String(node.attrs.language || ''));
       decos.push(Decoration.node(pos, pos + node.nodeSize, plain ? { dir: 'ltr', class: 'nv-code-text' } : { dir: 'ltr' }));
       return false;
     }
@@ -370,66 +374,6 @@ export function headingBackspace(view) {
   return true;
 }
 
-// ---------- mermaid preview (loaded lazily) ----------
-// Mermaid sizes every label box for the font it is given, so it gets the document's own font (and waits
-// for it to load); style.css keeps the editor's text styles (line height, wrapping…) out of the diagram.
-let mermaidP = null;
-let mermaidDark = false;
-let mermaidSeq = 0;
-const MMD_SIZE = 16;
-export function setMermaidDark(d) {
-  mermaidDark = d;
-}
-/** render one diagram with the current theme and document font; resolves to { svg } (also used by export) */
-export async function mermaidSVG(id, content, dark = mermaidDark) {
-  if (!mermaidP) mermaidP = import('mermaid').then((m) => m.default);
-  const m = await mermaidP;
-  const font = getComputedStyle(document.documentElement).getPropertyValue('--font-text').trim() || "'Vazirmatn', 'Segoe UI', sans-serif";
-  await document.fonts.load(`${MMD_SIZE}px ${font}`, 'آب ab').catch(() => {});
-  m.initialize({
-    startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
-    fontFamily: font, themeVariables: { fontFamily: font, fontSize: MMD_SIZE + 'px' },
-  });
-  return m.render(id, content);
-}
-function renderMermaid(content, apply) {
-  mermaidSVG('nv-mmd-' + ++mermaidSeq, content)
-    .then(({ svg }) => apply(svg))
-    .catch((e) => apply(`<pre class="nv-mmd-err">${String(e.message || e).replace(/</g, '&lt;')}</pre>`));
-}
-// mermaid blocks open showing only the diagram («ویرایش» brings the code back). Milkdown mounts a code block
-// only near the screen and unmounts it again off screen, so this runs on every mount (its new «.tools» bar).
-// A block mounted empty is one the user is writing: it keeps its code in view.
-function mermaidPreviewOnly(root) {
-  const done = new WeakSet();
-  const fold = (block, tries = 0) => {
-    if (!block.isConnected) return;
-    const tools = block.querySelector(':scope > .tools');
-    if (!tools) {
-      // still the plain placeholder: the mount will come back here through the observer
-      if (!block.querySelector(':scope > .milkdown-code-block-placeholder') && tries < 30) requestAnimationFrame(() => fold(block, tries + 1));
-      return;
-    }
-    if (done.has(tools)) return;
-    const lang = tools.querySelector('.language-button');
-    const code = block.querySelector(':scope > .codemirror-host .cm-content');
-    const btn = tools.querySelector('.preview-toggle-button');
-    if (lang && (lang.firstChild?.textContent || '').trim().toLowerCase() !== 'mermaid') { done.add(tools); return; }
-    if (code && !code.textContent.trim()) { done.add(tools); return; }
-    if (!lang || !code || !btn) { if (tries < 30) requestAnimationFrame(() => fold(block, tries + 1)); return; }
-    done.add(tools);
-    if (!block.contains(document.activeElement) && !block.querySelector(':scope > .codemirror-host.hidden')) btn.click();
-  };
-  const scan = (n) => {
-    if (n.nodeType !== 1) return;
-    if (n.classList.contains('milkdown-code-block')) fold(n);
-    else if (n.classList.contains('tools') && n.parentElement?.classList.contains('milkdown-code-block')) fold(n.parentElement);
-    else if (n.firstElementChild) n.querySelectorAll('.milkdown-code-block').forEach((b) => fold(b));
-  };
-  scan(root);
-  new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach(scan); }).observe(root, { childList: true, subtree: true });
-}
-
 const colorIcon = () => `<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="15.5" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor" font-family="Vazirmatn, Segoe UI, sans-serif">${tr('color.glyph')}</text><rect x="5" y="18.5" width="14" height="3" rx="1.5" fill="var(--nv-last-color, #D93A3A)"/></svg>`;
 
 // Crepe's own insert-block list is turned off: Fedo draws its own grid menu (slash-menu.ts)
@@ -553,16 +497,6 @@ export async function createEditor(root, markdownText, hooks) {
       },
       [Crepe.Feature.CodeMirror]: {
         theme: codeBlockExtras,
-        searchPlaceholder: tr('editor.code.searchLang'),
-        noResultText: tr('editor.code.noResult'),
-        copyText: tr('common.copy'),
-        previewToggleText: (only) => (only ? tr('editor.code.edit') : tr('editor.code.hide')),
-        previewLabel: tr('editor.code.preview'),
-        renderPreview: (language, content, apply) => {
-          if ((language || '').toLowerCase() !== 'mermaid' || !content.trim()) return null;
-          renderMermaid(content, apply);
-          return undefined;
-        },
       },
       [Crepe.Feature.Latex]: { katexOptions: { throwOnError: false } },
       // selection toolbar: a colour button (with the last colour as a bar under it) right after the text styles
@@ -609,12 +543,13 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
+  crepe.editor.config(useFedoCodeBlock);
   crepe.editor.config(tableToolsConfig);
   // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
   // Fedo does not use the stored ids (headings still get one when drawn, from their text)
@@ -627,7 +562,6 @@ export async function createEditor(root, markdownText, hooks) {
   });
   await crepe.create();
   quietly(crepe, () => setDocFrontMatter(getView(crepe), frontMatter, false));
-  mermaidPreviewOnly(root);
   removeImageBlockOn(root, () => getView(crepe));
   return crepe;
 }
@@ -755,7 +689,7 @@ const codeLineDirs = ViewPlugin.fromClass(class {
     return CMDecoration.set(out);
   }
 }, { decorations: (v) => v.decorations });
-export const codeBlockExtras = [codeBlockTheme, EditorView.perLineTextDirection.of(true), codeLineDirs];
+export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs];
 
 export function createSource(parent, md, onChange, onSelect) {
   const view = new EditorView({

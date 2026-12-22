@@ -17,6 +17,8 @@ import { showMenu, closeMenu, menuOpen, modal, toast, ICON, el, fa } from './ui.
 import { emojiPanel, SMILE_ICON } from './emoji.js';
 import { TEXT_COLORS, BG_COLORS, setTextColorCommand, colorAt, styleOf } from './textcolor.js';
 import { t as tr } from './i18n.js';
+import { openTablePicker, tablePicker } from './table-picker.js';
+import type { TableSize } from './table-picker.js';
 import type { TableTool } from './table-tools.js';
 
 const I = { ...ICON, del: ICON.trash, task: ICON.tickSquare, aL: ICON.alignL, aC: ICON.alignC, aR: ICON.alignR };
@@ -241,6 +243,7 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
   const T = tableCommands(crepe);
   const t = inTable ? T.info() : null;
 
+  const insertTable = ({ cols, rows }: TableSize) => { closeMenu(); run(crepe, insertTableCommand, { row: rows, col: cols })(); };
   const cur = inTable ? T.alignment() : null;
   const tableSub = inTable ? [
     { columns: [
@@ -269,8 +272,7 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
     { icon: I.copy, label: tr('context.table.copyMarkdown'), run: T.copyTable },
     { icon: I.del, label: tr('context.table.deleteTable'), danger: true, run: T.deleteTable },
   ] : [
-    { icon: I.table, label: tr('context.table.insertSize', { r: fa(3), c: fa(3) }), run: run(crepe, insertTableCommand, { row: 3, col: 3 }) },
-    { icon: I.table, label: tr('context.table.insertSize', { r: fa(4), c: fa(2) }), run: run(crepe, insertTableCommand, { row: 4, col: 2 }) },
+    { className: 'table-menu', panel: () => tablePicker(insertTable, { keys: false }).node },
   ];
 
   showMenu([
@@ -318,7 +320,7 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
     { icon: I.table, label: tr('editor.slash.table'), sub: tableSub },
     { icon: I.plusSquare, label: tr('context.insert'), sub: [
       { icon: I.image, label: tr('context.insertImage'), run: insertImage },
-      { icon: I.table, label: tr('editor.slash.table'), run: run(crepe, insertTableCommand, { row: 3, col: 3 }) },
+      { icon: I.table, label: tr('editor.slash.table'), run: () => { v.focus(); openTablePicker(v.coordsAtPos(v.state.selection.head), insertTable); } },
       { icon: I.code, label: tr('editor.slash.codeBlock'), run: run(crepe, createCodeBlockCommand) },
       { icon: I.formula, label: tr('editor.slash.math'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'LaTeX')); view(crepe).focus(); } },
       { icon: I.diagram, label: tr('context.insertMermaid'), run: () => { crepe.editor.action(callCommand(createCodeBlockCommand.key, 'mermaid')); view(crepe).focus(); } },

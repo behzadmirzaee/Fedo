@@ -67,15 +67,14 @@ body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: unde
 
 /* focus mode */
 
-.nv-mmd-err { color: var(--danger); white-space: pre-wrap; font-size: 12px; }
 /* mermaid: label boxes are sized for Mermaid's own styles, so the editor's text styles must not reach inside */
-.milkdown .ProseMirror svg[id^='nv-mmd-'] {
+:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] {
   direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal;
   font-variant-ligatures: normal; font-feature-settings: normal;
 }
-.milkdown .ProseMirror svg[id^='nv-mmd-'] foreignObject { overflow: visible; }
-.milkdown .ProseMirror svg[id^='nv-mmd-'] :is(p, span, div) { line-height: 1.5; margin: 0; padding: 0; }
-.milkdown .ProseMirror svg[id^='nv-mmd-'] foreignObject p { unicode-bidi: plaintext; }
+:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] foreignObject { overflow: visible; }
+:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] :is(p, span, div) { line-height: 1.5; margin: 0; padding: 0; }
+:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] foreignObject p { unicode-bidi: plaintext; }
 
 /* source mode (CodeMirror) */
 .source .cm-editor { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font-code); font-size: calc(var(--text-size) - 2px); }

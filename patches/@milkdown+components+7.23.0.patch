@@ -1,3 +1,65 @@
+diff --git a/node_modules/@milkdown/components/lib/code-block/config.d.ts b/node_modules/@milkdown/components/lib/code-block/config.d.ts
+index dce68fe..d4cc54c 100644
+--- a/node_modules/@milkdown/components/lib/code-block/config.d.ts
++++ b/node_modules/@milkdown/components/lib/code-block/config.d.ts
+@@ -1,6 +1,9 @@
+ import type { LanguageDescription } from '@codemirror/language';
+ import type { Extension } from '@codemirror/state';
++import type { CodeMirrorBlock } from './view';
+ export interface CodeBlockConfig {
++    /** Fedo: a subclass that draws the block */
++    nvBlock?: typeof CodeMirrorBlock;
+     extensions: Extension[];
+     languages: LanguageDescription[];
+     expandIcon: string;
+diff --git a/node_modules/@milkdown/components/lib/code-block/index.js b/node_modules/@milkdown/components/lib/code-block/index.js
+index b82b132..f46be18 100644
+--- a/node_modules/@milkdown/components/lib/code-block/index.js
++++ b/node_modules/@milkdown/components/lib/code-block/index.js
+@@ -922,7 +922,9 @@ const codeBlockView = $view(
+   (ctx) => {
+     const configSlice = ctx.use(codeBlockConfig.key);
+     const languageLoader = new LanguageLoader(configSlice.get().languages);
+-    return (node, view, getPos) => new CodeMirrorBlock(
++    // Fedo: its own subclass draws the block (renderer/src/code-block.ts)
++    const Block = configSlice.get().nvBlock || CodeMirrorBlock;
++    return (node, view, getPos) => new Block(
+       node,
+       view,
+       getPos,
+diff --git a/node_modules/@milkdown/components/lib/code-block/view/node-view.d.ts b/node_modules/@milkdown/components/lib/code-block/view/node-view.d.ts
+index 5554e1d..766c059 100644
+--- a/node_modules/@milkdown/components/lib/code-block/view/node-view.d.ts
++++ b/node_modules/@milkdown/components/lib/code-block/view/node-view.d.ts
+@@ -1,7 +1,6 @@
+ import type { Node } from '@milkdown/prose/model';
+ import type { EditorView, NodeView } from '@milkdown/prose/view';
+ import { EditorView as CodeMirror } from '@codemirror/view';
+-import { type App } from 'vue';
+ import type { CodeBlockConfig } from '../config';
+ import type { LanguageLoader } from './loader';
+ export declare class CodeMirrorBlock implements NodeView {
+@@ -14,7 +13,7 @@ export declare class CodeMirrorBlock implements NodeView {
+     static TEARDOWN_DELAY: number;
+     dom: HTMLElement;
+     cm: CodeMirror;
+-    app: App;
++    app: { unmount(): void };
+     selected: import("vue").Ref<boolean, boolean>;
+     language: import("vue").Ref<string, string>;
+     text: import("vue").Ref<string, string>;
+@@ -36,9 +35,9 @@ export declare class CodeMirrorBlock implements NodeView {
+     private cancelTeardown;
+     private onConfigChange;
+     private forwardUpdate;
+-    private createApp;
++    protected createApp: () => { mount(root: Element): unknown; unmount(): void };
+     private updateLanguage;
+-    private codeMirrorKeymap;
++    protected codeMirrorKeymap: () => import('@codemirror/view').KeyBinding[];
+     private maybeEscape;
+     setSelection(anchor: number, head: number): void;
+     update(node: Node): boolean;
 diff --git a/node_modules/@milkdown/components/lib/image-block/index.js b/node_modules/@milkdown/components/lib/image-block/index.js
 index 04e3d5e..7b75622 100644
 --- a/node_modules/@milkdown/components/lib/image-block/index.js
