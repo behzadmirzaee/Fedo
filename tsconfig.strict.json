@@ -62,6 +62,9 @@
     "renderer/src/split-pair.ts",
     "renderer/src/tab-crowding.ts",
     "renderer/src/scroll-map.ts",
+    "renderer/src/save-memory.ts",
+    "renderer/src/export-options.ts",
+    "renderer/src/recent-map.ts",
     "renderer/src/scroll-sync.ts",
     "renderer/src/zoom.ts"
   ]

@@ -18,7 +18,7 @@ import { typingOpts } from './typing.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
 import { DEFAULT_PINS } from './emoji.js';
 import { ensure, mix } from './contrast.js';
-import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, RECENT_MAX } from './default-settings.js';
+import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
@@ -34,7 +34,12 @@ import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, 
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
-import { exportDocument, EXPORT_THEMES } from './export.js';
+import { exportDocument } from './export.js';
+import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
+import type { ExportLook } from './export-options.js';
+import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
+import type { SaveMemory } from './save-memory.js';
+import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
 import { closestFrom, isInside } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
@@ -567,12 +572,7 @@ function rememberPos(t) {
   try { sel = t.mode === 'source' && t.cm ? t.cm.state.selection.main.head : getView(t.crepe).state.selection.head; } catch {}
   const shown = t.pane.classList.contains('active') || (t.pane.classList.contains('shown') && paneVisible(t));
   const scroll = shown ? t.pane.scrollTop : t.splitScroll ?? t.pendingScroll ?? 0;
-  const positions = { ...settings.positions };
-  delete positions[posKey(t.path)];
-  positions[posKey(t.path)] = { sel, scroll, source: t.mode === 'source' };
-  const keys = Object.keys(positions);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete positions[k];
-  settings.positions = positions;
+  settings.positions = withNewest(settings.positions, posKey(t.path), { sel, scroll, source: t.mode === 'source' }, FILE_MEMORY_MAX);
   persistSettings();
 }
 function restorePos(t) {
@@ -840,8 +840,8 @@ async function commitRename(t, value, ext) {
   api.watch(target);
   api.historyMove(old, target).catch(() => {});
   api.aiMarksMove(old, target).catch(() => {});
-  const pos = settings.positions && settings.positions[posKey(old)];
-  if (pos) { settings.positions[posKey(target)] = pos; delete settings.positions[posKey(old)]; }
+  settings.positions = withMovedKey(settings.positions, posKey(old), posKey(target));
+  settings.saveMemory = withMovedKey(settings.saveMemory, posKey(old), posKey(target));
   settings.recent = (settings.recent || []).map((x) => (samePath(x.path, old) ? { ...x, path: target } : x));
   persistSettings();
   renderTabs(); updateTitle(); saveSessionSoon();
@@ -2076,7 +2076,7 @@ function docImages(t, md = t.md) {
   return out;
 }
 /** the document with its pictures copied into images/ and the text pointing there; withPdf adds a PDF copy */
-async function makeZip(t, zipPath, withPdf) {
+async function makeZip(t, zipPath, withPdf, look: ExportLook) {
   const name = basename(zipPath).replace(/\.zip$/i, '');
   let md = t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md;
   const entries = [];
@@ -2103,7 +2103,7 @@ async function makeZip(t, zipPath, withPdf) {
   if (withPdf) {
     const tmp = zipPath + '.fedo-tmp.pdf';
     try {
-      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
+      await exportDocument({ kind: 'pdf', layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: look.theme, imgFrame: settings.imgFrame !== false });
       entries.push({ name: name + '.pdf', path: tmp, remove: true });
     } catch { /* the zip still goes out without the PDF */ }
   }
@@ -2112,7 +2112,8 @@ async function makeZip(t, zipPath, withPdf) {
   return zipPath;
 }
 /** export colours for HTML / PDF: white sheet (default), the app's current theme, or Fedo's dark */
-const exportTheme = () => (EXPORT_THEMES.includes(settings.exportTheme) ? settings.exportTheme : 'light');
+const exportTheme = () => EXPORT_THEMES.find((x) => x === settings.exportTheme) ?? 'light';
+const exportLook = (): ExportLook => ({ layout: EXPORT_LAYOUTS.find((x) => x === settings.pdfLayout) ?? 'continuous', theme: exportTheme() });
 function exportThemeSeg(state, onPick?) {
   const seg = el('div', { class: 'sg sv-theme' });
   const sw = { light: '#ffffff', fedo: 'var(--bg)', dark: '#1e1f22' };
@@ -2149,12 +2150,14 @@ async function editNamePresets() {
 }
 
 const SAVE_KINDS = new Set(['md', 'txt']);
+/** the format the document itself is kept in */
+const documentFormat = (t: Tab): string => (/\.txt$/i.test(t.path ?? `.${settings.defaultExt}`) ? 'txt' : 'md');
 /**
  * Fedo's own save window: name, ready-made names, time stamp, folder and one or more formats.
  * Resolves to { path, ext, folder, copies: [path], exports: [{ kind, path }] } or null.
  * `path` is where the document itself now lives (Markdown or plain text); null when only exports were chosen.
  */
-function saveModal(t, as) {
+function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
   return new Promise<SaveChoice | null>((resolve) => {
     if (!appInfo) appInfo = { documents: '' };
     let cur = t.path ? basename(t.path).replace(/\.[^.]+$/, '') : suggestedName(t).replace(/\.md$/, '');
@@ -2162,7 +2165,10 @@ function saveModal(t, as) {
     cur = cur.replace(STAMP_RE, '');
     const stampText = timeStamp();
     let folder = t.path ? dirname(t.path) : settings.lastSaveDir || appInfo.documents || '';
-    const picked = new Set([t.path ? (/\.txt$/i.test(t.path) ? 'txt' : 'md') : (settings.defaultExt === 'txt' ? 'txt' : 'md')]);
+    const imgs = docImages(t);
+    const formats = SAVE_FORMATS.filter((f) => !f.needsImages || imgs.length);
+    const picked = new Set(offeredFormats(memory, formats.map((f) => f.ext), documentFormat(t)));
+    const look: ExportLook = memory ?? exportLook();
 
     const inp = el('input', { type: 'text', class: 'sv-name', dir: 'auto', lang: 'en', spellcheck: 'false', 'aria-label': tr('save.fileName'), id: 'sv-name' });
     inp.value = cur === tr('doc.untitled') ? '' : cur;
@@ -2241,8 +2247,6 @@ function saveModal(t, as) {
     const folderRow = el('div', {}, el('div', { class: 'sv-folder', dir: 'ltr' }, el('span', { class: 'ic', html: ICON.folder }), folderTxt,
       el('button', { class: 'hb', onclick: async () => { const d = await api.openFolderDialog(); if (d) setFolder(d); } }, tr('save.changeFolder'))), quickRow);
 
-    const imgs = docImages(t);
-    const formats = SAVE_FORMATS.filter((f) => !f.needsImages || imgs.length);
     const fmts = el('div', { class: 'sv-formats', role: 'group', 'aria-label': tr('save.formatsLabel'), style: `--n:${formats.length}` });
     for (const f of formats) {
       fmts.append(el('button', { class: 'sv-fmt', role: 'checkbox', 'data-ext': f.ext, onclick: () => {
@@ -2250,9 +2254,9 @@ function saveModal(t, as) {
         paint();
       }, title: f.sub }, el('span', { class: 'ck', html: ICON.check }), fileGlyph(f), el('span', { class: 'nm' }, f.label)));
     }
-    const layout = { v: settings.pdfLayout || 'continuous' };
+    const layout = { v: look.layout };
     const pdfSeg = el('div', { class: 'sg' });
-    for (const [v, l, tip] of [['continuous', tr('pdf.continuous'), tr('pdf.continuousTip')], ['pages', tr('pdf.pages'), tr('pdf.pagesTip')]]) {
+    for (const [v, l, tip] of [['continuous', tr('pdf.continuous'), tr('pdf.continuousTip')], ['pages', tr('pdf.pages'), tr('pdf.pagesTip')]] as const) {
       pdfSeg.append(el('button', { 'data-v': v, title: tip, onclick: () => { layout.v = v; paint(); } }, l));
     }
     // each option row names the formats it changes, with their coloured tags, so «رنگ خروجی» clearly means PDF, HTML or the zip's PDF
@@ -2261,11 +2265,12 @@ function saveModal(t, as) {
       el('span', { class: 'sv-ol' }, el('span', { class: 'sv-olt' }, el('span', {}, title), tags), note), control);
     const pdfNote = el('small', {});
     const pdfRow = optRow(tr('save.pdfLayout'), el('span', { class: 'sv-tags' }, fmtTag('pdf')), pdfNote, pdfSeg);
-    const theme = { v: exportTheme() };
+    const theme = { v: look.theme };
     const themeTags = el('span', { class: 'sv-tags' });
     const themeRow = optRow(tr('export.theme'), themeTags, null, exportThemeSeg(theme));
     // what goes into the zip: the text, images/ (count and size), an optional PDF; pictures not found are named
-    const zip = { pdf: !!settings.zipPdf };
+    const zip = { pdf: memory?.zipPdf ?? !!settings.zipPdf };
+    const zipPdfAtStart = zip.pdf;
     const zipCk = el('button', { class: 'sv-ck' + (zip.pdf ? ' on' : ''), role: 'checkbox', 'aria-checked': String(zip.pdf), html: ICON.check,
       onclick: () => { zip.pdf = !zip.pdf; zipCk.classList.toggle('on', zip.pdf); zipCk.setAttribute('aria-checked', String(zip.pdf)); paint(); } });
     const zipMd = el('span', { dir: 'ltr' });
@@ -2361,13 +2366,15 @@ function saveModal(t, as) {
       const at = (x) => folder.replace(/[\\/]+$/, '') + sep + name + '.' + x;
       const list = order();
       const docKind = list.find((x) => SAVE_KINDS.has(x)) || null;
-      if (picked.has('pdf')) updateSettings({ pdfLayout: layout.v });
-      if (!themeRow.hidden && settings.exportTheme !== theme.v) updateSettings({ exportTheme: theme.v });
-      if (picked.has('zip') && !!settings.zipPdf !== zip.pdf) updateSettings({ zipPdf: zip.pdf });
+      // a choice changed here is also where files with no memory of their own start from; one only remembered isn't
+      if (layout.v !== look.layout) settings.pdfLayout = layout.v;
+      if (theme.v !== look.theme) settings.exportTheme = theme.v;
+      if (zip.pdf !== zipPdfAtStart) settings.zipPdf = zip.pdf;
       done({
         path: docKind ? at(docKind) : null, ext: docKind, folder,
         copies: list.filter((x) => SAVE_KINDS.has(x) && x !== docKind).map(at),
         exports: list.filter((x) => !SAVE_KINDS.has(x)).map((kind) => ({ kind, path: at(kind), pdf: kind === 'zip' ? zip.pdf : undefined })),
+        memory: { formats: list, layout: layout.v, theme: theme.v, zipPdf: zip.pdf },
       });
     };
     okBtn.addEventListener('click', submit);
@@ -2432,10 +2439,12 @@ function fieldDragSelect(box, inp) {
     window.addEventListener('mouseup', up, true);
   });
 }
-async function askSavePath(t, as) {
+async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
+  let memory = t.path ? withDocument(readSaveMemory(settings.saveMemory[posKey(t.path)]), documentFormat(t)) : null;
   for (;;) {
-    const r = await saveModal(t, as);
+    const r = await saveModal(t, as, memory);
     if (!r) return null;
+    memory = r.memory ?? memory;
     if (r.native) { const p = await api.saveDialog(suggestedName(t)); return p ? { path: p, ext: /\.txt$/i.test(p) ? 'txt' : 'md', copies: [], exports: [] } : null; }
     const all = [r.path, ...r.copies, ...r.exports.map((x) => x.path)].filter(Boolean);
     const taken = [];
@@ -2451,19 +2460,21 @@ async function askSavePath(t, as) {
         buttons: [{ label: tr('save.chooseOtherName'), value: false }, { label: tr('save.overwrite'), value: true, danger: true }] });
       if (!ok) continue;
     }
+    const file = r.path ?? t.path;
+    if (file && r.memory) settings.saveMemory = withNewest(settings.saveMemory, posKey(file), r.memory, FILE_MEMORY_MAX);
     updateSettings({ lastSaveDir: r.folder });
     return r;
   }
 }
 /** build HTML / PDF files; one toast at the end */
-async function exportTo(t, list) {
+async function exportTo(t, list, look: ExportLook) {
   if (!list.length) return [];
   if (t.mode === 'source') setMode(t, 'wysiwyg');
   const made = [];
   for (const { kind, path: p, pdf } of list) {
     try {
-      if (kind === 'zip') { made.push(await makeZip(t, p, pdf)); continue; }
-      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme(), imgFrame: settings.imgFrame !== false });
+      if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
+      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
   }
@@ -2510,7 +2521,7 @@ async function save(t = active(), as = false, silent = false) {
   if (!p || as) {
     const r = await askSavePath(t, as);
     if (!r) return false;
-    if (!r.path) { announceFiles(await exportTo(t, r.exports)); return false; }
+    if (!r.path) { announceFiles(await exportTo(t, r.exports, r.memory ?? exportLook())); return false; }
     p = r.path;
     extras = r;
   }
@@ -2546,7 +2557,7 @@ async function save(t = active(), as = false, silent = false) {
   if (extras) {
     const files = [];
     for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 5000, null, 'err'); } }
-    files.push(...await exportTo(t, extras.exports || []));
+    files.push(...await exportTo(t, extras.exports || [], extras.memory ?? exportLook()));
     announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length);
   }
   return true;
