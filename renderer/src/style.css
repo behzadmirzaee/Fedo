@@ -131,6 +131,32 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 }
 .milkdown .milkdown-table-block td { background: var(--tbl-card); }
 .milkdown .milkdown-table-block tr + tr + tr > td { border-top: 1px solid var(--tbl-hair); }
+/* a strip above the table where its column handles already answer */
+.milkdown .milkdown-table-block { display: flow-root; }
+.milkdown .milkdown-table-block > div { margin-top: -14px; padding-top: 14px; }
+/* column widths (#54, table-columns.ts): a table wider than the page scrolls; the room above it is for the «+» of a column */
+.milkdown .milkdown-table-block.nv-wide .table-wrapper { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-top: 14px; margin-top: -14px; padding-bottom: 4px; }
+.milkdown .milkdown-table-block .table-wrapper.fade-left { mask-image: linear-gradient(to right, transparent, #000 48px); }
+.milkdown .milkdown-table-block .table-wrapper.fade-right { mask-image: linear-gradient(to left, transparent, #000 48px); }
+.milkdown .milkdown-table-block .table-wrapper.fade-left.fade-right { mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+.milkdown .milkdown-table-block.nv-measure .table-wrapper { overflow: hidden; }
+.milkdown .milkdown-table-block.nv-measure table.children { table-layout: auto !important; width: max-content !important; }
+.milkdown .milkdown-table-block.nv-measure col { width: auto !important; }
+.milkdown .milkdown-table-block.nv-measure :is(th, td), .milkdown .milkdown-table-block.nv-measure :is(th, td) * { white-space: nowrap !important; }
+.milkdown .milkdown-table-block.nv-measure-word table.children { width: min-content !important; }
+.milkdown .milkdown-table-block.nv-measure-word :is(th, td), .milkdown .milkdown-table-block.nv-measure-word :is(th, td) * { white-space: normal !important; overflow-wrap: normal !important; word-break: normal !important; }
+.milkdown .nv-col-grip[hidden] { display: none; }
+.milkdown .nv-col-grip { position: absolute; z-index: 19; width: 10px; cursor: col-resize; touch-action: none; user-select: none; }
+.milkdown .nv-col-grip::after {
+  content: ''; position: absolute; inset: calc(-1 * var(--add-zone, 0px)) auto auto 4px; width: 2px; height: var(--table-height, 100%); border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 26%, transparent); pointer-events: none;
+}
+.milkdown .nv-col-grip.on::after { background: var(--accent); }
+/* on a header border only the «+» of the add-column line is left; the line itself is the grip's */
+.milkdown .milkdown-table-block:has(.nv-col-grip:not([hidden])) .line-handle[data-role='y-line-drag-handle'] { background: transparent; pointer-events: none; }
+.milkdown .milkdown-table-block:has(.nv-col-grip:not([hidden])) .line-handle[data-role='y-line-drag-handle'] .add-button { pointer-events: auto; }
+.milkdown .milkdown-table-block:has(.nv-col-grip.on) .line-handle { visibility: hidden; }
+.milkdown .milkdown-table-block:not([data-nv-hand]) :is([data-nv='nv_col_auto'], [data-nv='nv_col_auto'] + .nv-sep) { display: none; }
 /* the card's outline: a faint edge on the outer cells, rounded at its four corners */
 .milkdown .milkdown-table-block tr:nth-child(2) > td { box-shadow: inset 0 1px 0 var(--tbl-edge); }
 .milkdown .milkdown-table-block tr:nth-child(2) > td:first-child { border-start-start-radius: 10px; }
@@ -139,10 +165,11 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 .milkdown .milkdown-table-block tr:last-child > td:last-child { border-end-end-radius: 10px; }
 .milkdown .milkdown-table-block tr:hover > td { background: color-mix(in srgb, var(--fg) 2.5%, var(--tbl-card)); }
 .milkdown .milkdown-table-block .selectedCell::after { background-color: var(--accent); opacity: 0.14; }
+.milkdown .milkdown-table-block :is(th, td).nv-cell-all { background: color-mix(in srgb, var(--accent) 14%, var(--tbl-card)) !important; }
 .milkdown .milkdown-table-block.nv-whole table.children { box-shadow: 0 0 0 2px var(--accent); }
 /* the handles are small pills, but the area that takes the click is larger (it lies over the table's edge, not its text) */
 .milkdown .milkdown-table-block .cell-handle::before { content: ''; position: absolute; inset: -9px; border-radius: 10px; }
-.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle']::before { inset: -13px -14px; }
+.milkdown .milkdown-table-block .cell-handle[data-role='col-drag-handle']::before { inset: -13px -14px -6px; }
 .milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle']::before { inset: -14px -13px; }
 .milkdown .milkdown-table-block th.selectedCell { color: var(--accent); font-weight: 600; }
 .milkdown .milkdown-table-block :is(th, td):has(.ProseMirror-selectednode) { outline: 1.5px solid var(--accent); outline-offset: -1.5px; border-radius: 6px; }
@@ -158,7 +185,12 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 .milkdown .milkdown-table-block .cell-handle[data-role='row-drag-handle'] { width: 10px; height: 30px; padding: 0; }
 .milkdown .milkdown-table-block .line-handle { background: var(--accent); }
 .milkdown .milkdown-table-block .line-handle .add-button { background: var(--accent); color: #fff; box-shadow: 0 0 0 3px var(--sheet); }
-.milkdown .milkdown-table-block .line-handle .add-button svg { fill: currentColor; }
+.milkdown .milkdown-table-block .line-handle[data-role] .add-button { width: 18px; height: 18px; padding: 3px; border: 0; }
+.milkdown .milkdown-table-block .line-handle .add-button > .milkdown-icon svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+/* centred on its line, whichever way the text runs */
+.milkdown .milkdown-table-block .line-handle[data-role='y-line-drag-handle'] .add-button { left: 50%; right: auto; top: 0; }
+.milkdown .milkdown-table-block .line-handle[data-role='x-line-drag-handle'] .add-button { left: 0; right: auto; top: 50%; }
+.milkdown .milkdown-table-block[data-nv-tdir='rtl'] .line-handle[data-role='x-line-drag-handle'] .add-button { left: 100%; }
 .milkdown .milkdown-table-block .line-handle .add-button:hover { background: var(--accent); filter: brightness(1.08); }
 /* the floating tools above a selected row or column */
 .milkdown .milkdown-table-block .cell-handle .button-group {

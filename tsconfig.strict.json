@@ -8,6 +8,7 @@
   "include": [],
   "files": [
     "renderer/src/globals.d.ts",
+    "renderer/src/column-widths.ts",
     "renderer/src/contrast.ts",
     "renderer/src/block-errors.ts",
     "renderer/src/code-block-kinds.ts",
@@ -45,11 +46,14 @@
     "renderer/src/speech.ts",
     "renderer/src/markdown-text.ts",
     "renderer/src/steady-width.ts",
+    "renderer/src/table-columns.ts",
+    "renderer/src/table-select-all.ts",
     "renderer/src/table-selection.ts",
     "renderer/src/table-tools.ts",
     "renderer/src/textcolor.ts",
     "renderer/src/theme-catalog.ts",
     "renderer/src/types.ts",
-    "renderer/src/typing.ts"
+    "renderer/src/typing.ts",
+    "renderer/src/zoom.ts"
   ]
 }

@@ -285,20 +285,49 @@ index 04e3d5e..7b75622 100644
          );
        }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..b319dac 100644
+index 5ecaaae..d8827c6 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
-@@ -714,19 +714,23 @@ function createPointerMoveHandler(refs, view) {
+@@ -459,7 +459,7 @@ function createDragOverHandler(refs) {
+         }).then(({ x }) => {
+           yHandle.dataset.show = "true";
+           Object.assign(yHandle.style, {
+-            height: `${contentBoundary.height}px`,
++            height: `${contentBoundary.height / (content.currentCSSZoom || 1)}px`,
+             left: `${x}px`,
+             top: `${wrapperOffsetTop}px`
+           });
+@@ -487,7 +487,7 @@ function createDragOverHandler(refs) {
+         }).then(({ y }) => {
+           xHandle.dataset.show = "true";
+           Object.assign(xHandle.style, {
+-            width: `${contentBoundary.width}px`,
++            width: `${contentBoundary.width / (content.currentCSSZoom || 1)}px`,
+             top: `${y}px`
+           });
+         }).catch(console.error);
+@@ -708,38 +708,50 @@ function createPointerMoveHandler(refs, view) {
+     if (!rowHandle) return;
+     const colHandle = colHandleRef.value;
+     if (!colHandle) return;
+-    const index = findPointerIndex(e, view);
++    // Fedo: over the grip of a column border there is no cell under the pointer; the grip says whose border it is
++    const grip = e.target instanceof HTMLElement ? e.target.closest(".nv-col-grip") : null;
++    const index = grip ? [0, Number(grip.dataset.column)] : findPointerIndex(aboveHeader(e, content), view);
+     if (!index) return;
+     const dom = getRelatedDOM(contentWrapperRef, index);
      if (!dom) return;
      const [rowIndex, colIndex] = index;
      const boundary = dom.col.getBoundingClientRect();
 -    const closeToBoundaryLeft = Math.abs(e.clientX - boundary.left) < 8;
 -    const closeToBoundaryRight = Math.abs(boundary.right - e.clientX) < 8;
+-    const closeToBoundaryTop = Math.abs(e.clientY - boundary.top) < 8;
 +    // Fedo: the table's outer left and right edges carry the row handle, so no «add column» line there
 +    const contentBox = content.getBoundingClientRect();
 +    const closeToBoundaryLeft = Math.abs(e.clientX - boundary.left) < 8 && boundary.left - contentBox.left > 6;
 +    const closeToBoundaryRight = Math.abs(boundary.right - e.clientX) < 8 && contentBox.right - boundary.right > 6;
-     const closeToBoundaryTop = Math.abs(e.clientY - boundary.top) < 8;
++    // Fedo: no row can go above the header, and its top edge is where the column handle is
++    const closeToBoundaryTop = index[0] !== 0 && Math.abs(e.clientY - boundary.top) < 8;
      const closeToBoundaryBottom = Math.abs(boundary.bottom - e.clientY) < 8;
      const closeToBoundary = closeToBoundaryLeft || closeToBoundaryRight || closeToBoundaryTop || closeToBoundaryBottom;
 +    // Fedo: an open toolbar stays where it is (with its handle) until the selection changes, not until the
@@ -308,6 +337,9 @@ index 5ecaaae..b319dac 100644
 -    if (rowButtonGroup) rowButtonGroup.dataset.show = "false";
 -    if (colButtonGroup) colButtonGroup.dataset.show = "false";
 +    const rowOpen = (rowButtonGroup == null ? void 0 : rowButtonGroup.dataset.show) === "true";
++    // Fedo: going to another column's header is reaching for that column, so the open toolbar makes way
++    const otherColumn = index[0] === 0 && index[1] !== hoverIndex.value[1] && e.clientY > contentBox.top + 6;
++    if (otherColumn && colButtonGroup) colButtonGroup.dataset.show = "false";
 +    const colOpen = (colButtonGroup == null ? void 0 : colButtonGroup.dataset.show) === "true";
      if (closeToBoundary) {
        const contentBoundary = content.getBoundingClientRect();
@@ -318,7 +350,33 @@ index 5ecaaae..b319dac 100644
        xHandle.dataset.displayType = "tool";
        yHandle.dataset.displayType = "tool";
        const yHandleWidth = yHandle.getBoundingClientRect().width;
-@@ -768,15 +772,15 @@ function createPointerMoveHandler(refs, view) {
+       const xHandleHeight = xHandle.getBoundingClientRect().height;
+       if (closeToBoundaryLeft || closeToBoundaryRight) {
+-        lineHoverIndex.value[1] = closeToBoundaryLeft ? colIndex : colIndex + 1;
++        // Fedo: in a right-to-left table the left edge is where the column ends
++        const rtl = getComputedStyle(content).direction === "rtl";
++        lineHoverIndex.value[1] = closeToBoundaryLeft !== rtl ? colIndex : colIndex + 1;
+         computePosition(dom.col, yHandle, {
+           placement: closeToBoundaryLeft ? "left" : "right",
+           middleware: [offset(closeToBoundaryLeft ? -1 * yHandleWidth : 0)]
+         }).then(({ x }) => {
+           yHandle.dataset.show = "true";
+           Object.assign(yHandle.style, {
+-            height: `${contentBoundary.height}px`,
++            height: `${contentBoundary.height / (content.currentCSSZoom || 1)}px`,
+             left: `${x}px`
+           });
+         }).catch(console.error);
+@@ -754,7 +766,7 @@ function createPointerMoveHandler(refs, view) {
+         }).then(({ y }) => {
+           xHandle.dataset.show = "true";
+           Object.assign(xHandle.style, {
+-            width: `${contentBoundary.width}px`,
++            width: `${contentBoundary.width / (content.currentCSSZoom || 1)}px`,
+             top: `${y}px`
+           });
+         }).catch(console.error);
+@@ -768,17 +780,22 @@ function createPointerMoveHandler(refs, view) {
      xHandle.dataset.show = "false";
      rowHandle.dataset.show = "true";
      colHandle.dataset.show = "true";
@@ -336,13 +394,23 @@ index 5ecaaae..b319dac 100644
 +    hoverIndex.value = [rowOpen ? hoverIndex.value[0] : index[0], colOpen ? hoverIndex.value[1] : index[1]];
    }, 20);
  }
++// Fedo: just above the table still means the column under it, so its handle can be reached from above
++function aboveHeader(e, content) {
++  const top = content.getBoundingClientRect().top;
++  return e.clientY < top + 4 ? { clientX: e.clientX, clientY: top + 14, target: content } : e;
++}
  function createPointerLeaveHandler(refs) {
-@@ -791,8 +795,12 @@ function createPointerLeaveHandler(refs) {
+   return () => {
+     const { rowHandleRef, colHandleRef, yLineHandleRef, xLineHandleRef } = refs;
+@@ -791,8 +808,15 @@ function createPointerLeaveHandler(refs) {
        if (!yHandle) return;
        const xHandle = xLineHandleRef.value;
        if (!xHandle) return;
 -      rowHandle.dataset.show = "false";
 -      colHandle.dataset.show = "false";
++      // Fedo: the pointer came back in the meantime (e.g. after dragging a column border)
++      const block = rowHandle.closest(".milkdown-table-block");
++      if (block && block.matches(":hover")) return;
 +      const open = (handle) => {
 +        const group = handle.querySelector(".button-group");
 +        return (group == null ? void 0 : group.dataset.show) === "true";
@@ -352,7 +420,7 @@ index 5ecaaae..b319dac 100644
        yHandle.dataset.show = "false";
        xHandle.dataset.show = "false";
      }, 200);
-@@ -882,6 +890,28 @@ const TableBlock = defineComponent({
+@@ -882,6 +906,28 @@ const TableBlock = defineComponent({
          if (view.editable) recoveryStateBetweenUpdate(refs, view, node.value);
        });
      });
@@ -381,7 +449,7 @@ index 5ecaaae..b319dac 100644
      return () => {
        return /* @__PURE__ */ h(
          "div",
-@@ -912,12 +942,23 @@ const TableBlock = defineComponent({
+@@ -912,12 +958,25 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -405,11 +473,13 @@ index 5ecaaae..b319dac 100644
 +            nvButton("nv_col_before"),
 +            nvButton("nv_col_after"),
 +            nvSep(),
++            nvButton("nv_col_auto"),
++            nvSep(),
 +            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_col"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
            )
          ),
          /* @__PURE__ */ h(
-@@ -940,9 +981,17 @@ const TableBlock = defineComponent({
+@@ -940,9 +999,17 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -428,7 +498,7 @@ index 5ecaaae..b319dac 100644
            )
          ),
          /* @__PURE__ */ h("div", { class: "table-wrapper", ref: tableWrapperRef }, /* @__PURE__ */ h(
-@@ -1022,7 +1071,7 @@ class TableNodeView {
+@@ -1022,7 +1089,7 @@ class TableNodeView {
    update(node) {
      if (node.type !== this.node.type) return false;
      if (node.sameMarkup(this.node) && node.content.eq(this.node.content))
@@ -437,3 +507,25 @@ index 5ecaaae..b319dac 100644
      this.node = node;
      this.nodeRef.value = node;
      return true;
+@@ -1058,6 +1125,21 @@ handleClick_fn = function(event) {
+   const view = this.view;
+   if (!view.editable) return false;
+   const { state, dispatch } = view;
++  // Fedo: the empty part of a tall cell, under its text, belongs to that cell; the browser would pick the next one
++  const blank = event.target;
++  if (event.type === "mousedown" && event.button === 0 && !event.shiftKey && blank instanceof HTMLElement && blank.matches("td, th")) {
++    // a drag from here still selects cells: only a plain click puts the caret, once the browser has placed its own
++    document.addEventListener("mouseup", (up) => {
++      if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
++      setTimeout(() => {
++        if (view.isDestroyed || !blank.isConnected || view.state.selection instanceof CellSelection) return;
++        const end = view.posAtDOM(blank, blank.childNodes.length);
++        view.focus();
++        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(end), -1)));
++      }, 0);
++    }, { once: true });
++    return false;
++  }
+   const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
+   if (!pos) return false;
+   const $pos = state.doc.resolve(pos.inside);

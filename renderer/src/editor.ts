@@ -7,7 +7,9 @@ import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
+import { tableSelection } from './table-select-all.js';
 import { tableToolsConfig } from './table-tools.js';
+import { tableColumns } from './table-columns.js';
 import { tableHeaderHint } from './table-header-hint.js';
 import { inlineMathView } from './inline-math.js';
 import { useFedoCodeBlock } from './code-block.js';
@@ -543,7 +545,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
