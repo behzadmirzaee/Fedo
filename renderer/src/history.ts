@@ -3,6 +3,7 @@ import { diffLines } from 'diff';
 import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
 import { dirOfText } from './editor.js';
 import { isolatePhrases } from './ltr-isolate.js';
+import { docKey } from './drafts.js';
 import { t } from './i18n.js';
 
 const KIND = {
@@ -64,7 +65,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
 
   async function read(id) {
     const tab = getTab();
-    if (!cache.has(id)) cache.set(id, await window.api.historyRead(tab.path, id));
+    if (!cache.has(id)) cache.set(id, await window.api.historyRead(docKey(tab), id));
     return cache.get(id);
   }
 
@@ -77,11 +78,11 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     diffBox.innerHTML = '';
     cache = new Map();
     detail.style.display = 'none';
-    if (!tab || !tab.path) {
+    if (!tab || (!tab.path && !getContent().trim())) {
       list.append(el('div', { class: 'h-empty' }, t('history.unsavedHint')));
       return;
     }
-    versions = await window.api.historyList(tab.path);
+    versions = await window.api.historyList(docKey(tab));
     if (!versions.length) {
       list.append(el('div', { class: 'h-empty' }, t('history.empty')));
       return;
@@ -165,7 +166,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     });
     if (!ok) return;
     await restore(await read(v.id));
-    toast(t('history.restoredToast'), 4000);
+    toast(t(getTab().path ? 'history.restoredToast' : 'history.restoredShort'), 4000, null, 'ok');
     refresh();
   }
   async function doLabel() {
@@ -173,7 +174,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     if (!v) return;
     const name = await modal({ title: t('history.labelTitle'), input: v.label || '', buttons: [{ label: t('common.cancel'), value: null }, { label: t('common.save'), primary: true }] });
     if (name == null) return;
-    await window.api.historyLabel(getTab().path, v.id, name.trim());
+    await window.api.historyLabel(docKey(getTab()), v.id, name.trim());
     refresh();
   }
   async function doCopy() {
@@ -183,7 +184,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
   async function doDelete() {
     const ok = await modal({ title: t('history.deleteTitle'), text: t('history.deleteText'), buttons: [{ label: t('common.cancel'), value: false }, { label: t('common.delete'), value: true, danger: true }] });
     if (!ok) return;
-    await window.api.historyDelete(getTab().path, selected);
+    await window.api.historyDelete(docKey(getTab()), selected);
     selected = null;
     refresh();
   }

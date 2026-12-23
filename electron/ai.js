@@ -9,7 +9,7 @@
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
-const crypto = require('crypto');
+const { keyFor } = require('./doc-key');
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const ANTHROPIC = 'https://api.anthropic.com/v1';
@@ -318,7 +318,6 @@ function setup({ ipcMain, net, safeStorage, app }) {
   const client = createClient((url, opts) => net.fetch(url, opts));
   const keysFile = () => path.join(app.getPath('userData'), 'ai-keys.json');
   const marksDir = () => path.join(app.getPath('userData'), 'ai-marks');
-  const keyFor = (p) => crypto.createHash('sha1').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 16);
 
   let keys = null;
   const loadKeys = () => {

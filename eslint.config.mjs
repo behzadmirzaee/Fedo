@@ -18,6 +18,8 @@ export default defineConfig([
 
   { files: ['renderer/**/*.ts'], languageOptions: { globals: globals.browser } },
   { files: ['electron/**/*.js', 'build/**/*.js'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
+  // a preload script that draws on a canvas
+  { files: ['electron/telegram/shrink-preload.js'], languageOptions: { globals: globals.browser } },
   { files: ['*.mjs'], languageOptions: { globals: globals.node } },
 
   {
