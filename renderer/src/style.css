@@ -44,17 +44,19 @@ button { font: inherit; color: inherit; }
 .milkdown .ProseMirror h5 { font-size: 1.05em; font-weight: 700; margin: 1.8em 0 0.3em; }
 .milkdown .ProseMirror h6 { font-size: 1em; font-weight: 700; margin: 1.8em 0 0.3em; color: var(--muted); }
 .milkdown .ProseMirror > h1:first-child, .milkdown .ProseMirror > h2:first-child, .milkdown .ProseMirror > h3:first-child { margin-top: 0.2em; }
-.milkdown .ProseMirror a { color: var(--link); unicode-bidi: plaintext; }
+.milkdown .ProseMirror a { color: var(--link); }
 .nv-cm-ltr { unicode-bidi: isolate; direction: ltr; }
+.nv-cm-rtl { unicode-bidi: isolate; direction: rtl; }
 /* an English phrase in a Persian line: invisible marks around it keep its order (ltr-isolate.ts) */
 .nv-iso-a::before { content: '\2066'; }
 .nv-iso-z::before { content: '\2069'; }
 body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: underline; }
-.milkdown .ProseMirror [dir] { text-align: start; }
+.milkdown .ProseMirror [dir]:not(:where(svg *, input)) { text-align: start; }
 .milkdown .ProseMirror pre, .milkdown .ProseMirror code, .milkdown .cm-editor { direction: ltr; unicode-bidi: isolate; text-align: left; }
 .milkdown .ProseMirror code { font-family: var(--font-code); }
-/* inline code, links, math inside a Persian line keep their own direction */
+/* inline code and math inside a Persian line keep their own direction; Persian inline code reads right to left (ltr-islands.ts) */
 .milkdown .ProseMirror :not(pre) > code, .milkdown .ProseMirror .katex { unicode-bidi: isolate; }
+.milkdown .ProseMirror :not(pre) > code:has(.nv-fa-code) { direction: rtl; }
 /* as an inline-block, code was a left-to-right box of its own: in a Persian line the arrow keys turned back at its edge */
 .milkdown .ProseMirror :not(pre) > code { display: inline; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
@@ -79,7 +81,7 @@ body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: unde
 }
 :is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] foreignObject { overflow: visible; }
 :is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] :is(p, span, div) { line-height: 1.5; margin: 0; padding: 0; }
-:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] foreignObject p { unicode-bidi: plaintext; }
+:is(.milkdown .ProseMirror, .nv-mmd-measure) svg[id^='nv-mmd-'] foreignObject p:not([dir]) { unicode-bidi: plaintext; }
 
 /* source mode (CodeMirror) */
 .source .cm-editor { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font-code); font-size: calc(var(--text-size) - 2px); }
@@ -277,7 +279,7 @@ html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; 
 /* tables and images get a little more room than a paragraph, so the text around them doesn't look stuck to them */
 .milkdown .ProseMirror :is(.milkdown-table-block, .milkdown-image-block) { margin-block: 1.2em; }
 .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-image-block):first-child { margin-top: 0.2em; }
-/* code blocks whose lines are mostly Persian read right-to-left */
+/* code starts from the left; Persian texts in it are turned one by one (source-isolates.ts) */
 .milkdown .cm-editor .cm-line { direction: ltr; text-align: left; }
 /* plain-text blocks: no line numbers, no sideways scroll, lines follow their own language */
 .milkdown .nv-code-text .cm-gutters { display: none !important; }
@@ -311,22 +313,21 @@ html.kbd-en .milkdown .ProseMirror .nv-kbd-line { direction: ltr; text-align: le
 html.kbd-fa .milkdown .ProseMirror .nv-kbd-line { direction: rtl; text-align: right; }
 
 /* ---------- forced document direction (per tab) ----------
-   Every block starts on the forced side; the words inside a line keep their own order (plaintext),
+   Every block starts on the forced side; the words inside a line keep the order they have in «خودکار»,
    so an English sentence pushed to the right keeps its full stop at the end. Code in a programming
    language is untouched; plain-text code blocks follow the tab. */
-.pane .wysiwyg[data-align='rtl'] .milkdown .ProseMirror [dir]:not(pre):not(.nv-code-text) { text-align: right; }
-.pane .wysiwyg[data-align='ltr'] .milkdown .ProseMirror [dir]:not(pre):not(.nv-code-text) { text-align: left; }
-.pane .wysiwyg[data-align='rtl'] .milkdown .ProseMirror :is(p, h1, h2, h3, h4, h5, h6) { text-align: right; }
-.pane .wysiwyg[data-align='ltr'] .milkdown .ProseMirror :is(p, h1, h2, h3, h4, h5, h6) { text-align: left; }
+.pane .wysiwyg[data-align='rtl'] .milkdown .ProseMirror [dir]:not(pre):not(.nv-code-text):not(:where(svg *, input, .cm-line)) { text-align: right; }
+.pane .wysiwyg[data-align='ltr'] .milkdown .ProseMirror [dir]:not(pre):not(.nv-code-text):not(:where(svg *, input, .cm-line)) { text-align: left; }
+.pane .wysiwyg[data-align='rtl'] .milkdown .ProseMirror :is(p, h1, h2, h3, h4, h5, h6):not(:where(svg *)) { text-align: right; }
+.pane .wysiwyg[data-align='ltr'] .milkdown .ProseMirror :is(p, h1, h2, h3, h4, h5, h6):not(:where(svg *)) { text-align: left; }
 .pane .wysiwyg[data-align] .milkdown .ProseMirror :is(td, th)[style*='text-align'] > p[dir] { text-align: inherit; }
-.pane .wysiwyg[data-align='rtl'] .milkdown .nv-code-text .cm-line { text-align: right; unicode-bidi: plaintext; }
-.pane .wysiwyg[data-align='ltr'] .milkdown .nv-code-text .cm-line { text-align: left; unicode-bidi: plaintext; }
+.pane .wysiwyg[data-align='rtl'] .milkdown .nv-code-text .cm-line { text-align: right; }
+.pane .wysiwyg[data-align='ltr'] .milkdown .nv-code-text .cm-line { text-align: left; }
 .pane .wysiwyg[data-align='rtl'] .milkdown .ProseMirror > p.crepe-placeholder { direction: rtl; text-align: right; }
 .pane .wysiwyg[data-align='ltr'] .milkdown .ProseMirror > p.crepe-placeholder { direction: ltr; text-align: left; }
 .pane .wysiwyg[data-align] .milkdown .ProseMirror > p.crepe-placeholder { unicode-bidi: normal; }
 .pane .wysiwyg[data-align] .milkdown .ProseMirror > p.crepe-placeholder::before { white-space: nowrap; }
 /* source view */
-.pane .source[data-align] .cm-line { unicode-bidi: plaintext; }
 .pane .source[data-align='rtl'] .cm-line { text-align: right !important; }
 .pane .source[data-align='ltr'] .cm-line { text-align: left !important; }
 

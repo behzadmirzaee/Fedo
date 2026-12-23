@@ -3,6 +3,8 @@ import * as z from 'zod/mini';
 import { langDir, t as tr } from './i18n.js';
 import { ICON, el, fa, faClock, faDayRel, kbd } from './ui.js';
 import { fuzzyScore } from './fuzzy.js';
+import { markedName } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
 import { CLOUD_ICON, PLANE_ICON, SEND_ICON, whileShown } from './telegram.js';
 import type { Tab } from './types.js';
 
@@ -121,7 +123,7 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
   }
   function row(doc: TelegramDoc, i: number): HTMLElement {
     const node = el('div', { class: `qo-item${i === sel ? ' sel' : ''}`, role: 'option', 'aria-selected': String(i === sel), title: doc.here ? doc.path : doc.name },
-      icon(ICON.file), el('span', { class: 'nm' }, el('span', { class: 'qn', dir: 'auto' }, doc.name), lineOf(doc)), sideOf(doc));
+      icon(ICON.file), el('span', { class: 'nm' }, el('span', { class: 'qn', dir: dirOfText(doc.name) ?? 'auto' }, markedName(doc.name)), lineOf(doc)), sideOf(doc));
     node.addEventListener('mousedown', (e) => { e.preventDefault(); sel = i; pick(doc); });
     return node;
   }

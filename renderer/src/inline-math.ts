@@ -8,6 +8,7 @@ import katex from 'katex';
 import { latexError } from './block-errors.js';
 import { errorText } from './block-error-text.js';
 import { langDir, t as tr } from './i18n.js';
+import { orderFormulas } from './ltr-isolate.js';
 import { el } from './ui.js';
 
 const NODE = 'math_inline';
@@ -33,6 +34,7 @@ class InlineMath implements NodeView {
     this.dom.dataset.value = tex;
     try {
       this.dom.innerHTML = katex.renderToString(tex || '\\square', { throwOnError: true });
+      orderFormulas(this.dom);
       this.dom.classList.remove('bad');
       this.dom.removeAttribute('title');
     } catch (e) {

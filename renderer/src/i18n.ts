@@ -7,6 +7,7 @@
 // - English terms follow docs/i18n-glossary.md
 import fa from './i18n/fa.js';
 import en from './i18n/en.js';
+import { markedText } from './marked-text.js';
 
 export const DEFAULT_LANG = 'fa';
 /** UI languages; `name` is the language's own name (shown as-is in the language selector) */
@@ -44,7 +45,10 @@ export function setLang(lang: string): string {
   return current;
 }
 
-/** The UI string for `key` in the current language, with {placeholders} filled from `vars`. */
+/**
+ * The UI string for `key` in the current language, with {placeholders} filled from `vars`. For display: a name in
+ * the other language gets invisible marks, so it keeps its order inside the sentence.
+ */
 export function t(key: string, vars?: Record<string, string | number | null | undefined>): string {
   const own = language(current).dict;
   const str = Object.hasOwn(own, key) ? own[key] : Object.hasOwn(BUILT_IN.fa.dict, key) ? BUILT_IN.fa.dict[key] : undefined;
@@ -53,5 +57,5 @@ export function t(key: string, vars?: Record<string, string | number | null | un
     return key;
   }
   if (!vars) return str;
-  return str.replace(/\{(\w+)\}/g, (m: string, k: string) => (Object.hasOwn(vars, k) && vars[k] != null ? String(vars[k]) : m));
+  return str.replace(/\{(\w+)\}/g, (m: string, k: string) => (Object.hasOwn(vars, k) && vars[k] != null ? markedText(String(vars[k]), langDir()) : m));
 }

@@ -4,23 +4,22 @@ import { polishChart } from './mermaid-chart.js';
 import { softArchitecture, softFlow, softKanban, softMindmap, softSequence, softTables } from './mermaid-boxes.js';
 import { rebuildJourney, rebuildTimeline } from './mermaid-columns.js';
 import { softGantt, softGit, softPie, softQuadrant, softRadar, softSankey, softTreemap } from './mermaid-plots.js';
+import { orderDrawnLine, orderText } from './ltr-isolate.js';
 import type { SheetColors } from './mermaid-theme.js';
+import { dirOfText } from './text-direction.js';
 
 type Restyle = (svg: SVGSVGElement, c: SheetColors, palette: string[]) => void;
 
-const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-// letters and marks of the Arabic script need no help; anything else (Latin, digits, «», brackets) can land on the wrong side
-const NOT_PERSIAN_LETTER = /[^\s\u200C\u0600-\u06FF]/;
-const RLI = '\u2067', PDI = '\u2069';
+/** the lines of a drawn text: Mermaid gives every line, and in some diagrams every word, its own <tspan> */
+function linesOf(text: Element): Element[] {
+  const placed = [...text.children].filter((e) => e.tagName === 'tspan' && ['x', 'y', 'dy'].some((name) => e.hasAttribute(name)));
+  return placed.length ? placed : [text];
+}
 
-/** Persian labels with Latin letters, digits or quotes in them read right to left, as the same line does in the document. */
-function orderMixedText(svg: SVGSVGElement): void {
-  const walker = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const text = n.nodeValue ?? '';
-    if (n.parentElement?.closest('style, title, desc, .nv-card') || !RTL.test(text) || !NOT_PERSIAN_LETTER.test(text)) continue;
-    n.nodeValue = RLI + text + PDI;
-  }
+/** Persian labels read right to left, as the same line does in the document. */
+function orderLabels(svg: SVGSVGElement): void {
+  svg.querySelectorAll('text').forEach((text) => { linesOf(text).forEach(orderDrawnLine); });
+  svg.querySelectorAll<HTMLElement>('foreignObject p').forEach((p) => { if (dirOfText(p.textContent) === 'rtl') orderText(p); });
 }
 
 const RESTYLE: Readonly<Record<string, Restyle | undefined>> = {
@@ -57,8 +56,8 @@ export function polishMermaid(markup: string, code: string, c: SheetColors, pale
   try {
     const type = svg.getAttribute('aria-roledescription') ?? '';
     // pies write their legend here first, so its order can be fixed with the rest
-    if (type === 'xychart') { orderMixedText(svg); polishChart(svg, code, c, palette); }
-    else { RESTYLE[type]?.(svg, c, palette); orderMixedText(svg); }
+    if (type === 'xychart') { orderLabels(svg); polishChart(svg, code, c, palette); }
+    else { RESTYLE[type]?.(svg, c, palette); orderLabels(svg); }
     return host.innerHTML;
   } catch (e) {
     console.warn('mermaid polish', e);

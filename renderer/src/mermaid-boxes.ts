@@ -1,5 +1,6 @@
 // Diagrams made of boxes and arrows: flowcharts, states, sequences, class/ER/requirement tables, mind maps, architecture.
 import { mix } from './contrast.js';
+import { orderText } from './ltr-isolate.js';
 import { moveOf, num, setBox, shape, softPolygon } from './svg-tools.js';
 import type { SheetColors } from './mermaid-theme.js';
 
@@ -105,7 +106,7 @@ export function softKanban(svg: SVGSVGElement): void {
     box.setAttribute('width', String(room));
     d.style.display = 'block';
     d.style.maxWidth = 'none';
-    d.querySelectorAll<HTMLElement>('p').forEach((p) => { p.dir = 'auto'; p.style.textAlign = 'start'; });
+    d.querySelectorAll<HTMLElement>('p').forEach((p) => { orderText(p); p.style.textAlign = 'start'; });
     d.querySelectorAll<HTMLElement>('span').forEach((s) => { s.style.display = 'block'; });
   });
 }

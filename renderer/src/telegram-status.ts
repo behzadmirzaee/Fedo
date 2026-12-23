@@ -1,6 +1,8 @@
 // Where the window shows Telegram: the mark on a tab, the status-bar button and the card it opens.
 import { langLocale, t as tr } from './i18n.js';
 import { ICON, el, fa, faClock } from './ui.js';
+import { markedName } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
 import { failedFiles, fileOf, syncMarkOf, syncSummary } from './telegram-state.js';
 import type { SyncMark, SyncSummary, SyncedFile } from './telegram-state.js';
 import { ALERT_ICON, CLOUD_ICON, PLANE_ICON, SEND_ICON, markIcon, setTabSync, tabSynced, telegramConnected, telegramState } from './telegram.js';
@@ -76,7 +78,7 @@ export function paintSyncChip(chip: HTMLElement): void {
 
 // ---------- its card ----------
 const queueRow = (file: SyncedFile, note: string, sending = false): HTMLElement =>
-  el('div', { class: 'telegram-q' }, el('span', { class: sending ? 'telegram-spin' : 'telegram-dot' }), el('span', { class: 'nm', dir: 'auto', title: file.draft ? file.name : file.path }, file.name), el('small', {}, note));
+  el('div', { class: 'telegram-q' }, el('span', { class: sending ? 'telegram-spin' : 'telegram-dot' }), el('span', { class: 'nm', dir: dirOfText(file.name) ?? 'auto', title: file.draft ? file.name : file.path }, markedName(file.name)), el('small', {}, note));
 
 const problem = (tone: SyncMark, title: string, text: string, action: HTMLElement): HTMLElement[] => [
   el('div', { class: `telegram-say ${tone}` }, el('b', {}, title), el('span', {}, text)), action];

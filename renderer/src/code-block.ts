@@ -17,6 +17,7 @@ import type { BlockKind } from './code-block-kinds.js';
 import { markError } from './error-mark.js';
 import { getLang, langDir, t as tr } from './i18n.js';
 import { languageMenuOpen, openLanguageMenu } from './language-menu.js';
+import { orderFormulas } from './ltr-isolate.js';
 import { renderMermaid } from './mermaid-render.js';
 import { sideFade } from './side-fade.js';
 import { el, ICON } from './ui.js';
@@ -226,7 +227,10 @@ export class FedoCodeBlock extends CodeMirrorBlock {
 
   private showPicture(markup: string): void {
     this.lastPicture = markup;
-    if (this.parts) this.parts.picture.innerHTML = markup;
+    if (this.parts) {
+      this.parts.picture.innerHTML = markup;
+      orderFormulas(this.parts.picture);
+    }
     this.dom.classList.remove('cb-stale');
     this.showError(null);
   }
