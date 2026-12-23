@@ -1,0 +1,146 @@
+diff --git a/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js b/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
+index 904e272..c511ebe 100644
+--- a/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
++++ b/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
+@@ -654,7 +654,8 @@ function tokenizePath(effects, ok) {
+       code === codes.questionMark ||
+       code === codes.rightSquareBracket ||
+       code === codes.underscore ||
+-      code === codes.tilde
++      code === codes.tilde ||
++      curlyTrail(code)
+     ) {
+       return effects.check(trail, ok, pathAtPunctuation)(code)
+     }
+@@ -662,7 +663,8 @@ function tokenizePath(effects, ok) {
+     if (
+       code === codes.eof ||
+       markdownLineEndingOrSpace(code) ||
+-      unicodeWhitespace(code)
++      unicodeWhitespace(code) ||
++      persianEnd(code)
+     ) {
+       return ok(code)
+     }
+@@ -734,7 +736,8 @@ function tokenizeTrail(effects, ok, nok) {
+       code === codes.semicolon ||
+       code === codes.questionMark ||
+       code === codes.underscore ||
+-      code === codes.tilde
++      code === codes.tilde ||
++      curlyTrail(code)
+     ) {
+       effects.consume(code)
+       return trail
+@@ -762,7 +765,8 @@ function tokenizeTrail(effects, ok, nok) {
+       // So is whitespace.
+       code === codes.eof ||
+       markdownLineEndingOrSpace(code) ||
+-      unicodeWhitespace(code)
++      unicodeWhitespace(code) ||
++      persianEnd(code)
+     ) {
+       return ok(code)
+     }
+@@ -791,7 +795,8 @@ function tokenizeTrail(effects, ok, nok) {
+       code === codes.leftParenthesis ||
+       code === codes.leftSquareBracket ||
+       markdownLineEndingOrSpace(code) ||
+-      unicodeWhitespace(code)
++      unicodeWhitespace(code) ||
++      persianEnd(code)
+     ) {
+       return ok(code)
+     }
+@@ -981,3 +986,23 @@ function previousUnbalanced(events) {
+ 
+   return result
+ }
++
++/**
++ * Fedo: Persian punctuation and guillemets end an address, as a space does; they are never part of one.
++ *
++ * @param {Code} code
++ * @returns {boolean}
++ */
++function persianEnd(code) {
++  return code === 0x060c || code === 0x061b || code === 0x061f || code === 0x06d4 || code === 0xab || code === 0xbb
++}
++
++/**
++ * Fedo: curly closing quotes and an ellipsis at the end of an address are trailing punctuation.
++ *
++ * @param {Code} code
++ * @returns {boolean}
++ */
++function curlyTrail(code) {
++  return code === 0x2019 || code === 0x201d || code === 0x2026
++}
+diff --git a/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js b/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+index dffbaf1..cb5ca7f 100644
+--- a/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
++++ b/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+@@ -581,10 +581,10 @@ function tokenizePath(effects, ok) {
+     // Check whether this trailing punctuation marker is optionally
+     // followed by more trailing markers, and then followed
+     // by an end.
+-    if (code === 33 || code === 34 || code === 38 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 60 || code === 63 || code === 93 || code === 95 || code === 126) {
++    if (code === 33 || code === 34 || code === 38 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 60 || code === 63 || code === 93 || code === 95 || code === 126 || curlyTrail(code)) {
+       return effects.check(trail, ok, pathAtPunctuation)(code);
+     }
+-    if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
++    if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || persianEnd(code)) {
+       return ok(code);
+     }
+     effects.consume(code);
+@@ -641,7 +641,7 @@ function tokenizeTrail(effects, ok, nok) {
+    */
+   function trail(code) {
+     // Regular trailing punctuation.
+-    if (code === 33 || code === 34 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 63 || code === 95 || code === 126) {
++    if (code === 33 || code === 34 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 63 || code === 95 || code === 126 || curlyTrail(code)) {
+       effects.consume(code);
+       return trail;
+     }
+@@ -665,7 +665,7 @@ function tokenizeTrail(effects, ok, nok) {
+     // `<` is an end.
+     code === 60 ||
+     // So is whitespace.
+-    code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
++    code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || persianEnd(code)) {
+       return ok(code);
+     }
+     return nok(code);
+@@ -687,7 +687,7 @@ function tokenizeTrail(effects, ok, nok) {
+   function trailBracketAfter(code) {
+     // Whitespace or something that could start a resource or reference is the end.
+     // Switch back to trail otherwise.
+-    if (code === null || code === 40 || code === 91 || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
++    if (code === null || code === 40 || code === 91 || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || persianEnd(code)) {
+       return ok(code);
+     }
+     return trail(code);
+@@ -852,3 +852,23 @@ function previousUnbalanced(events) {
+   }
+   return result;
+ }
++
++/**
++ * Fedo: Persian punctuation and guillemets end an address, as a space does; they are never part of one.
++ *
++ * @param {Code} code
++ * @returns {boolean}
++ */
++function persianEnd(code) {
++  return code === 0x060c || code === 0x061b || code === 0x061f || code === 0x06d4 || code === 0xab || code === 0xbb
++}
++
++/**
++ * Fedo: curly closing quotes and an ellipsis at the end of an address are trailing punctuation.
++ *
++ * @param {Code} code
++ * @returns {boolean}
++ */
++function curlyTrail(code) {
++  return code === 0x2019 || code === 0x201d || code === 0x2026
++}

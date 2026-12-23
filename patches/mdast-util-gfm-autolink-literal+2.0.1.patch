@@ -1,0 +1,79 @@
+diff --git a/node_modules/mdast-util-gfm-autolink-literal/lib/index.js b/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+index c5ca771..5d64cd5 100644
+--- a/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
++++ b/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+@@ -1,7 +1,7 @@
+ /**
+  * @import {RegExpMatchObject, ReplaceFunction} from 'mdast-util-find-and-replace'
+  * @import {CompileContext, Extension as FromMarkdownExtension, Handle as FromMarkdownHandle, Transform as FromMarkdownTransform} from 'mdast-util-from-markdown'
+- * @import {ConstructName, Options as ToMarkdownExtension} from 'mdast-util-to-markdown'
++ * @import {Options as ToMarkdownExtension} from 'mdast-util-to-markdown'
+  * @import {Link, PhrasingContent} from 'mdast'
+  */
+ 
+@@ -10,11 +10,6 @@ import {ok as assert} from 'devlop'
+ import {unicodePunctuation, unicodeWhitespace} from 'micromark-util-character'
+ import {findAndReplace} from 'mdast-util-find-and-replace'
+ 
+-/** @type {ConstructName} */
+-const inConstruct = 'phrasing'
+-/** @type {Array<ConstructName>} */
+-const notInConstruct = ['autolink', 'link', 'image', 'label']
+-
+ /**
+  * Create an extension for `mdast-util-from-markdown` to enable GFM autolink
+  * literals in markdown.
+@@ -48,31 +43,9 @@ export function gfmAutolinkLiteralFromMarkdown() {
+  *   Extension for `mdast-util-to-markdown` to enable GFM autolink literals.
+  */
+ export function gfmAutolinkLiteralToMarkdown() {
+-  return {
+-    unsafe: [
+-      {
+-        character: '@',
+-        before: '[+\\-.\\w]',
+-        after: '[\\-.\\w]',
+-        inConstruct,
+-        notInConstruct
+-      },
+-      {
+-        character: '.',
+-        before: '[Ww]',
+-        after: '[\\-.\\w]',
+-        inConstruct,
+-        notInConstruct
+-      },
+-      {
+-        character: ':',
+-        before: '[ps]',
+-        after: '\\/',
+-        inConstruct,
+-        notInConstruct
+-      }
+-    ]
+-  }
++  // Fedo: an address typed as plain text is written as it is. Escaped (`https\://a.com`) it looked broken in
++  // every other app; read again, it simply becomes a link.
++  return {unsafe: []}
+ }
+ 
+ /**
+@@ -131,7 +104,8 @@ function transformGfmAutolinkLiterals(tree) {
+   findAndReplace(
+     tree,
+     [
+-      [/(https?:\/\/|www(?=\.))([-.\w]+)([^ \t\r\n]*)/gi, findUrl],
++      // Fedo: Persian punctuation and guillemets end an address
++      [/(https?:\/\/|www(?=\.))([-.\w]+)([^ \t\r\n\u060C\u061B\u061F\u06D4\u00AB\u00BB]*)/gi, findUrl],
+       [/(?<=^|\s|\p{P}|\p{S})([-.\w+]+)@([-\w]+(?:\.[-\w]+)+)/gu, findEmail]
+     ],
+     {ignore: ['link', 'linkReference']}
+@@ -239,7 +213,7 @@ function isCorrectDomain(domain) {
+  * @returns {[string, string | undefined]}
+  */
+ function splitUrl(url) {
+-  const trailExec = /[!"&'),.:;<>?\]}]+$/.exec(url)
++  const trailExec = /[!"&'),.:;<>?\]}\u2019\u201D\u2026]+$/.exec(url)
+ 
+   if (!trailExec) {
+     return [url, undefined]
