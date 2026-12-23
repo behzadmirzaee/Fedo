@@ -97,7 +97,7 @@ const BASE_CSS = `
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-text); font-size: var(--text-size); line-height: var(--line-height); }
 article { max-width: var(--page-width); margin: 0 auto; padding: 48px 40px; }
-[dir]:not(:where(svg *, figcaption)) { text-align: start; }
+:where([dir]:not(svg *, figcaption)) { text-align: start; }
 :is(td, th)[dir='rtl']:not([style*='text-align']) > p { text-align: right; }
 :is(td, th)[style*='text-align'] > p { text-align: inherit; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin: 1.4em 0 0.5em; }
