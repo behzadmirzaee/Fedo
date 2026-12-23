@@ -11,6 +11,7 @@ export function installShim() {
   };
   let settings = window.__nvSettings ? { ...window.__nvSettings } : loadStored();
   let session = null;
+  const closedTabs: unknown[] = [];
   const listeners = {};
   const on = (n) => (fn) => { (listeners[n] = listeners[n] || []).push(fn); };
   const emit = (n, ...a) => (listeners[n] || []).forEach((f) => f(...a));
@@ -20,6 +21,10 @@ export function installShim() {
   // only the calls the browser run needs; the full contract is FedoApi (globals.d.ts)
   const api: Partial<FedoApi> = {
     closeNow: async () => { window.__closed = true; },
+    tabClosed: async (tab) => { closedTabs.push(tab); emit('closed-state', { count: closedTabs.length, window: false }); },
+    reopenClosed: async () => { if (closedTabs.length) { emit('reopen-tab', closedTabs.pop()); emit('closed-state', { count: closedTabs.length, window: false }); } },
+    forgetClosed: async () => {}, gaveBack: async () => {},
+    onReopenTab: on('reopen-tab'), onClosedState: on('closed-state'), onGiveBack: on('give-back'),
     setTitle: async () => {}, devtools: async () => {}, fullscreen: async () => {}, zoom: async () => {},
     find: async () => {}, stopFind: async () => {}, onFound: on('found'),
     edit: async (op) => document.execCommand(op === 'pastePlain' ? 'paste' : op),

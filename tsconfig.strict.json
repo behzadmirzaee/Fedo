@@ -58,6 +58,7 @@
     "renderer/src/text-direction.ts",
     "renderer/src/text-pairs.ts",
     "renderer/src/code-text.ts",
+    "renderer/src/closed-tabs.ts",
     "renderer/src/marked-text.ts",
     "renderer/src/field-direction.ts",
     "renderer/src/caption-side.ts",

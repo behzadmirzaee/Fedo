@@ -66,6 +66,8 @@ import { telegramCardFoot, telegramSheet } from './telegram-sheet.js';
 import { fetchedNote, openTelegramList } from './telegram-open.js';
 import type { TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, fingerprint, needsDraft, parseDraftAbout } from './drafts.js';
+import { parseClosedTab, reopenMenuItem, setClosedState } from './closed-tabs.js';
+import type { ClosedTab } from './closed-tabs.js';
 import { backNote, dropButton, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
@@ -79,7 +81,6 @@ let customThemes = [];
 const tabs: Tab[] = [];
 let activeId: TabId | null = null;
 let seq = 0;
-const closedStack = [];
 let historyPanel;
 
 const bidi = (text) => dirOfText(text || '') || 'auto';
@@ -1561,16 +1562,17 @@ async function settle(t: Tab): Promise<void> {
   if (settings.autosave && t.dirty && (t.path || livesInTelegram(t))) await save(t, false, true);
 }
 const closingNow = new WeakSet<Tab>();
+interface LetGoOptions { moved?: boolean; keepDraft?: boolean; quiet?: boolean }
 /**
  * Nothing is asked: what is not saved waits under «recent».
- * @param options `moved`: another window has it now; `quiet`: the caller says what happened
+ * @param options `moved`: another window has it now; `keepDraft`: with its draft; `quiet`: the caller says what happened
  */
-async function closeTab(t: Tab, options: { moved?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+async function closeTab(t: Tab, options: LetGoOptions = {}): Promise<boolean> {
   if (closingNow.has(t) || !tabs.includes(t)) return false;
   closingNow.add(t);
   try { return await letGo(t, options); } finally { closingNow.delete(t); }
 }
-async function letGo(t: Tab, { moved = false, quiet = false }: { moved?: boolean; quiet?: boolean }): Promise<boolean> {
+async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }: LetGoOptions): Promise<boolean> {
   if (moved) await t.keeping; else await settle(t);
   const unsaved = !moved && holdsUnsaved(t);
   // closing the last tab closes the window, and that keeps the document where it is
@@ -1578,12 +1580,13 @@ async function letGo(t: Tab, { moved = false, quiet = false }: { moved?: boolean
   const kept = unsaved && await shelve(t);
   if (unsaved && !kept && !(await askBeforeLosing(t))) return false;
   rememberPos(t);
-  if (moved && !t.path) clearTimeout(t.draftTimer); // the other window goes on with the same draft
+  if (moved && (keepDraft || !t.path)) clearTimeout(t.draftTimer); // the other window goes on with the same draft
   else if (kept) { clearTimeout(t.draftTimer); dropTabMeta(t.draftId); }
   else dropDraft(t);
   // a last snapshot so nothing typed is ever lost
   if (t.path && t.md !== t.lastSnap) api.historyAdd(t.path, t.md, 'auto').catch(() => {});
-  if (!moved && (t.path || t.md.trim())) closedStack.push({ draft: kept ? t.draftId : null, path: t.path, content: t.path ? null : t.md, index: tabs.indexOf(t), telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages });
+  const closed = !moved && (t.path || t.md.trim()) ? closedTabOf(t, kept) : null;
+  const before = sessionState();
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
   if (t.path) api.unwatch(t.path);
@@ -1593,9 +1596,10 @@ async function letGo(t: Tab, { moved = false, quiet = false }: { moved?: boolean
   if (split && (split.a === t.id || split.b === t.id)) split = null;
   if (!tabs.length) {
     if (moved) await newTab();
-    else { await persistNow().catch(() => {}); await api.closeNow(); return true; }
+    else { await persistNow().catch(() => {}); await api.closeNow({ session: { ...before, tabs: [] }, tab: closed }); return true; }
   } else if (activeId === t.id) activateTab(tabs[Math.min(i, tabs.length - 1)].id);
   else { renderTabs(); applySplit(); }
+  if (closed) void api.tabClosed(closed);
   saveSession();
   if (kept) { void renderRecent(); if (!quiet) announceShelved([t]); }
   return true;
@@ -1631,8 +1635,7 @@ function announceShelved(list: Tab[]): void {
 /** brings a closed document back into a tab */
 async function unshelve(id: DraftId): Promise<Tab | null> {
   const draft = await api.draftRead(id);
-  const at = closedStack.findIndex((c) => c.draft === id);
-  if (at >= 0) closedStack.splice(at, 1);
+  void api.forgetClosed([id]);
   if (!draft || !parseDraftAbout(draft.about).closed) { // brought back another way meanwhile, or dropped
     const back = tabs.find((t) => t.draftId === id);
     if (back) activateTab(back.id); else toast(tr('toast.unsavedGone'), 'info');
@@ -1679,15 +1682,54 @@ async function dropShelved(doc: Shelved): Promise<void> {
     void renderRecent();
   } }, 'info');
 }
-async function reopenClosed() {
-  const c = closedStack.pop();
-  if (!c) return;
-  if (c.draft) { await unshelve(c.draft); return; }
-  if (c.path) { await openPath(c.path); return; }
-  const t = await newTab({ content: c.content, index: Math.min(c.index, tabs.length) });
-  if (c.telegramId) linkToTelegram(t, c.telegramId, c.fromTelegram, c.lightImages);
+// ---------- Ctrl+Shift+T: closed tabs and windows ----------
+function closedTabOf(t: Tab, kept: boolean): ClosedTab {
+  const g = t.groupId ? groups.get(t.groupId) : null;
+  return {
+    draft: kept ? t.draftId : null, path: t.path, content: t.path ? null : t.md, title: t.title, index: tabs.indexOf(t),
+    mode: t.mode, align: t.align, group: g ? { id: g.id, name: g.name, color: g.color } : null,
+    telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages,
+  };
+}
+async function openClosedTab(c: ClosedTab): Promise<Tab | null> {
+  if (c.draft) return unshelve(c.draft);
+  if (c.path) return openPath(c.path);
+  const t = await newTab({ content: c.content ?? '', title: c.title ?? null });
+  if (c.telegramId) linkToTelegram(t, c.telegramId, !!c.fromTelegram, !!c.lightImages);
   if (!c.fromTelegram) t.baseline = '';
   contentChanged(t, t.md);
+  return t;
+}
+/** a closed tab comes back where it was: its place, its group and its view */
+async function reopenTab(raw: unknown): Promise<void> {
+  const c = parseClosedTab(raw);
+  if (!c) return;
+  const open = new Set(tabs);
+  const t = await openClosedTab(c);
+  if (!t || open.has(t)) return;
+  tabs.splice(tabs.indexOf(t), 1);
+  tabs.splice(Math.min(Math.max(c.index, 0), tabs.length), 0, t);
+  if (c.group) {
+    if (!groups.has(c.group.id)) groups.set(c.group.id, { ...c.group, collapsed: false });
+    t.groupId = c.group.id;
+  }
+  if (c.align) { t.align = c.align; applyTabDir(t); }
+  if (c.mode === 'source') setMode(t, 'source');
+  normalizeGroups(); renderTabs(); saveSessionSoon();
+}
+/** tabs handed over by other windows, one hand-over after the other */
+let receiving: Promise<void> = Promise.resolve();
+/** the window these documents came from opens again: they go back, with what was typed here since */
+async function giveBack(ids: readonly string[]): Promise<void> {
+  await receiving;
+  for (const t of tabs.filter((one) => one.draftId && ids.includes(one.draftId))) {
+    await t.keeping;
+    catchUp(t);
+    if (!needsDraft(t, textOf(t))) continue;
+    clearTimeout(t.draftTimer);
+    await api.draftSave(t.draftId, textOf(t), { ...draftAbout(t), title: t.title ?? undefined, align: t.align ?? undefined });
+    await closeTab(t, { moved: true, keepDraft: true });
+  }
 }
 
 function tabMenu(t, x, y) {
@@ -1712,7 +1754,7 @@ function tabMenu(t, x, y) {
     'sep',
     { icon: ICON.x, label: tr('common.close'), key: 'Ctrl+W', run: () => closeTab(t) },
     { icon: '', label: tr('tabs.closeOthers'), disabled: tabs.length < 2, run: () => closeTabs(tabs.filter((o) => o !== t)) },
-    { icon: '', label: tr('tabs.reopenClosed'), key: 'Ctrl+Shift+T', disabled: !closedStack.length, run: reopenClosed },
+    reopenMenuItem(),
     'sep',
     vtabsSwitch(),
     'sep',
@@ -1737,7 +1779,7 @@ const vtabsSwitch = () => ({ icon: ICON.vtabs, label: tr('settings.look.vertical
 function stripMenu(x, y) {
   showMenu([
     { icon: ICON.plusSquare, label: tr('menu.file.newTab'), key: 'Ctrl+T', run: () => newTab() },
-    { icon: '', label: tr('tabs.reopenClosed'), key: 'Ctrl+Shift+T', disabled: !closedStack.length, run: reopenClosed },
+    reopenMenuItem(),
     'sep',
     vtabsSwitch(),
   ], x, y);
@@ -3710,7 +3752,7 @@ const PAGE_WIDTHS: [width: number, labelKey: string][] = [[720, 'settings.font.n
 const AI_SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z"/></svg>';
 const KEY_LIST = [
   [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
-    ['keys.closeTab', 'Ctrl+W'], ['tabs.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
+    ['keys.closeTab', 'Ctrl+W'], ['keys.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
   [['keys.find', 'Ctrl+F'], ['find.replace', 'Ctrl+H'], ['context.copyPlain', 'Ctrl+Shift+C'], ['context.pastePlain', 'Ctrl+Shift+V'], ['editor.toolbar.strike', 'Alt+Shift+5'], ['keys.slashMenu', '/'], ['keys.openLink', 'Ctrl+Click'], ['status.sourceCode', 'Ctrl+/'], ['sidebar.title', 'Ctrl+Shift+L'],
     ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 2.1'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
 ];
@@ -5151,8 +5193,7 @@ function applyDraft(t: Tab, draft: FedoDraft): void {
   t.draftId = draft.id;
   if (fingerprint(t.diskContent) !== parseDraftAbout(draft.about).base) { clearTimeout(t.saveTimer); changedOutside.add(t); }
 }
-function saveSession() {
-  if (restoring) return Promise.resolve();
+function sessionState(): SessionWindow {
   const list = tabs.filter((t) => t.path || t.draftId).map((t) => ({
     ...(t.path ? { path: t.path } : null), ...(t.draftId ? { draft: t.draftId } : null), mode: t.mode, group: t.groupId || null, align: t.align || null,
   }));
@@ -5160,10 +5201,13 @@ function saveSession() {
   const a = active();
   const keyOf = (id) => { const x = tabById(id); return x ? x.path || x.draftId || null : null; };
   const sp = split && split.b != null && keyOf(split.a) && keyOf(split.b) ? { a: keyOf(split.a), b: keyOf(split.b), ratio: split.ratio, vert: !!split.vert, sync: !!split.sync } : null;
-  return api.setSession({
+  return {
     tabs: list, active: a ? a.path || a.draftId || null : null, split: sp,
     groups: [...groups.values()].filter((g) => used.has(g.id)),
-  });
+  };
+}
+function saveSession() {
+  return restoring ? Promise.resolve() : api.setSession(sessionState());
 }
 /**
  * Bring back this window's tabs from the last session. `drafts` are the unsaved documents on disk;
@@ -5273,7 +5317,7 @@ function onKey(e) {
     case 'KeyO': handled(); e.shiftKey ? openFolder() : openDialog(); break;
     case 'KeyS': handled(); if (e.altKey) saveAll(); else save(t, e.shiftKey); break;
     case 'KeyW': handled(); if (tabSel.size > 1) closeTabs(selectedTabs()); else if (t) closeTab(t); break;
-    case 'KeyT': handled(); if (e.shiftKey) reopenClosed(); else newTab(); break;
+    case 'KeyT': handled(); if (e.shiftKey) void api.reopenClosed(); else newTab(); break;
     case 'Slash': handled(); toggleSource(); break;
     case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
     case 'KeyF': handled(); openFind(); break;
@@ -5463,7 +5507,8 @@ async function closeWindow() {
   await persistNow();
   const unsaved = tabs.filter((t) => t.draftId && needsDraft(t, textOf(t)));
   if (unsaved.length) await api.leaveTabs(unsaved.map((t) => ({ ...tabPayload(t), draft: t.draftId })));
-  await api.closeNow();
+  const worthReopening = tabs.some((t) => t.path || textOf(t).trim());
+  await api.closeNow(worthReopening ? { session: sessionState() } : undefined);
 }
 async function askChangedOutside() {
   for (const t of changedOutside) {
@@ -5513,7 +5558,11 @@ export async function start() {
   if (api.onUpdateState) { api.onUpdateState((u) => onUpdateState(u)); api.updateState().then((u) => onUpdateState(u, true)).catch(() => {}); }
   onTelegramChange(onTelegramState);
   const telegramReady = startTelegram(openTelegramSettings, writeDraft);
-  api.onReceiveTab((p, at) => receiveTabs(p, at));
+  api.onReceiveTab((p, at) => { receiving = receiving.then(() => receiveTabs(p, at)).catch(() => {}); });
+  api.onReopenTab((tab) => { void reopenTab(tab); });
+  api.onGiveBack((request, ids) => { void giveBack(ids).catch(() => {}).finally(() => { void api.gaveBack(request); }); });
+  setClosedState(rd.closed);
+  api.onClosedState(setClosedState);
   api.onDragHover((p) => onDragHover(p));
   api.onMergeInto((m) => mergeInto(m));
   api.onDragDone(() => { windowDrag = false; document.body.classList.remove('tab-drop'); clearDropMarks(); });
@@ -5524,9 +5573,15 @@ export async function start() {
   const restore = rd && rd.payload && rd.payload.restore;
   if (restore) {
     // the main process hands each window its part of the last session
-    const drafts = await openDrafts();
+    const { reopened } = rd.payload;
+    // of a closed window, a document may also have been closed again in the window that kept it meanwhile
+    const drafts = reopened ? await api.draftList() : await openDrafts();
     await restoreWindow(restore, drafts, winRole === 'main' ? new Set(rd.payload.claimed || []) : null);
     if (winRole === 'main') forgetMissingDraftMeta(drafts);
+    if (reopened) {
+      for (const t of tabs) if (t.draftId && t.dirty) await writeDraft(t); // open again, so no longer among the closed ones
+      if (reopened.last) await reopenTab(reopened.last);
+    }
     // a window whose files are all gone does not come back empty
     if (winRole !== 'main' && !tabs.length) { await api.closeNow(); return; }
   } else if (winRole !== 'main') {

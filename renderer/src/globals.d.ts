@@ -50,7 +50,17 @@ interface FedoWindowInfo {
 }
 
 interface FedoApi {
-  closeNow(): Promise<void>;
+  /** `closed`: what Ctrl+Shift+T brings back; `tab` is the one whose closing closed the window. Nothing when its tabs went to another window */
+  closeNow(closed?: { session: import('./types.js').SessionWindow; tab?: unknown }): Promise<void>;
+  tabClosed(tab: unknown): Promise<void>;
+  reopenClosed(): Promise<void>;
+  /** these documents came back another way */
+  forgetClosed(drafts: string[]): Promise<void>;
+  onReopenTab: FedoListener<[tab: unknown]>;
+  onClosedState: FedoListener<[state: unknown]>;
+  /** a closed window comes back and wants its unsaved documents from the window that kept them */
+  onGiveBack: FedoListener<[request: number, drafts: string[]]>;
+  gaveBack(request: number): Promise<void>;
   newWindow(): Promise<void>;
   detach(payload: unknown, opts?: { x?: number; y?: number; alwaysOnTop?: boolean }): Promise<boolean>;
   toMain(payload: unknown): Promise<boolean>;
@@ -185,7 +195,7 @@ interface FedoApi {
   updateConfig(config: unknown): Promise<unknown>;
   onUpdateState: FedoListener<[state: import('./types.js').UpdateState]>;
   onOpenPath: FedoListener<[path: string]>;
-  ready(): Promise<{ files: string[]; role?: string; payload?: { restore?: import('./types.js').SessionWindow; claimed?: string[] }; alwaysOnTop?: boolean; dragging?: boolean }>;
+  ready(): Promise<{ files: string[]; role?: string; payload?: { restore?: import('./types.js').SessionWindow; claimed?: string[]; reopened?: { last: unknown } }; closed?: unknown; alwaysOnTop?: boolean; dragging?: boolean }>;
   reloadWindows(): Promise<unknown>;
   onUiLangChanged: FedoListener;
   onRequestClose: FedoListener;
