@@ -13,6 +13,8 @@ import './themes.css';
 import './style.css';
 import './chrome.css';
 import './blocks.css';
+import './shelf.css';
+import './telegram.css';
 
 import vazAr400 from '@fontsource/vazirmatn/files/vazirmatn-arabic-400-normal.woff2?url';
 import vazAr700 from '@fontsource/vazirmatn/files/vazirmatn-arabic-700-normal.woff2?url';

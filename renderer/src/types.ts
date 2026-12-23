@@ -1,5 +1,5 @@
 // Shapes shared by several modules. Types only: nothing here ends up in the bundle.
-import type { SaveMemory } from './save-memory.js';
+import type { SaveMemory, SavePlace } from './save-memory.js';
 import type { Crepe } from '@milkdown/crepe';
 import type { EditorView } from '@codemirror/view';
 import type { DEFAULTS } from './default-settings.js';
@@ -45,6 +45,7 @@ export type Settings = Omit<typeof DEFAULTS, 'recent' | 'locked' | 'positions' |
   themeRecent?: string[];
   welcomed?: boolean;
   zipPdf?: boolean;
+  lastSavePlace?: SavePlace;
 };
 
 export interface TabGroup {
@@ -83,6 +84,16 @@ export interface Tab {
   splitScroll?: number;
   lastKeyAt?: number;
   aiNames?: unknown;
+  /** «sync with Telegram» chosen while the document has no file */
+  syncOnSave?: boolean;
+  /** in Telegram but without a file on this computer: its id in the main process's list */
+  telegramId?: string;
+  /** it was opened from there or saved nowhere else: until it gets a file, saving it means updating its message */
+  fromTelegram?: boolean;
+  /** the save to Telegram in progress, or the last one */
+  keeping?: Promise<void>;
+  /** some of its pictures are the smaller copies Telegram had */
+  lightImages?: boolean;
 }
 
 export interface NewTabOptions {
@@ -101,6 +112,13 @@ export interface NewTabOptions {
 /** what the save dialog returns; only `native` is set when the system dialog was chosen */
 export interface SaveChoice {
   native?: boolean;
+  /** «Connect Telegram» was pressed instead */
+  connect?: boolean;
+  /** the name typed, without an extension */
+  name?: string;
+  /** whether the document goes to Telegram; missing when the window could not ask */
+  telegram?: boolean;
+  /** where the document itself was written; null when no folder was chosen, or only exports for it */
   path?: string | null;
   ext?: string | null;
   folder?: string;

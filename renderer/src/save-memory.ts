@@ -8,6 +8,9 @@ export interface SaveMemory extends ExportLook {
   zipPdf: boolean;
 }
 
+/** where the last new document went; the next one starts from there */
+export type SavePlace = 'folder' | 'telegram' | 'both';
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 
 /** What was stored for a file, or null when there is nothing usable (the settings file can be edited by hand). */

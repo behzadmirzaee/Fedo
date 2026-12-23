@@ -38,12 +38,12 @@ import { exportDocument } from './export.js';
 import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
 import type { ExportLook } from './export-options.js';
 import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
-import type { SaveMemory } from './save-memory.js';
+import type { SaveMemory, SavePlace } from './save-memory.js';
 import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
 import { closestFrom, isInside } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
-import type { GroupId } from './ids.js';
+import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
@@ -54,6 +54,16 @@ import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, 
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
+import { CLOUD_ICON, SEND_ICON, formerFolder, keepInTelegram, keptInTelegram, livesInTelegram, onTelegramChange, reportDraft, reportSaved, setTabSync, setTelegramEnabled, startTelegram, tabSynced, telegramConnected, telegramState, whenSettled, whileShown } from './telegram.js';
+import { fitTelegramInk } from './telegram-ink.js';
+import { createPlaces } from './save-places.js';
+import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
+import { telegramCardFoot, telegramSheet } from './telegram-sheet.js';
+import { fetchedNote, openTelegramList } from './telegram-open.js';
+import type { TelegramDoc } from './telegram-open.js';
+import { docKey, draftAbout, fingerprint, needsDraft, parseDraftAbout } from './drafts.js';
+import { backNote, dropButton, shelvedDocs, unsavedChip } from './shelf.js';
+import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
 
 const api = window.api;
@@ -129,6 +139,7 @@ function buildLayout() {
     el('span', { class: 'chip', id: 'st-sel' }),
     el('button', { class: 'chip', id: 'st-lock', title: tr('status.safeModeTip'), onclick: () => { const t = active(); if (t) setLocked(t, !t.locked); } }),
     el('button', { class: 'chip on', id: 'st-mode', title: tr('status.backToLiveTip'), onclick: toggleSource }, el('span', { class: 'ic', html: ICON.code }), el('span', {}, tr('status.sourceCode'))),
+    el('button', { class: 'chip', id: 'st-telegram', hidden: true, title: tr('telegram.name'), onclick: (e) => openSyncCard(e.currentTarget) }),
     el('span', { class: 'chip ok', id: 'st-saved' }),
     el('span', { class: 'grow' }),
     el('div', { class: 'dirseg', id: 'st-dir', role: 'radiogroup', 'aria-label': tr('status.docDirLabel') },
@@ -168,10 +179,10 @@ function buildLayout() {
     ai: { count: (t) => (t && t.crepe ? markCount(t) : 0), icon: () => aiIconHTML(settings), name: () => aiName(settings), render: (t, repaint) => marksPanel(t, repaint) },
     snapshotNow: async () => {
       const t = active();
-      if (!t || !t.path) { toast(tr('toast.saveDocFirst')); return false; }
+      if (!t || (!t.path && !t.md.trim())) { toast(tr('toast.docEmpty'), 'info'); return false; }
       const label = await modal({ title: tr('history.manualTitle'), text: tr('history.manualPrompt'), input: '', buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.save'), primary: true }] });
       if (label == null) return false;
-      const r = await api.historyAdd(t.path, t.md, 'manual', label.trim());
+      const r = await api.historyAdd(docKey(t), t.md, 'manual', label.trim());
       t.lastSnap = t.md; t.lastSnapTime = Date.now();
       toast(r.skipped ? tr('history.alreadySaved') : tr('history.versionSaved'));
       return true;
@@ -429,7 +440,7 @@ function editorHooks(t) {
       const { from, to, empty } = v.state.selection;
       showSelectionCount(empty ? '' : v.state.doc.textBetween(from, to, ' ', ' '));
       // after the editor has finished this update: the table bars follow the new selection
-      setTimeout(() => { if (t.crepe) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
+      setTimeout(() => { if (tabs.includes(t)) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
     },
     docId: () => t.path ?? String(t.draftId ?? t.id),
     resolveImage: (url) => resolveImage(t, url),
@@ -467,6 +478,7 @@ initFedora({
       src.groupId = g.id;
     }
     const t = await newTab({ ...opts, index: Math.max(0, tabs.indexOf(src)) + 1, group: src.groupId });
+    if (opts.content) { t.baseline = ''; contentChanged(t, t.md); } // made here and saved nowhere: closing Fedo must keep it
     normalizeGroups(); renderTabs(); saveSessionSoon();
     return t;
   },
@@ -544,8 +556,8 @@ function contentChanged(t, md) {
   t.dirty = t.md !== t.baseline;
   if (wasDirty !== t.dirty) { renderTabs(); updateTitle(); }
   if (t.id === activeId) { scheduleStatus(); scheduleOutline(); if (findOpen()) updateFindCount(); }
-  if (!t.path) scheduleDraft(t);
-  if (settings.autosave && t.path && t.dirty) {
+  scheduleDraft(t);
+  if (settings.autosave && t.dirty && (t.path || livesInTelegram(t))) {
     clearTimeout(t.saveTimer);
     t.saveTimer = setTimeout(() => save(t, false, true), 1500);
   }
@@ -553,10 +565,32 @@ function contentChanged(t, md) {
 
 function scheduleDraft(t) {
   clearTimeout(t.draftTimer);
-  t.draftTimer = setTimeout(() => {
-    if (t.path || !t.draftId) return;
-    if (t.md.trim() && t.dirty) api.draftSave(t.draftId, t.md); else api.draftDelete(t.draftId);
-  }, 800);
+  t.draftTimer = setTimeout(() => { writeDraft(t).catch(() => {}); }, 800);
+}
+/** the editor reports what was typed a moment later: saving or closing right after the last key must not miss it */
+const JUST_TYPED = 2000;
+function catchUp(t: Tab): void {
+  if (t.mode !== 'wysiwyg' || Date.now() - (t.lastKeyAt || 0) > JUST_TYPED) return;
+  const md = documentMarkdown(t.crepe);
+  if (md !== t.md) contentChanged(t, md);
+}
+/** the document's text as it stands on screen */
+const textOf = (t: Tab): string => (t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
+/** keep the unsaved text of a document beside the app's own files, or drop what was kept when nothing is unsaved */
+async function writeDraft(t: Tab) {
+  clearTimeout(t.draftTimer);
+  const text = textOf(t);
+  if (needsDraft(t, text)) {
+    if (!t.draftId) { t.draftId = newDraftId(); saveSessionSoon(); }
+    await api.draftSave(t.draftId, text, draftAbout(t));
+    if (t.path) return;
+    const known = t.telegramId;
+    await reportDraft(t, basename(suggestedName(t))).catch(() => {}); // the draft is safe on disk whatever happens here
+    if (t.draftId && t.telegramId !== known) await api.draftSave(t.draftId, text, draftAbout(t));
+  } else if (t.draftId) {
+    await api.draftDelete(t.draftId);
+    if (t.path) t.draftId = null;
+  }
 }
 function dropDraft(t) {
   clearTimeout(t.draftTimer);
@@ -656,7 +690,7 @@ function groupMenu(g, x, y) {
     { icon: ICON.plusSquare, label: tr('group.newDoc'), run: async () => { const t = await newTab(); setGroup(t, g.id); } },
     { icon: ICON.window, label: tr('group.moveToNewWindow'), run: () => detachTabs(members, false) },
     { icon: ICON.x, label: tr('group.ungroup'), run: () => { members.forEach((t) => { t.groupId = null; }); groups.delete(g.id); redraw(); } },
-    { icon: ICON.trash, label: tr('group.closeAll'), danger: true, run: async () => { for (const t of members) if (!(await closeTab(t))) break; } },
+    { icon: ICON.trash, label: tr('group.closeAll'), danger: true, run: () => closeTabs(members) },
   ], x, y);
 }
 /** open the group popover next to its chip (or the tab, for a group that was just made) */
@@ -688,21 +722,16 @@ function selectClick(t, e) {
   if (tabSel.size < 2) tabSel.clear();
   renderTabs();
 }
-/** close several tabs; unsaved ones are asked about once, for all of them */
-async function closeTabs(list) {
-  const dirty = list.filter((t) => t.dirty);
-  if (dirty.length) {
-    const r = await modal({
-      title: dirty.length === 1 ? tr('dialog.unsaved.saveOneTitle', { name: tabTitle(dirty[0]) }) : tr('dialog.unsaved.manyTitle', { n: fa(dirty.length) }),
-      text: tr('dialog.unsaved.loseChanges'),
-      buttons: [{ label: tr('common.dontSave'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: dirty.length > 1 ? tr('common.saveAll') : tr('common.save'), value: 'save', primary: true }],
-    });
-    if (!r) return false;
-    if (r === 'save') for (const t of dirty) if (!(await save(t))) return false;
-  }
+/** nothing is asked: what is not saved stays in Fedo */
+async function closeTabs(list: Tab[]): Promise<void> {
   tabSel.clear();
-  for (const t of list) if (!(await closeTab(t, { skipPrompt: true }))) return false;
-  return true;
+  for (const t of list) await settle(t);
+  const unsaved = list.filter(holdsUnsaved);
+  for (const t of list) if (!unsaved.includes(t)) await closeTab(t);
+  if (unsaved.length && unsaved.length === tabs.length) { await requestClose(); return; }
+  const kept: Tab[] = [];
+  for (const t of unsaved) if (await closeTab(t, { quiet: true })) kept.push(t);
+  announceShelved(kept);
 }
 /** the first item of the menu for exactly two selected tabs: show them side by side, or separate them */
 function pairMenuItem(list: Tab[]) {
@@ -738,6 +767,9 @@ function multiTabMenu(list, x, y) {
     'sep',
     { icon: ICON.x, label: tr('tabs.closeN', { n: fa(n) }), key: 'Ctrl+W', run: () => closeTabs(list) },
     { icon: '', label: tr('tabs.closeOthers'), disabled: n >= tabs.length, run: () => closeTabs(tabs.filter((t) => !list.includes(t))) },
+    telegramConnected() ? 'sep' : null,
+    telegramConnected() ? { icon: SEND_ICON, label: tr('telegram.menu.sync'), switch: () => list.every(tabSynced),
+      run: async () => { const on = !list.every(tabSynced); for (const t of list) await setTabSync(t, on); } } : null,
     'sep',
     { icon: '', label: tr('tabs.deselect'), key: 'Esc', run: clearTabSel },
   ], x, y);
@@ -754,7 +786,7 @@ function tabNode(t, vertical) {
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
     el('span', { class: 't-title', dir: bidi(tabTitle(t)) }, tabTitle(t)),
-    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, close);
+    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
     // Ctrl / Shift + click: build a selection of tabs, without switching documents
@@ -818,7 +850,10 @@ async function commitRename(t, value, ext) {
   const name = cleanName(value || '');
   if (!t.path) {
     const next = name || null;
-    if (next !== (t.title || null)) { t.title = next; saveTabMeta(t); }
+    if (next !== (t.title || null)) {
+      t.title = next; saveTabMeta(t);
+      if (livesInTelegram(t) && !t.dirty) void saveToTelegram(t, 'quietly'); else if (t.telegramId) scheduleDraft(t);
+    }
     renderTabs(); updateTitle();
     return;
   }
@@ -840,10 +875,12 @@ async function commitRename(t, value, ext) {
   api.watch(target);
   api.historyMove(old, target).catch(() => {});
   api.aiMarksMove(old, target).catch(() => {});
+  api.tgMoved(old, target).catch(() => {});
   settings.positions = withMovedKey(settings.positions, posKey(old), posKey(target));
   settings.saveMemory = withMovedKey(settings.saveMemory, posKey(old), posKey(target));
   settings.recent = (settings.recent || []).map((x) => (samePath(x.path, old) ? { ...x, path: target } : x));
   persistSettings();
+  if (t.draftId) scheduleDraft(t); // the draft follows the file to its new name
   renderTabs(); updateTitle(); saveSessionSoon();
   if (settings.sidebar) renderTree(true);
   toast(tr('toast.fileRenamed'), 'ok');
@@ -896,7 +933,7 @@ async function tearOff(e) {
     windowDrag = true;
     tabSel.clear();
     await api.dragDetach(list.map(tabPayload), { x: e.screenX, y: e.screenY, vertical });
-    for (const t of list) await closeTab(t, { skipPrompt: true, moved: true });
+    for (const t of list) await closeTab(t, { moved: true });
   } else {
     // the only tab: the whole window moves with it
     windowDrag = true;
@@ -1097,6 +1134,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   if (nodes.length === tabs.length && !(t.groupId && groups.get(t.groupId)?.collapsed)) {
     nodes.forEach((n) => n.classList.toggle('active', Number(n.dataset.id) === id));
     document.querySelector('#vtabs-list .tab.active')?.scrollIntoView({ block: 'nearest' });
+    paintTabMarks();
     markCrowding();
   } else renderTabs();
   updateTitle();
@@ -1508,24 +1546,38 @@ function showSplitDrop(z) {
   ov.querySelector('.sd-t').textContent = z.leftHalf ? tr('split.dropLeft') : tr('split.dropRight');
 }
 
-async function closeTab(t, { skipPrompt = false, moved = false } = {}) {
-  if (t.dirty && !skipPrompt) {
-    if (t.asking) return false; // its «save changes?» dialog is already open
-    activateTab(t.id);
-    t.asking = true;
-    const r = await modal({
-      title: tr('dialog.unsaved.saveOneTitle', { name: tabTitle(t) }),
-      text: tr('dialog.unsaved.loseChanges'),
-      buttons: [{ label: tr('common.dontSave'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('common.save'), value: 'save', primary: true }],
-    }).finally(() => { t.asking = false; });
-    if (!r) return false;
-    if (r === 'save' && !(await save(t))) return false;
-  }
+/** whether closing the tab now would lose something */
+const holdsUnsaved = (t: Tab): boolean => t.dirty && needsDraft(t, textOf(t));
+/** before a tab closes: a save that is under way finishes, and with autosave on the last changes are saved now, not in a moment */
+async function settle(t: Tab): Promise<void> {
+  await t.keeping;
+  catchUp(t);
+  if (settings.autosave && t.dirty && (t.path || livesInTelegram(t))) await save(t, false, true);
+}
+const closingNow = new WeakSet<Tab>();
+/**
+ * Nothing is asked: what is not saved waits under «recent».
+ * @param options `moved`: another window has it now; `quiet`: the caller says what happened
+ */
+async function closeTab(t: Tab, options: { moved?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+  if (closingNow.has(t) || !tabs.includes(t)) return false;
+  closingNow.add(t);
+  try { return await letGo(t, options); } finally { closingNow.delete(t); }
+}
+async function letGo(t: Tab, { moved = false, quiet = false }: { moved?: boolean; quiet?: boolean }): Promise<boolean> {
+  if (moved) await t.keeping; else await settle(t);
+  const unsaved = !moved && holdsUnsaved(t);
+  // closing the last tab closes the window, and that keeps the document where it is
+  if (unsaved && tabs.length === 1) { await requestClose(); return true; }
+  const kept = unsaved && await shelve(t);
+  if (unsaved && !kept && !(await askBeforeLosing(t))) return false;
   rememberPos(t);
-  dropDraft(t);
+  if (moved && !t.path) clearTimeout(t.draftTimer); // the other window goes on with the same draft
+  else if (kept) { clearTimeout(t.draftTimer); dropTabMeta(t.draftId); }
+  else dropDraft(t);
   // a last snapshot so nothing typed is ever lost
   if (t.path && t.md !== t.lastSnap) api.historyAdd(t.path, t.md, 'auto').catch(() => {});
-  if (!moved && (t.path || t.md.trim())) closedStack.push({ path: t.path, content: t.path ? null : t.md, index: tabs.indexOf(t) });
+  if (!moved && (t.path || t.md.trim())) closedStack.push({ draft: kept ? t.draftId : null, path: t.path, content: t.path ? null : t.md, index: tabs.indexOf(t), telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages });
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
   if (t.path) api.unwatch(t.path);
@@ -1539,13 +1591,97 @@ async function closeTab(t, { skipPrompt = false, moved = false } = {}) {
   } else if (activeId === t.id) activateTab(tabs[Math.min(i, tabs.length - 1)].id);
   else { renderTabs(); applySplit(); }
   saveSession();
+  if (kept) { void renderRecent(); if (!quiet) announceShelved([t]); }
   return true;
+}
+/** only when its text could not be kept (the disk is full, …) */
+async function askBeforeLosing(t: Tab): Promise<boolean> {
+  activateTab(t.id);
+  const r = await modal({
+    title: tr('dialog.unsaved.saveOneTitle', { name: tabTitle(t) }),
+    text: tr('dialog.unsaved.loseChanges'),
+    buttons: [{ label: tr('common.dontSave'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('common.save'), value: 'save', primary: true }],
+  });
+  return r === 'discard' || (r === 'save' && save(t));
+}
+
+// ---------- tabs closed with unsaved work ----------
+async function shelve(t: Tab): Promise<boolean> {
+  try {
+    await writeDraft(t);
+    await api.draftSave(t.draftId, textOf(t), { ...draftAbout(t), closed: Date.now(), name: nameOnly(fileNameOf(t)), title: t.title ?? undefined, align: t.align ?? undefined });
+    return true;
+  } catch { return false; }
+}
+let closedToast: HTMLElement | null = null;
+function announceShelved(list: Tab[]): void {
+  const [first] = list;
+  if (!first) return;
+  const text = list.length > 1 ? tr('toast.closedMany', { n: fa(list.length), days: fa(30) })
+    : tr(first.path ? 'toast.closedWithChanges' : 'toast.closedUnsaved', { name: first.path ? basename(first.path) : nameOnly(fileNameOf(first)), days: fa(30) });
+  const ids = list.map((t) => t.draftId);
+  closedToast = toast(text, 7000, { label: tr('common.restore'), run: async () => { for (const id of ids) await unshelve(id); } }, 'info');
+}
+/** brings a closed document back into a tab */
+async function unshelve(id: DraftId): Promise<Tab | null> {
+  const draft = await api.draftRead(id);
+  const at = closedStack.findIndex((c) => c.draft === id);
+  if (at >= 0) closedStack.splice(at, 1);
+  if (!draft || !parseDraftAbout(draft.about).closed) { // brought back another way meanwhile, or dropped
+    const back = tabs.find((t) => t.draftId === id);
+    if (back) activateTab(back.id); else toast(tr('toast.unsavedGone'), 'info');
+    void renderRecent();
+    return back ?? null;
+  }
+  const cur = active();
+  const blank = cur && !cur.path && !cur.md.trim() ? cur : null;
+  const t = await openDraft(draft);
+  if (!t) return null;
+  closedToast?.remove();
+  await writeDraft(t); // it is open again, so no longer among the closed ones
+  activateTab(t.id);
+  if (blank && blank !== t) await closeTab(blank);
+  void renderRecent();
+  void askChangedOutside();
+  return t;
+}
+/** a file is opened whose tab was closed with unsaved changes: they come back with it */
+async function bringChangesBack(t: Tab): Promise<void> {
+  const left = (await shelvedDocs()).find((x) => samePath(x.path, t.path));
+  const draft = left ? await api.draftRead(left.id) : null;
+  if (!draft || t.dirty) return;
+  applyDraft(t, draft);
+  if (!t.dirty) return;
+  await writeDraft(t);
+  t.pane.prepend(backNote(() => { void backToFile(t); }));
+  closedToast?.remove();
+  void renderRecent();
+  void askChangedOutside();
+}
+async function backToFile(t: Tab): Promise<void> {
+  await api.historyAdd(t.path, t.md, 'auto');
+  setContent(t, t.diskContent, { asSaved: true });
+  dropDraft(t);
+}
+async function dropShelved(doc: Shelved): Promise<void> {
+  const draft = await api.draftRead(doc.id);
+  await api.draftDelete(doc.id);
+  void renderRecent();
+  if (!draft) return;
+  toast(tr(doc.path ? 'toast.changesDropped' : 'toast.docDropped', { name: doc.name }), 6000, { label: tr('common.restore'), run: async () => {
+    await api.draftSave(doc.id, draft.content, draft.about);
+    void renderRecent();
+  } }, 'info');
 }
 async function reopenClosed() {
   const c = closedStack.pop();
   if (!c) return;
-  if (c.path) await openPath(c.path);
-  else await newTab({ content: c.content, index: Math.min(c.index, tabs.length) });
+  if (c.draft) { await unshelve(c.draft); return; }
+  if (c.path) { await openPath(c.path); return; }
+  const t = await newTab({ content: c.content, index: Math.min(c.index, tabs.length) });
+  if (c.telegramId) linkToTelegram(t, c.telegramId, c.fromTelegram, c.lightImages);
+  if (!c.fromTelegram) t.baseline = '';
+  contentChanged(t, t.md);
 }
 
 function tabMenu(t, x, y) {
@@ -1569,7 +1705,7 @@ function tabMenu(t, x, y) {
     winRole !== 'main' && !onTop() ? { icon: '', label: tr('tabs.returnToMain'), run: () => sendTabsToMain([t]) } : null,
     'sep',
     { icon: ICON.x, label: tr('common.close'), key: 'Ctrl+W', run: () => closeTab(t) },
-    { icon: '', label: tr('tabs.closeOthers'), disabled: tabs.length < 2, run: async () => { for (const o of tabs.filter((o) => o !== t)) if (!(await closeTab(o))) break; } },
+    { icon: '', label: tr('tabs.closeOthers'), disabled: tabs.length < 2, run: () => closeTabs(tabs.filter((o) => o !== t)) },
     { icon: '', label: tr('tabs.reopenClosed'), key: 'Ctrl+Shift+T', disabled: !closedStack.length, run: reopenClosed },
     'sep',
     vtabsSwitch(),
@@ -1577,30 +1713,17 @@ function tabMenu(t, x, y) {
     { icon: ICON.folder, label: tr('file.showInFolder'), disabled: !t.path, run: () => api.reveal(t.path) },
     { icon: ICON.file, label: tr('file.copyFile'), run: () => copyFileToClipboard(t) },
     { icon: ICON.copy, label: tr('file.copyPath'), disabled: !t.path, run: () => { navigator.clipboard.writeText(t.path); toast(tr('toast.pathCopied'), 'ok'); } },
+    telegramConnected() ? { icon: SEND_ICON, label: tr('telegram.menu.sync'), switch: () => tabSynced(t), run: () => setTabSync(t, !tabSynced(t)) } : null,
   ], x, y);
 }
 
-/** the saved file itself goes on the clipboard (paste it into a folder, a chat, an email) */
-// The copy is the file on disk: with unsaved changes (or no file yet) ask first, so nobody sends an
-// outdated file without knowing it. «کپی نسخه‌ی قبلی» copies the disk version as it is.
-async function copyFileToClipboard(t) {
-  let saved = false;
-  if (!t.path || t.dirty) {
-    const r = await modal(!t.path ? {
-      title: tr('file.copyUntitledTitle'), text: tr('file.copyUntitledText'),
-      buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('file.copySaveAndCopyAsk'), value: 'save', primary: true }],
-    } : {
-      title: tr('file.copyDirtyTitle', { name: tabTitle(t) }), text: tr('file.copyDirtyText'),
-      buttons: [{ label: tr('file.copyPrevious'), value: 'old', aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('file.copySaveAndCopy'), value: 'save', primary: true }],
-    });
-    if (!r) return;
-    if (r === 'save') {
-      if (!(await save(t)) || !t.path) return; // a failed save shows its own error; nothing is copied
-      saved = true;
-    }
-  }
-  if (!(await api.copyFile(t.path))) { toast(tr('toast.copyFileFailed'), 'err'); return; }
-  toast(saved ? tr('toast.fileSavedCopied') : t.dirty ? tr('toast.fileCopiedDirty') : tr('toast.fileCopied'), 'ok');
+/** the document goes on the clipboard as a file (paste it into a folder, a chat, an email), as it stands on screen, saved or not */
+async function copyFileToClipboard(t: Tab) {
+  catchUp(t);
+  const text = textOf(t);
+  if (!t.path && !text.trim()) { toast(tr('toast.docEmpty'), 'info'); return; }
+  const onDisk = !!t.path && !t.dirty && await api.copyFile(t.path);
+  if (onDisk || await api.copyTextFile(fileNameOf(t), text)) toast(tr('toast.fileCopied'), 'ok'); else toast(tr('toast.copyFileFailed'), 'err');
 }
 
 const vtabsSwitch = () => ({ icon: ICON.vtabs, label: tr('settings.look.verticalTabs'), switch: () => !!settings.verticalTabs, run: () => updateSettings({ verticalTabs: !settings.verticalTabs }) });
@@ -1906,15 +2029,15 @@ async function copyWholeDoc() {
 // ---------- moving tabs between windows ----------
 let winRole = 'main';
 function tabPayload(t) {
-  const content = t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md;
+  const content = textOf(t);
   const g = t.groupId ? groups.get(t.groupId) : null;
-  return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null };
+  return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null, telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages, syncOnSave: t.syncOnSave, own: t.path ? null : t.draftId };
 }
 async function detachTabs(list, alwaysOnTop, at?) {
   if (!list.length) return;
   const ok = await api.detach(list.map(tabPayload), { alwaysOnTop, ...(at || {}) });
   if (!ok) return;
-  for (const t of list) await closeTab(t, { skipPrompt: true, moved: true });
+  for (const t of list) await closeTab(t, { moved: true });
   if (winRole !== 'main' && tabs.length === 1 && !tabs[0].path && !tabs[0].md.trim()) api.closeNow();
 }
 /** this whole window was dropped onto another window's tab bar: hand every tab over and close */
@@ -1922,14 +2045,14 @@ async function mergeInto(m) {
   const list = [...tabs];
   const ok = await api.sendTo(m.target, list.map(tabPayload), m.at);
   if (!ok) { toast(tr('toast.targetWinNotFound')); return; }
-  for (const t of list) { dropDraft(t); if (t.path) api.unwatch(t.path); }
+  for (const t of list) if (t.path) { dropDraft(t); api.unwatch(t.path); } else clearTimeout(t.draftTimer);
   tabs.length = 0;
   await api.closeNow();
 }
 async function sendTabsToMain(list) {
   const ok = await api.toMain(list.map(tabPayload));
   if (!ok) { toast(tr('toast.mainWinNotFound')); return; }
-  for (const t of list) await closeTab(t, { skipPrompt: true, moved: true });
+  for (const t of list) await closeTab(t, { moved: true });
   if (!tabs.length || (tabs.length === 1 && !tabs[0].path && !tabs[0].md.trim())) api.closeNow();
 }
 /** tabs handed over by another window; `at` (window coordinates) is where they were dropped on the tab bar */
@@ -1940,15 +2063,20 @@ async function receiveTabs(payloads, at?) {
   document.body.classList.remove('tab-drop');
   for (const p of payloads || []) {
     let t;
-    if (p.path) {
-      t = await openPath(p.path);
-      if (t && p.dirty && p.content !== t.md) setContent(t, p.content);
+    if (p.path) t = await openPath(p.path);
+    if (t && p.draft && t.dirty && p.content !== t.md) t = null; // this window has its own changes to the same file
+    if (t) {
+      if (p.dirty && p.content !== t.md) setContent(t, p.content);
+      if (p.draft && t.dirty) t.draftId = p.draft;
     } else {
-      t = await newTab({ content: p.content, title: p.title, align: p.align });
-      t.baseline = '';
-      t.dirty = !!p.content.trim();
+      t = await newTab({ content: p.content, title: p.title || (p.path ? nameOnly(p.path) : null), align: p.align, draftId: p.draft ?? p.own });
+      if (p.syncOnSave != null) t.syncOnSave = p.syncOnSave;
+      if (p.telegramId) linkToTelegram(t, p.telegramId, p.fromTelegram, p.lightImages);
+      if (!p.telegramId || p.dirty) t.baseline = '';
+      t.dirty = t.md !== t.baseline;
       contentChanged(t, t.md);
       saveTabMeta(t);
+      void loadMarks(t);
     }
     if (!t) continue;
     if (p.align && t.align !== p.align) { t.align = p.align; applyTabDir(t); }
@@ -1969,6 +2097,8 @@ async function receiveTabs(payloads, at?) {
     }
   }
   renderTabs();
+  const left = (payloads || []).filter((p) => p.draft).length;
+  if (left) { saveSession(); toast(tr('toast.unsavedMoved', { n: fa(left) }), 5000, null, 'info'); }
 }
 // ---------- always on top ----------
 const onTop = () => document.body.classList.contains('on-top');
@@ -2005,7 +2135,7 @@ function togglePin() { return onTop() ? unpinWindow() : pinTab(); }
 // files
 // ======================================================================
 const LARGE_FILE_CHARS = 400000;
-async function openPath(p, { activate = true, group = null } = {}) {
+async function openPath(p, { activate = true, group = null, changes = true } = {}) {
   const existing = tabs.find((t) => samePath(t.path, p));
   if (existing) { if (activate) activateTab(existing.id); return existing; }
   let file;
@@ -2029,9 +2159,11 @@ async function openPath(p, { activate = true, group = null } = {}) {
   t.diskContent = file.content;
   restorePos(t);
   if (settings.locked.includes(posKey(p))) setLocked(t, true, true);
-  if (reuse) await closeTab(reuse, { skipPrompt: true });
+  if (reuse) await closeTab(reuse);
   api.historyAdd(p, t.md, 'open').catch(() => {});
+  if (telegramConnected()) api.tgOpened(p).catch(() => {});
   addRecent(p);
+  if (changes) await bringChangesBack(t);
   return t;
 }
 async function openDialog() {
@@ -2044,6 +2176,8 @@ function suggestedName(t) {
   const first = (t.md.match(/^#{1,6}\s+(.+)$/m) || t.md.match(/^\s*(\S.{0,60})/m) || [])[1] || tr('doc.untitled');
   return first.replace(/[\\/:*?"<>|#]+/g, '').trim().slice(0, 60) + '.md';
 }
+/** the name the document has, or would have, as a file */
+const fileNameOf = (t: Tab): string => (!t.path && t.title ? `${cleanName(t.title)}.md` : basename(suggestedName(t)));
 export const DEFAULT_NAME_PRESETS = ['note', 'prompt', 'report', 'meeting', 'idea'];
 const SAVE_FORMATS = [
   { ext: 'md', label: 'Markdown', sub: '.md', tag: 'MD', color: '#0066DD' },
@@ -2152,9 +2286,15 @@ async function editNamePresets() {
 const SAVE_KINDS = new Set(['md', 'txt']);
 /** the format the document itself is kept in */
 const documentFormat = (t: Tab): string => (/\.txt$/i.test(t.path ?? `.${settings.defaultExt}`) ? 'txt' : 'md');
+/** where the save window starts from: the last choice for a new document, unless this one is in Telegram already or was kept out of it */
+function startPlace(t: Tab, as: boolean): SavePlace {
+  const last = settings.lastSavePlace ?? 'folder';
+  if (tabSynced(t)) return last === 'telegram' && !as ? 'telegram' : 'both';
+  return t.path || t.syncOnSave === false ? 'folder' : last;
+}
 /**
  * Fedo's own save window: name, ready-made names, time stamp, folder and one or more formats.
- * Resolves to { path, ext, folder, copies: [path], exports: [{ kind, path }] } or null.
+ * Resolves to { path, ext, folder, copies: [path], exports: [{ kind, path }], telegram } or null.
  * `path` is where the document itself now lives (Markdown or plain text); null when only exports were chosen.
  */
 function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
@@ -2164,7 +2304,6 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     let stamp = STAMP_RE.test(cur);
     cur = cur.replace(STAMP_RE, '');
     const stampText = timeStamp();
-    let folder = t.path ? dirname(t.path) : settings.lastSaveDir || appInfo.documents || '';
     const imgs = docImages(t);
     const formats = SAVE_FORMATS.filter((f) => !f.needsImages || imgs.length);
     const picked = new Set(offeredFormats(memory, formats.map((f) => f.ext), documentFormat(t)));
@@ -2223,29 +2362,12 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     };
     renderChips();
 
-    const folderTxt = el('span', { class: 'sv-path', dir: 'ltr', title: folder }, folder || tr('save.notSelected'));
-    // Desktop and Documents one click away; the one the file goes to now is marked
-    const QUICK = [
-      { name: 'Desktop', path: appInfo.desktop, icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 21h9M12 17v4M6.8 3h10.4C19.9 3 21.5 4.6 21.5 7.3v5.4c0 2.7-1.6 4.3-4.3 4.3H6.8C4.1 17 2.5 15.4 2.5 12.7V7.3C2.5 4.6 4.1 3 6.8 3z"/></svg>' },
-      { name: 'Documents', path: appInfo.documents, icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.7 16.2H8.5M15.7 12H8.5M11.3 7.9H8.5M15.9 2.75H8.1C5.3 2.75 3.75 4.4 3.75 7.2v9.6c0 2.9 1.55 4.45 4.35 4.45h7.8c2.8 0 4.35-1.55 4.35-4.45V7.2c0-2.8-1.55-4.45-4.35-4.45z"/></svg>' },
-    ].filter((q) => q.path);
-    const quickRow = el('div', { class: 'sv-quick', dir: 'ltr' });
-    const setFolder = (d) => {
-      folder = d; folderTxt.textContent = d; folderTxt.title = d;
-      for (const b of quickRow.querySelectorAll<HTMLElement>(':scope > *')) {
-        const on = samePath(b.dataset.path, d);
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      }
-      paint();
-    };
-    for (const q of QUICK) {
-      quickRow.append(el('button', { class: 'sv-q', type: 'button', 'data-path': q.path, title: q.path, onclick: () => setFolder(q.path) },
-        el('span', { class: 'qi', html: q.icon }), el('span', {}, q.name), el('span', { class: 'ck', html: ICON.check })));
-    }
-    for (const b of quickRow.querySelectorAll<HTMLElement>(':scope > *')) { const on = samePath(b.dataset.path, folder); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    const folderRow = el('div', {}, el('div', { class: 'sv-folder', dir: 'ltr' }, el('span', { class: 'ic', html: ICON.folder }), folderTxt,
-      el('button', { class: 'hb', onclick: async () => { const d = await api.openFolderDialog(); if (d) setFolder(d); } }, tr('save.changeFolder'))), quickRow);
+    const places = createPlaces({
+      folder: t.path ? dirname(t.path) : formerFolder(t) || settings.lastSaveDir || appInfo.documents || '',
+      desktop: appInfo.desktop, documents: appInfo.documents,
+      place: startPlace(t, as), needsFolder: !!t.path,
+      changed: () => paint(), connect: () => done({ connect: true }),
+    });
 
     const fmts = el('div', { class: 'sv-formats', role: 'group', 'aria-label': tr('save.formatsLabel'), style: `--n:${formats.length}` });
     for (const f of formats) {
@@ -2316,17 +2438,31 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       pdfSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === layout.v));
       const n = picked.size;
       const docKind = order().find((x) => SAVE_KINDS.has(x));
-      okBtn.textContent = n > 1 ? tr('save.saveNFiles', { n: fa(n) }) : docKind ? tr('common.save') : picked.has('zip') ? tr('save.zip.make') : tr('save.exportBtn');
-      summary.textContent = !docKind ? tr('save.exportOnlySummary')
+      const toTelegram = places.toTelegram();
+      const kept = !!docKind || (toTelegram && !t.path);
+      okBtn.textContent = n > 1 ? tr('save.saveNFiles', { n: fa(n) }) : kept ? tr('common.save') : picked.has('zip') ? tr('save.zip.make') : tr('save.exportBtn');
+      summary.textContent = !kept ? tr('save.exportOnlySummary') : !docKind ? tr('save.exportAndTelegram')
         : n > 1 ? tr('save.withMoreSummary', { fmt: docKind === 'md' ? 'Markdown' : tr('save.format.txt'), n: fa(n - 1) }) : '';
-      summary.classList.toggle('w', !docKind);
+      summary.classList.toggle('w', !kept);
+      // Telegram alone gets the Markdown; the formats chosen for a folder are kept for when one is chosen again
+      const noFolder = !places.toFolder();
+      fmtHint.textContent = noFolder ? tr('save.telegramFormat') : imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint');
+      if (noFolder) {
+        fmts.querySelectorAll<HTMLButtonElement>('.sv-fmt').forEach((b) => { const on = b.dataset.ext === 'md'; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+        optsBox.hidden = true;
+        okBtn.textContent = tr('save.toTelegram');
+        summary.textContent = tr('save.noFile');
+        summary.classList.remove('w');
+      }
+      fmts.querySelectorAll<HTMLButtonElement>('.sv-fmt').forEach((b) => { b.disabled = noFolder && b.dataset.ext !== 'md'; });
       paintTaken();
-      okBtn.disabled = !cleanName(inp.value) || !folder;
+      okBtn.disabled = !cleanName(inp.value) || (!noFolder && !places.folder());
       checkTaken();
     }
     const targets = () => {
       const name = fullName();
-      if (!name || !folder) return [];
+      const folder = places.folder();
+      if (!name || !folder || !places.toFolder()) return [];
       const sep = folder.includes('\\') ? '\\' : '/';
       return order().map((x) => folder.replace(/[\\/]+$/, '') + sep + name + '.' + x).filter((p) => !samePath(p, t.path));
     };
@@ -2361,7 +2497,11 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     const submit = () => {
       const name = fullName();
-      if (!name || !folder) return;
+      const folder = places.folder();
+      const telegram = telegramConnected() ? places.toTelegram() : undefined;
+      if (!name) return;
+      if (!places.toFolder()) { done({ path: null, name, telegram, copies: [], exports: [] }); return; }
+      if (!folder) return;
       const sep = folder.includes('\\') ? '\\' : '/';
       const at = (x) => folder.replace(/[\\/]+$/, '') + sep + name + '.' + x;
       const list = order();
@@ -2371,7 +2511,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       if (theme.v !== look.theme) settings.exportTheme = theme.v;
       if (zip.pdf !== zipPdfAtStart) settings.zipPdf = zip.pdf;
       done({
-        path: docKind ? at(docKind) : null, ext: docKind, folder,
+        path: docKind ? at(docKind) : null, ext: docKind, folder, name, telegram,
         copies: list.filter((x) => SAVE_KINDS.has(x) && x !== docKind).map(at),
         exports: list.filter((x) => !SAVE_KINDS.has(x)).map((kind) => ({ kind, path: at(kind), pdf: kind === 'zip' ? zip.pdf : undefined })),
         memory: { formats: list, layout: layout.v, theme: theme.v, zipPdf: zip.pdf },
@@ -2384,13 +2524,14 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
       if (e.key === 'Enter' && document.activeElement === inp) { e.preventDefault(); e.stopPropagation(); submit(); }
     };
+    const fmtHint = el('span', { class: 'sv-hint' });
     const lbl = (text, extra?) => el('div', { class: 'sv-label' }, el('span', {}, text), extra || null);
     const box = el('div', { class: 'modal save-modal', dir: langDir(), role: 'dialog', 'aria-label': as ? tr('menu.file.saveAs') : tr('common.save') },
       el('div', { class: 'm-body' },
         el('h3', {}, as ? tr('menu.file.saveAs') : tr('save.docTitle')),
         el('div', { class: 'sv-block' }, lbl(tr('save.fileName')), nameBox, existsWarn, chips),
-        el('div', { class: 'sv-block' }, lbl(tr('save.folder'), el('button', { class: 'sv-link', title: tr('save.nativeDialogTip'), onclick: () => done({ native: true }) }, tr('save.nativeDialog'))), folderRow),
-        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, optsBox)),
+        el('div', { class: 'sv-block' }, lbl(tr(telegramState().enabled ? 'save.places' : 'save.folder'), el('button', { class: 'sv-link', title: tr('save.nativeDialogTip'), onclick: () => done({ native: true }) }, tr('save.nativeDialog'))), places.node),
+        el('div', { class: 'sv-block' }, lbl(tr('save.format'), fmtHint), fmts, optsBox)),
       el('div', { class: 'row' }, summary, el('button', { class: 'btn', onclick: () => done(null) }, tr('common.cancel')), okBtn));
     const ov = el('div', { class: 'overlay' }, box);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
@@ -2445,6 +2586,7 @@ async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
     const r = await saveModal(t, as, memory);
     if (!r) return null;
     memory = r.memory ?? memory;
+    if (r.connect) { openTelegramSettings(); return null; }
     if (r.native) { const p = await api.saveDialog(suggestedName(t)); return p ? { path: p, ext: /\.txt$/i.test(p) ? 'txt' : 'md', copies: [], exports: [] } : null; }
     const all = [r.path, ...r.copies, ...r.exports.map((x) => x.path)].filter(Boolean);
     const taken = [];
@@ -2462,7 +2604,8 @@ async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
     }
     const file = r.path ?? t.path;
     if (file && r.memory) settings.saveMemory = withNewest(settings.saveMemory, posKey(file), r.memory, FILE_MEMORY_MAX);
-    updateSettings({ lastSaveDir: r.folder });
+    const lastSavePlace: SavePlace = !r.folder ? 'telegram' : r.telegram ? 'both' : 'folder';
+    updateSettings({ ...(r.folder ? { lastSaveDir: r.folder } : null), ...(r.telegram !== undefined && !t.path ? { lastSavePlace } : null) });
     return r;
   }
 }
@@ -2489,7 +2632,7 @@ const fileActions = (p, { open = false } = {}) => [
 const fmtOf = (p) => (p.match(/\.([^.\\/]+)$/) || ['', ''])[1].toUpperCase();
 const andList = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(tr('common.listSep')) + tr('common.listAnd') + xs[xs.length - 1]);
 /** a document saved through the save window (first save, save as), with any extra formats made alongside */
-function announceSave(docPath, others = [], failed = 0) {
+function announceSave(docPath, others = [], failed = 0, toTelegram = false) {
   const parts = [];
   if (others.length) parts.push(tr('save.alongWith', { list: andList([...new Set(others.map(fmtOf))]) }));
   if (failed) parts.push(tr('save.failedCount', { n: fa(failed) }));
@@ -2498,6 +2641,7 @@ function announceSave(docPath, others = [], failed = 0) {
     name: basename(docPath),
     folder: dirname(docPath),
     extra: parts.join(tr('common.semiSep')) || null,
+    note: toTelegram ? { icon: SEND_ICON, text: tr('telegram.saveCard') } : null,
     actions: fileActions(docPath),
   });
 }
@@ -2517,16 +2661,27 @@ function announceFiles(files) {
 async function save(t = active(), as = false, silent = false) {
   if (!t) return false;
   let p = t.path;
-  let extras = null;
+  let extras: SaveChoice | null = null;
+  if (!p && !as && livesInTelegram(t)) return saveToTelegram(t, silent ? 'automatically' : 'quietly');
   if (!p || as) {
+    catchUp(t); // the window suggests a name from the text
     const r = await askSavePath(t, as);
     if (!r) return false;
-    if (!r.path) { announceFiles(await exportTo(t, r.exports, r.memory ?? exportLook())); return false; }
+    if (!r.path) {
+      if (r.telegram && !t.path) t.title = r.name;
+      const kept = !!r.telegram && !t.path && await saveToTelegram(t, 'first');
+      announceFiles(await exportTo(t, r.exports, r.memory ?? exportLook()));
+      return kept;
+    }
     p = r.path;
     extras = r;
   }
   const oldPath = t.path;
-  const content = t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md;
+  const oldKey = docKey(t);
+  catchUp(t);
+  const written = textOf(t);
+  // opened from Telegram: its pictures get a place beside the file first
+  const content = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
   try {
     const r = await api.writeFile(p, content);
     t.mtime = r.mtime;
@@ -2536,6 +2691,7 @@ async function save(t = active(), as = false, silent = false) {
   }
   if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
   if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
+  if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
   t.md = content;
@@ -2543,6 +2699,9 @@ async function save(t = active(), as = false, silent = false) {
   t.diskContent = content;
   t.dirty = false;
   dropDraft(t);
+  t.pane.querySelector(':scope > .doc-note')?.remove();
+  if (content !== written) setContent(t, content, { asSaved: true });
+  await reportSaved(t, oldPath, extras?.telegram).catch(() => {}); // the document is safe on disk whatever happens here
   t.aiNames = null;
   if (!oldPath && markCount(t)) persistMarks(t);
   await api.historyAdd(p, content, 'save');
@@ -2558,9 +2717,53 @@ async function save(t = active(), as = false, silent = false) {
     const files = [];
     for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 5000, null, 'err'); } }
     files.push(...await exportTo(t, extras.exports || [], extras.memory ?? exportLook()));
-    announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length);
+    announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length, telegramConnected() && tabSynced(t));
   }
   return true;
+}
+/**
+ * Saves a document that has no file: Fedo keeps a copy of its own and Telegram gets it.
+ * @param how the first time says so in a toast; after that the status bar is enough, as for files
+ */
+function saveToTelegram(t: Tab, how: 'first' | 'quietly' | 'automatically'): Promise<boolean> {
+  const run = keepAndSend(t, how);
+  t.keeping = run.then(() => {}, () => {});
+  return run;
+}
+async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): Promise<boolean> {
+  catchUp(t);
+  const content = textOf(t);
+  const oldKey = docKey(t);
+  if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 4000, null, 'info'); return false; }
+  try {
+    await keepInTelegram(t, fileNameOf(t), content, how === 'automatically');
+  } catch (e) {
+    toast(tr('toast.saveFailed', { err: e.message || e }), 5000, null, 'err');
+    return false;
+  }
+  t.baseline = content;
+  t.dirty = textOf(t) !== content;
+  t.pane.querySelector(':scope > .doc-note')?.remove();
+  const key = docKey(t);
+  if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
+  await api.historyAdd(key, content, 'save').catch(() => {});
+  t.lastSnap = content;
+  t.lastSnapTime = Date.now();
+  await writeDraft(t);
+  saveTabMeta(t);
+  renderTabs();
+  updateTitle();
+  saveSessionSoon();
+  if (how === 'automatically') updateStatus(tr('settings.files.autosave')); else void announceTelegram(t, how === 'first');
+  return true;
+}
+async function announceTelegram(t: Tab, first: boolean) {
+  const mark = await whenSettled(t);
+  if (mark === 'sent') {
+    if (first) toast(tr('telegram.toast.saved'), 6000, { label: tr('telegram.toast.openChat'), run: () => { void api.tgOpenBot(); } }, 'ok');
+    else if (t.id === activeId) updateStatus(tr('telegram.status.updated'));
+  } else if (mark === 'waiting') toast(tr('telegram.toast.later'), 5000, null, 'info');
+  else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 8000, { label: tr('common.retry'), run: () => { void save(t); } }, 'err');
 }
 /** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
 async function carryImages(oldPath, newPath, md) {
@@ -2594,8 +2797,7 @@ function setContent(t, md, { asSaved = false } = {}) {
 
 async function restoreVersion(text) {
   const t = active();
-  if (t.path && t.md !== t.lastSnap) await api.historyAdd(t.path, t.md, 'restore');
-  else if (t.path) await api.historyAdd(t.path, t.md, 'restore');
+  await api.historyAdd(docKey(t), t.md, 'restore');
   setContent(t, text);
   t.lastSnap = t.md;
 }
@@ -2615,18 +2817,19 @@ async function onExternalChange(p) {
       await api.historyAdd(p, t.md, 'external');
       t.lastSnap = t.md;
       toast(tr('toast.externalUpdated', { name: basename(p) }));
-    } else {
-      const r = await modal({
-        title: tr('dialog.external.title', { name: basename(p) }),
-        text: tr('dialog.external.text'),
-        buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
-      });
-      if (r) {
-        await api.historyAdd(p, t.md, 'auto');
-        setContent(t, content, { asSaved: true });
-      }
-    }
+    } else await askMineOrDisk(t);
   }
+}
+/** the file changed outside Fedo while the document has unsaved changes: which of the two stays? */
+async function askMineOrDisk(t: Tab) {
+  const loadDisk = await modal({
+    title: tr('dialog.external.title', { name: basename(t.path) }),
+    text: tr('dialog.external.text'),
+    buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
+  });
+  if (!loadDisk) return;
+  await api.historyAdd(t.path, t.md, 'auto');
+  setContent(t, t.diskContent, { asSaved: true });
 }
 
 function addRecent(p) {
@@ -2634,29 +2837,48 @@ function addRecent(p) {
   persistSettings();
   if (filesShown() && settings.sideView === 'recent') renderRecent();
 }
+interface RecentRow {
+  path: string | null;
+  time: number;
+  /** unsaved work of a closed tab */
+  left?: Shelved;
+}
+/** the files opened lately and the documents closed before they were saved, the latest first */
+async function recentRows(): Promise<RecentRow[]> {
+  const shelved = await shelvedDocs();
+  const files = settings.recent.map((r) => ({ ...r, left: shelved.find((x) => samePath(x.path, r.path)) }));
+  const others = shelved.filter((x) => !files.some((r) => r.left === x)).map((left) => ({ path: left.path, time: left.closedAt, left }));
+  return [...files, ...others].sort((a, b) => b.time - a.time);
+}
+/** where a document without a file is, in the lists */
+const whereKept = (doc: Shelved): string => tr(telegramState().files.some((file) => file.id === doc.telegramId && file.sent) ? 'recent.inBoth' : 'recent.onlyInFedo');
+const openRecent = (r: RecentRow) => (r.path ? openPath(r.path) : unshelve(r.left.id));
 async function renderRecent() {
   if (settings.sideView !== 'recent' || !filesShown()) return;
   const body = $('#side-body');
-  const list = settings.recent;
-  const items = await Promise.all(list.map(async (r) => ({ ...r, exists: (await api.stat(r.path)).exists })));
+  const items = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
   if (settings.sideView !== 'recent') return;
   body.innerHTML = '';
-  body.append(el('div', { class: 'tree-root' }, el('span', {}, tr('sidebar.recentCount', { n: fa(list.length) })),
-    list.length ? el('button', { class: 'btn', style: 'padding:2px 8px;font-size:11px', onclick: () => { updateSettings({ recent: [] }); } }, tr('common.clear')) : null));
-  if (!list.length) { body.append(el('div', { class: 'side-empty' }, tr('sidebar.recentEmpty'))); return; }
+  body.append(el('div', { class: 'tree-root' }, el('span', {}, tr('sidebar.recentCount', { n: fa(items.length) })),
+    settings.recent.length ? el('button', { class: 'btn', style: 'padding:2px 8px;font-size:11px', onclick: () => { updateSettings({ recent: [] }); } }, tr('common.clear')) : null));
+  if (!items.length) { body.append(el('div', { class: 'side-empty' }, tr('sidebar.recentEmpty'))); return; }
   const cur = active();
   for (const r of items) {
-    const it = el('div', { class: 'recent-item' + (r.exists ? '' : ' missing') + (cur && samePath(cur.path, r.path) ? ' current' : ''), title: r.path },
-      el('span', { class: 'rn', dir: bidi(basename(r.path)) }, basename(r.path)),
-      el('span', { class: 'rp' }, dirname(r.path)),
-      el('span', { class: 'rt' }, r.exists ? (r.time ? relTime(r.time) : '') : tr('sidebar.fileMissing')));
-    it.addEventListener('click', () => { if (r.exists) openPath(r.path); else toast(tr('toast.fileMovedOrDeleted')); });
+    const name = r.left?.name ?? basename(r.path);
+    const it = el('div', { class: 'recent-item' + (r.exists ? '' : ' missing') + (cur && samePath(cur.path, r.path) ? ' current' : ''), title: r.path ?? name },
+      el('span', { class: 'rn', dir: bidi(name) }, name),
+      r.path ? el('span', { class: 'rp' }, dirname(r.path)) : el('span', { class: 'rp unsaved-own' }, whereKept(r.left)),
+      el('span', { class: 'rt' }, r.exists ? (r.time ? relTime(r.time) : '') : tr('sidebar.fileMissing')),
+      r.left ? el('span', { class: 'unsaved-side' }, dropButton(r.left, () => { void dropShelved(r.left); }), unsavedChip()) : null);
+    // the changes of a file that is gone open as a document of their own
+    it.addEventListener('click', () => { if (r.exists) void openRecent(r); else if (r.left) void unshelve(r.left.id); else toast(tr('toast.fileMovedOrDeleted')); });
     it.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       showMenu([
-        { label: tr('common.open'), disabled: !r.exists, run: () => openPath(r.path) },
-        { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) },
-        { label: tr('sidebar.removeFromList'), run: () => updateSettings({ recent: settings.recent.filter((x) => !samePath(x.path, r.path)) }) },
+        { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => (r.exists ? openRecent(r) : unshelve(r.left.id)) },
+        r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
+        r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
+        r.path ? { label: tr('sidebar.removeFromList'), run: () => updateSettings({ recent: settings.recent.filter((x) => !samePath(x.path, r.path)) }) } : null,
       ], e.clientX, e.clientY);
     });
     body.append(it);
@@ -2666,9 +2888,9 @@ async function renderRecent() {
 // auto snapshots while writing
 setInterval(() => {
   for (const t of tabs) {
-    if (!t.path || t.md === t.lastSnap) continue;
+    if (t.md === t.lastSnap || (!t.path && !t.md.trim())) continue;
     if (Date.now() - t.lastSnapTime < settings.snapshotMinutes * 60000) continue;
-    api.historyAdd(t.path, t.md, 'auto').then(() => {
+    api.historyAdd(docKey(t), t.md, 'auto').then(() => {
       t.lastSnap = t.md;
       t.lastSnapTime = Date.now();
       if (t.id === activeId && historyPanel.visible()) historyPanel.refresh();
@@ -3164,6 +3386,7 @@ function applyTheme() {
     document.documentElement.dataset.theme = THEMES.find((x) => x.id === id) ? id : 'light';
   }
   if (tabs.length) renderTabs(); // group names take readable colours for the theme
+  fitTelegramInk();
   const root = document.documentElement.style;
   root.setProperty('--text-size', settings.fontSize + 'px');
   root.setProperty('--page-width', settings.pageWidth + 'px');
@@ -3355,17 +3578,17 @@ function openUpdatePop(anchor) {
   showMenu([{ panel, className: 'upd-menu' }], r.right, r.bottom + 8, null, true);
 }
 
-/** unsaved work is saved (or explicitly dropped) before the installer closes the app */
+/** what is not saved yet comes back after the update; it only asks about a document that could not be kept */
 async function installUpdate() {
-  const dirty = tabs.filter((t) => t.dirty);
-  if (dirty.length) {
+  const lost = await keepUnsaved();
+  if (lost.length) {
     const r = await modal({
       title: tr('update.saveBeforeInstallTitle'),
-      text: tr('update.saveBeforeInstallText', { target: dirty.length === 1 ? tr('common.quote', { text: tabTitle(dirty[0]) }) : tr('update.nDocs', { n: fa(dirty.length) }) }),
+      text: tr('update.saveBeforeInstallText', { target: lost.length === 1 ? tr('common.quote', { text: tabTitle(lost[0]) }) : tr('update.nDocs', { n: fa(lost.length) }) }),
       buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('update.installWithoutSaving'), value: 'drop', danger: true, aside: true }, { label: tr('update.saveAndInstall'), value: 'save', primary: true }],
     });
     if (!r) return;
-    if (r === 'save' && !(await saveAll())) return;
+    if (r === 'save') for (const t of lost) if (!(await save(t))) return;
   }
   await persistNow();
   api.updateInstall();
@@ -3395,18 +3618,34 @@ const EXTENSIONS = [
     get hint() { return tr('ext.translate.hint'); }, keyHint: 'Alt+T', details: () => translatorDetails() },
   { key: 'extGoogle', get name() { return tr('ext.google.name'); }, builtin: true, icon: ICON.search, color: '#0E9F8E',
     get hint() { return tr('ext.google.hint'); } },
+  // off until switched on; its own switch and connection live in the main process (electron/telegram)
+  { key: 'extTelegram', get name() { return tr('telegram.name'); }, builtin: true, icon: SEND_ICON, color: '#1787C2',
+    get hint() { return tr('telegram.hint'); }, details: () => telegramSheet(), foot: telegramCardFoot,
+    isOn: () => telegramState().enabled, toggle: () => setTelegramEnabled(!telegramState().enabled), needsSetup: () => telegramState().enabled && !telegramConnected() },
   { key: 'spellcheck', get name() { return tr('menu.view.spellcheck'); }, get tag() { return tr('ext.englishOnly'); }, icon: ICON.tickSquare, color: '#2FA84F', get hint() { return tr('ext.spellcheck.hint'); } },
 ];
 // Extensions are cards (two per row): icon, name, a switch and one line on what it does. One with settings has
 // a «تنظیمات» link that opens its settings in a panel sliding over the window's edge, so the list stays short.
 function extCard(x, sw) {
-  const on = () => (x.builtin ? settings[x.key] !== false : !!settings[x.key]);
+  const on = x.isOn || (() => (x.builtin ? settings[x.key] !== false : !!settings[x.key]));
   const card = el('div', { class: 'ex-card', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') });
-  const toggleBtn = sw(on, () => { updateSettings({ [x.key]: !on() }); card.classList.toggle('off', !on()); }, x.name);
-  card.classList.toggle('off', !on());
-  const foot = el('div', { class: 'ex-foot' },
-    x.keyHint ? kbd(x.keyHint) : el('span', {}, [x.builtin ? tr('ext.builtin') : null, x.tag || null].filter(Boolean).join(' · ')));
-  if (x.details) foot.append(el('button', { class: 'ex-more', onclick: (e) => openExtSheet(x, sw, e.currentTarget) }, tr('settings.title'), el('span', { class: 'ic', html: ICON.chevron })));
+  const toggleBtn = sw(on, async () => {
+    if (x.toggle) await x.toggle(); else updateSettings({ [x.key]: !on() });
+    card.classList.toggle('off', !on());
+    // switched on but not usable yet: go straight to its setup
+    if (x.needsSetup && x.needsSetup()) openExtSheet(x, sw, toggleBtn);
+  }, x.name);
+  const foot = el('div', { class: 'ex-foot' });
+  const paint = () => {
+    const own = x.foot ? x.foot() : null;
+    card.classList.toggle('off', !on());
+    toggleBtn.classList.toggle('on', on());
+    toggleBtn.setAttribute('aria-checked', String(on()));
+    foot.replaceChildren(own ? el('span', {}, own.text) : x.keyHint ? kbd(x.keyHint) : el('span', {}, [x.builtin ? tr('ext.builtin') : null, x.tag || null].filter(Boolean).join(' · ')));
+    if (x.details && (!x.foot || own)) foot.append(el('button', { class: 'ex-more', onclick: (e) => openExtSheet(x, sw, e.currentTarget) }, own ? own.action : tr('settings.title'), el('span', { class: 'ic', html: ICON.chevron })));
+  };
+  paint();
+  if (x.foot) whileShown(card, paint);
   card.append(
     el('div', { class: 'ex-top' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name), toggleBtn),
     el('p', {}, x.hint), foot);
@@ -3427,7 +3666,8 @@ function openExtSheet(x, sw, opener) {
   if (!box) return;
   box.querySelector('.ex-sheet-wrap')?.remove();
   const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); opener.focus(); };
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const dialogOnTop = () => [...document.querySelectorAll('.overlay')].pop() !== box.closest('.overlay');
+  const onKey = (e) => { if (e.key === 'Escape' && !dialogOnTop()) { e.preventDefault(); e.stopPropagation(); close(); } };
   const sheet = el('div', { class: 'ex-sheet', role: 'dialog', 'aria-label': x.name },
     el('div', { class: 'ex-sheet-hd' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name),
       el('button', { class: 'icon-btn', title: tr('common.close'), 'aria-label': tr('common.close'), html: ICON.x, onclick: close })),
@@ -3603,8 +3843,7 @@ async function openSettings(section = 'look') {
             settings.uiLang = v;
             await persistNow();
             api.reloadWindows();
-            if (tabs.some((tab) => tab.dirty) || !settings.restoreSession) toast(tr('settings.look.uiLangRestart'), 6000, null, 'info');
-            else location.reload();
+            await startOver();
           },
         ))),
       label(tr('settings.look.window')), group(
@@ -3777,6 +4016,7 @@ function openMainMenu(anchor) {
       { icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
     ] },
     { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
+    telegramConnected() ? { icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
     { icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
     { icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
     { icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
@@ -4250,6 +4490,74 @@ function openZoomPanel(anchor) {
   });
 }
 
+// ---------- Telegram: the card over the status bar ----------
+let repaintSyncCard = null;
+function openTelegramSettings() {
+  closePopover();
+  void openSettings('ext').then(() => {
+    const x = EXTENSIONS.find((e) => e.key === 'extTelegram');
+    const card = [...document.querySelectorAll<HTMLElement>('.set-modal .ex-card')].find((c) => c.dataset.s.startsWith(x.name));
+    card?.querySelector<HTMLElement>('.ex-more')?.click();
+  });
+}
+function openFromTelegram() {
+  closePopover();
+  void openTelegramList({
+    tabFor: (doc) => tabs.find((t) => samePath(t.path, doc.path) || t.telegramId === doc.id),
+    show: (t) => activateTab(t.id),
+    openFile: (p) => { void openPath(p); },
+    openFetched: (doc, content, light) => { void openFetched(doc, content, light); },
+    closed: () => { const t = active(); if (t) focusEditor(t); },
+  });
+}
+/** a document whose only copy is in Telegram: it stays linked to its message, and is saved here like a new one */
+async function openFetched(doc: TelegramDoc, content: string, light: boolean) {
+  const left = (await shelvedDocs()).find((x) => x.telegramId === doc.id);
+  if (left) { await unshelve(left.id); return; }
+  const cur = active();
+  const reuse = cur && !cur.path && !cur.dirty && !cur.telegramId && !cur.md.trim() ? cur : null;
+  const t = await newTab({ content, title: nameOnly(doc.name) });
+  linkToTelegram(t, doc.id, true, light);
+  void loadMarks(t);
+  saveTabMeta(t);
+  scheduleDraft(t);
+  if (reuse) await closeTab(reuse);
+}
+function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false) {
+  t.telegramId = id;
+  t.fromTelegram = fetched;
+  t.lightImages = light;
+  if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
+  renderTabs();
+}
+const paintTabMarks = () => paintSyncMarks((id) => { const t = tabById(id); return t ? syncMark(t, id === activeId, openTabSyncCard) : null; });
+/** the card of one document, under the mark on its tab */
+function openTabSyncCard(anchor: HTMLElement, t: Tab) {
+  repaintSyncCard = null;
+  openPopover(`telegram-${t.id}`, anchor, (node) => {
+    const below = (anchor.closest('.tab') ?? anchor).getBoundingClientRect().bottom + 8;
+    const paint = buildSyncCard(node, t, { openSettings: openTelegramSettings });
+    repaintSyncCard = () => { if (node.isConnected) paint(); else repaintSyncCard = null; };
+    requestAnimationFrame(() => { node.style.top = `${Math.max(12, Math.min(below, innerHeight - node.offsetHeight - 12))}px`; });
+  });
+}
+function openSyncCard(anchor) {
+  repaintSyncCard = null;
+  openPopover('telegram', anchor, (node) => {
+    // it grows and shrinks while it is open: keep its lower edge on the status bar
+    node.style.bottom = `${innerHeight - anchor.getBoundingClientRect().top + 8}px`;
+    const paint = buildSyncCard(node, active(), { openSettings: openTelegramSettings, openList: openFromTelegram });
+    repaintSyncCard = () => { if (node.isConnected) paint(); else repaintSyncCard = null; };
+    requestAnimationFrame(() => { node.style.top = 'auto'; });
+  });
+}
+function onTelegramState() {
+  paintSyncChip($('#st-telegram'));
+  paintTabMarks();
+  markCrowding();
+  repaintSyncCard?.();
+}
+
 /** file name with the letters that matched the query emphasised */
 function markMatch(name, q) {
   const out = el('span', { class: 'qn', dir: bidi(name) });
@@ -4269,18 +4577,26 @@ function markMatch(name, q) {
 }
 async function openQuickOpen() {
   if (document.querySelector('.qo-overlay')) return;
-  const items = new Map();
-  const add = (p, group, extra = {}) => { if (p && !items.has(posKey(p))) items.set(posKey(p), { path: p, group, ...extra }); };
-  tabs.forEach((t) => add(t.path, 0, { tabId: t.id }));
-  settings.recent.forEach((r) => add(r.path, 1));
+  interface QuickItem { name: string; sub: string; group: number; path?: string; tabId?: TabId; left?: Shelved }
+  const items = new Map<string, QuickItem>();
+  const add = (p: string, group: number, extra: Partial<QuickItem> = {}) => { if (p && !items.has(posKey(p))) items.set(posKey(p), { name: basename(p), sub: dirname(p), path: p, group, ...extra }); };
+  for (const t of tabs) {
+    if (t.path) add(t.path, 0, { tabId: t.id });
+    else if (t.md.trim()) items.set(`tab ${t.id}`, { name: t.title || nameOnly(fileNameOf(t)), sub: tr(livesInTelegram(t) ? 'telegram.open.onlyThere' : 'status.unsaved'), group: 0, tabId: t.id });
+  }
+  for (const r of await recentRows()) {
+    if (r.path) add(r.path, 1, { left: r.left });
+    else items.set(r.left.id, { name: r.left.name, sub: whereKept(r.left), group: 1, left: r.left });
+  }
   if (settings.folder) {
     if (!treeCache) treeCache = await api.tree(settings.folder);
     const walk = (nodes) => nodes.forEach((n) => (n.type === 'dir' ? walk(n.children) : add(n.path, 2)));
     walk(treeCache);
   }
-  const GROUPS = [tr('qo.openTabs'), tr('menu.file.recent'), tr('qo.inOpenFolder')];
-  const all = [...items.values()];
-  let sel = 0, shown = [];
+  const GROUPS = [tr('qo.openTabs'), tr('sidebar.recent'), tr('qo.inOpenFolder')];
+  let all = [...items.values()];
+  let sel = 0;
+  let shown: QuickItem[] = [];
   const input = el('input', { type: 'text', placeholder: tr('qo.placeholder'), 'aria-label': tr('save.fileName'), dir: 'auto', spellcheck: 'false' });
   const list = el('div', { class: 'qo-list' });
   const total = el('span', {});
@@ -4292,11 +4608,12 @@ async function openQuickOpen() {
   // Escape closes it even if the focus has slipped back to the editor
   const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const close = () => { ov.remove(); document.removeEventListener('keydown', onEsc, true); const t = active(); if (t) focusEditor(t); };
-  const pick = (i) => { const it = shown[i]; close(); if (!it) return; if (it.tabId && tabs.some((t) => t.id === it.tabId)) activateTab(it.tabId); else openPath(it.path); };
+  const pick = (i) => { const it = shown[i]; close(); if (!it) return; if (it.tabId && tabs.some((t) => t.id === it.tabId)) activateTab(it.tabId); else if (it.path) openPath(it.path); else unshelve(it.left.id); };
+  const drop = (it: QuickItem) => { void dropShelved(it.left); if (it.path) delete it.left; else all = all.filter((x) => x !== it); render(); };
   const render = () => {
     const q = input.value.trim().toLowerCase();
-    shown = all.map((it) => ({ ...it, s: fuzzyScore(q, basename(it.path)) || fuzzyScore(q, it.path) * 0.5 }))
-      .filter((it) => it.s > 0).sort((a, b) => a.group - b.group || (q ? b.s - a.s : 0)).slice(0, 50);
+    shown = all.map((it) => ({ it, s: fuzzyScore(q, it.name) || (it.path ? fuzzyScore(q, it.path) * 0.5 : 0) }))
+      .filter(({ s }) => s > 0).sort((a, b) => a.it.group - b.it.group || (q ? b.s - a.s : 0)).slice(0, 50).map(({ it }) => it);
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     list.innerHTML = '';
     total.textContent = shown.length ? tr('emoji.results', { count: fa(shown.length) }) : '';
@@ -4306,7 +4623,8 @@ async function openQuickOpen() {
       if (it.group !== group) { group = it.group; list.append(el('div', { class: 'qo-hd' }, GROUPS[group])); }
       const row = el('div', { class: 'qo-item' + (i === sel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === sel) },
         el('span', { class: 'ic', html: ICON.file }),
-        el('span', { class: 'nm' }, markMatch(basename(it.path), q), el('small', {}, dirname(it.path))),
+        el('span', { class: 'nm' }, markMatch(it.name, q), el('small', { class: it.path ? '' : 'unsaved-own' }, it.sub)),
+        it.left ? el('span', { class: 'unsaved-side' }, dropButton(it.left, () => drop(it)), unsavedChip()) : null,
         it.tabId ? el('span', { class: 'qo-kind' }, tr('qo.goToTab')) : null);
       row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
       list.append(row);
@@ -4797,10 +5115,38 @@ function saveSessionSoon() { clearTimeout(sessionT); sessionT = setTimeout(saveS
  * saved files by path, unsaved documents by their draft, each with its group.
  */
 let restoring = false;
+/** restored documents whose file changed outside Fedo while it was closed */
+const changedOutside = new Set<Tab>();
+const nameOnly = (p: string): string => basename(p).replace(/\.[^.]+$/, '');
+/** brings a document back from its draft; null when the draft holds nothing */
+async function openDraft(draft: FedoDraft, group: GroupId | null = null): Promise<Tab | null> {
+  const about = parseDraftAbout(draft.about);
+  if (about.path && (await api.stat(about.path)).exists) {
+    const t = await openPath(about.path, { activate: false, group, changes: false });
+    if (t && !t.dirty) { applyDraft(t, draft); return t; }
+  }
+  if (!draft.content.trim()) { void api.draftDelete(draft.id); return null; }
+  const meta = settings.draftMeta?.[draft.id];
+  // the file is gone: its text lives on as a new document with the same name
+  const t = await newTab({ content: draft.content, draftId: draft.id, activate: false, align: meta?.align ?? about.align, title: meta?.title || about.title || (about.path ? nameOnly(about.path) : null), group });
+  if (about.telegram) linkToTelegram(t, about.telegram, !!about.fetched, !!about.light);
+  if (!about.clean) { t.baseline = ''; t.dirty = true; renderTabs(); }
+  if (about.path) scheduleDraft(t);
+  saveTabMeta(t);
+  void loadMarks(t);
+  return t;
+}
+/** puts the changes kept in a draft into the tab of the file they belong to */
+function applyDraft(t: Tab, draft: FedoDraft): void {
+  setContent(t, draft.content);
+  if (!t.dirty) { void api.draftDelete(draft.id); return; }
+  t.draftId = draft.id;
+  if (fingerprint(t.diskContent) !== parseDraftAbout(draft.about).base) { clearTimeout(t.saveTimer); changedOutside.add(t); }
+}
 function saveSession() {
   if (restoring) return Promise.resolve();
   const list = tabs.filter((t) => t.path || t.draftId).map((t) => ({
-    ...(t.path ? { path: t.path } : { draft: t.draftId }), mode: t.mode, group: t.groupId || null, align: t.align || null,
+    ...(t.path ? { path: t.path } : null), ...(t.draftId ? { draft: t.draftId } : null), mode: t.mode, group: t.groupId || null, align: t.align || null,
   }));
   const used = new Set(list.map((x) => x.group).filter(Boolean));
   const a = active();
@@ -4823,19 +5169,11 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
   try {
     for (const g of entry.groups || []) groups.set(g.id, { ...g });
     for (const st of entry.tabs || []) {
-      let t = null;
-      if (st.path) {
-        const ex = await api.stat(st.path);
-        if (!ex.exists) continue;
-        t = await openPath(st.path, { activate: false, group: st.group });
-      } else if (st.draft && byId.has(st.draft) && !used.has(st.draft)) {
-        const d = byId.get(st.draft);
-        used.add(d.id);
-        if (!d.content.trim()) { api.draftDelete(d.id); continue; }
-        const meta = (settings.draftMeta || {})[d.id] || {};
-        t = await newTab({ content: d.content, draftId: d.id, activate: false, align: meta.align, title: meta.title, group: st.group });
-        t.baseline = ''; t.dirty = true; restoredDrafts++;
-      }
+      const draft = st.draft && !used.has(st.draft) ? byId.get(st.draft) : null;
+      if (draft) used.add(draft.id);
+      let t = draft ? await openDraft(draft, st.group) : null;
+      if (t?.dirty) restoredDrafts++;
+      if (!t && st.path && (await api.stat(st.path)).exists) t = await openPath(st.path, { activate: false, group: st.group });
       if (!t) continue;
       if (st.mode === 'source') setMode(t, 'source');
       if (st.align) { t.align = st.align; applyTabDir(t); }
@@ -4844,10 +5182,8 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
     if (claimed) {
       for (const d of drafts) {
         if (used.has(d.id) || claimed.has(d.id)) continue;
-        if (!d.content.trim()) { api.draftDelete(d.id); continue; }
-        const meta = (settings.draftMeta || {})[d.id] || {};
-        const t = await newTab({ content: d.content, draftId: d.id, activate: false, align: meta.align, title: meta.title });
-        t.baseline = ''; t.dirty = true; restoredDrafts++;
+        const t = await openDraft(d);
+        if (t?.dirty) restoredDrafts++;
       }
     }
   } finally {
@@ -5076,11 +5412,35 @@ api.onUiLangChanged(async () => {
   // take the new uiLang from disk, or this window's next settings save would write the old language back
   const disk = await api.getSettings().catch(() => null);
   if (disk && disk.uiLang) settings.uiLang = disk.uiLang;
-  if (tabs.some((tab) => tab.dirty) || !settings.restoreSession) toast(tr('settings.look.uiLangRestart'), 6000, null, 'info');
-  else location.reload();
+  await startOver();
 });
-api.onRequestClose(async () => {
-  const dirty = tabs.filter((t) => t.dirty);
+/** Keeps every unsaved document for the next start; with autosave on, files are simply saved. Returns those that could not be kept. */
+async function keepUnsaved(): Promise<Tab[]> {
+  const lost: Tab[] = [];
+  for (const t of [...tabs]) {
+    catchUp(t);
+    if (settings.autosave && t.path && t.dirty && await save(t, false, true)) continue;
+    const kept = await writeDraft(t).then(() => true, () => false);
+    if (!kept && t.dirty) lost.push(t);
+  }
+  return lost;
+}
+/** loads the page again, for another language: the tabs come back as they are, saved or not */
+async function startOver() {
+  if ((await keepUnsaved()).length) { toast(tr('settings.look.uiLangRestart'), 6000, null, 'info'); return; }
+  await persistNow();
+  location.reload();
+}
+let closing = false;
+async function requestClose() {
+  if (closing) return;
+  closing = true;
+  try { await closeWindow(); } finally { closing = false; }
+}
+api.onRequestClose(requestClose);
+/** nothing is asked: what is not saved yet comes back as it was, next time or in a window that stays open */
+async function closeWindow() {
+  const dirty = await keepUnsaved();
   if (dirty.length) {
     const r = await modal({
       title: dirty.length === 1 ? tr('dialog.unsaved.oneTitle', { name: tabTitle(dirty[0]) }) : tr('dialog.unsaved.manyTitle', { n: fa(dirty.length) }),
@@ -5088,13 +5448,23 @@ api.onRequestClose(async () => {
       buttons: [{ label: tr('common.closeWithoutSaving'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: dirty.length > 1 ? tr('common.saveAll') : tr('common.save'), value: 'save', primary: true }],
     });
     if (!r) return;
-    if (r === 'save' && !(await saveAll())) return;
+    if (r === 'save') for (const t of dirty) if (!(await save(t))) return;
   }
-  for (const t of tabs) { rememberPos(t); dropDraft(t); }
+  for (const t of tabs) rememberPos(t);
   for (const t of tabs) if (t.path && t.md !== t.lastSnap) await api.historyAdd(t.path, t.md, 'auto').catch(() => {});
   await persistNow();
+  const unsaved = tabs.filter((t) => t.draftId && needsDraft(t, textOf(t)));
+  if (unsaved.length) await api.leaveTabs(unsaved.map((t) => ({ ...tabPayload(t), draft: t.draftId })));
   await api.closeNow();
-});
+}
+async function askChangedOutside() {
+  for (const t of changedOutside) {
+    if (tabs.includes(t) && t.dirty) { activateTab(t.id); await askMineOrDisk(t); }
+  }
+  changedOutside.clear();
+}
+/** the drafts of documents that were still open */
+const openDrafts = async (): Promise<FedoDraft[]> => (await api.draftList()).filter((draft) => !parseDraftAbout(draft.about).closed);
 /** forget titles and directions of drafts that no longer exist */
 function forgetMissingDraftMeta(drafts) {
   if (!settings.draftMeta) return;
@@ -5132,6 +5502,8 @@ export async function start() {
   paintPin();
   api.info().then((i) => { appInfo = i; }).catch(() => {});
   if (api.onUpdateState) { api.onUpdateState((u) => onUpdateState(u)); api.updateState().then((u) => onUpdateState(u, true)).catch(() => {}); }
+  onTelegramChange(onTelegramState);
+  const telegramReady = startTelegram(openTelegramSettings, writeDraft);
   api.onReceiveTab((p, at) => receiveTabs(p, at));
   api.onDragHover((p) => onDragHover(p));
   api.onMergeInto((m) => mergeInto(m));
@@ -5139,10 +5511,11 @@ export async function start() {
   if (rd && rd.dragging) windowDrag = true;
   api.onSetRole((r) => { winRole = r; saveSession(); });
   if (api.onStripMenu) api.onStripMenu((x, y) => stripMenu(x, y));
+  await telegramReady; // the tabs that come back ask it where they are kept
   const restore = rd && rd.payload && rd.payload.restore;
   if (restore) {
     // the main process hands each window its part of the last session
-    const drafts = await api.draftList();
+    const drafts = await openDrafts();
     await restoreWindow(restore, drafts, winRole === 'main' ? new Set(rd.payload.claimed || []) : null);
     if (winRole === 'main') forgetMissingDraftMeta(drafts);
     // a window whose files are all gone does not come back empty
@@ -5151,7 +5524,7 @@ export async function start() {
     await receiveTabs(rd.payload || []);
   } else {
     // no session to restore (or restoring is off): unsaved documents still come back
-    const drafts = await api.draftList();
+    const drafts = await openDrafts();
     await restoreWindow({ tabs: [] }, drafts, new Set());
     forgetMissingDraftMeta(drafts);
   }
@@ -5159,6 +5532,7 @@ export async function start() {
   applyCompact();
   booted = true;
   for (const f of earlyOpen.splice(0)) await openPath(f);
+  void askChangedOutside();
   // first run: the app language first (English unless the person picks Persian), then the app icon
   if (!settings.langChosen) {
     if (!settings.welcomed && !settings.logoChosen && winRole === 'main' && !tabs.length) {

@@ -17,6 +17,7 @@ import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirO
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
+import { docKey } from './drafts.js';
 import type { AnswerRequest, Card, Character, CharacterPatch, Job, JobResult, MenuElement, MenuOptions, ModelInfo, OutputProgress, PopElement, Review, SettingsElement } from './fedora-types.js';
 import { t as tr, getLang, langDir, langLocale } from './i18n.js';
 import GEMINI_LOGO from './ai-logos/gemini-color.svg?raw';
@@ -475,13 +476,18 @@ const editedSince = (t, m) => currentText(t, m) !== String(m.afterText || '').tr
 /** what is stored for a file (positions are found again by text when it opens) */
 const storable = (m) => ({ id: m.id, time: m.time, cmd: m.cmd, scope: m.scope, inline: m.inline, beforeMd: m.beforeMd, afterMd: m.afterMd, beforeText: m.beforeText, afterText: m.afterText, hist: m.hist || null });
 export function persistMarks(t) {
-  if (!t || !t.path) return;
-  C.api.aiMarksSave(t.path, marksOf(t).map(storable)).catch(() => {});
+  if (!t) return;
+  C.api.aiMarksSave(docKey(t), marksOf(t).map(storable)).catch(() => {});
 }
-/** opening a file: put its markers back where their text still is; drop the ones whose text is gone */
+/** a version of the document as it stands, unless there is nothing in it yet */
+function keepVersion(t, kind: 'auto' | 'ai', label = '') {
+  const md = documentMarkdown(t.crepe);
+  return t.path || md.trim() ? C.api.historyAdd(docKey(t), md, kind, label).catch(() => null) : Promise.resolve(null);
+}
+/** opening a document: put its markers back where their text still is; drop the ones whose text is gone */
 export async function loadMarks(t) {
-  if (!t || !t.path || !t.crepe) return;
-  const list = await C.api.aiMarksLoad(t.path).catch(() => []);
+  if (!t || !t.crepe) return;
+  const list = await C.api.aiMarksLoad(docKey(t)).catch(() => []);
   if (!list || !list.length) return;
   const view = getView(t.crepe);
   const doc = view.state.doc;
@@ -947,11 +953,7 @@ async function runEdit(t, range, action, preset = null) {
 
 /** apply a change: one undo step, a history version, a marker */
 async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
-  let hist = null;
-  if (t.path) {
-    const r = await C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'auto').catch(() => null);
-    hist = r && r.id;
-  }
+  const hist = (await keepVersion(t, 'auto'))?.id ?? null;
   const view = getView(t.crepe);
   // not named `tr`: that is the translate function, used just below
   const { tr: change, from, to } = replaceRange(t, range, afterMd);
@@ -964,7 +966,7 @@ async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
   view.focus();
   persistMarks(t);
   C.marksChanged(t);
-  if (t.path) C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'ai', cmd).catch(() => {});
+  void keepVersion(t, 'ai', cmd);
 }
 
 // ---------- answers ----------
@@ -1224,7 +1226,7 @@ function detail(t, m, back, inPanel = false) {
       edited ? el('div', { class: 'fd-warn' }, el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('ai.marks.editedWarn'))) : null,
       el('div', { class: 'acts' },
         el('button', { class: 'fd-btn sm', disabled: edited, 'aria-disabled': String(edited), onclick: () => revert(t, m) }, el('span', { class: 'ic', html: I.undo }), tr('ai.marks.revertThis')),
-        m.hist && t.path ? el('button', { class: 'fd-btn sm', onclick: () => { closePop(); C.openHistoryAt(t, m.hist); } }, el('span', { class: 'ic', html: ICON.history }), tr('ai.marks.versionBefore')) : null)),
+        m.hist ? el('button', { class: 'fd-btn sm', onclick: () => { closePop(); C.openHistoryAt(t, m.hist); } }, el('span', { class: 'ic', html: ICON.history }), tr('ai.marks.versionBefore')) : null)),
   ];
 }
 function revert(t, m) {
@@ -1266,7 +1268,7 @@ export function marksPanel(t, repaint) {
     return [el('div', { class: 'h-empty' }, tr('ai.marks.empty', { name: aiName() }))];
   }
   return [
-    el('div', { class: 'h-aihead' }, el('span', {}, t.path ? tr('ai.marks.persistSaved', { n: fa(l.length) }) : tr('ai.marks.persistUnsaved', { n: fa(l.length) })),
+    el('div', { class: 'h-aihead' }, el('span', {}, tr('ai.marks.persistSaved', { n: fa(l.length) })),
       el('button', { class: 'hb', onclick: () => clearMarks(t) }, tr('ai.marks.clear'))),
     el('div', { class: 'fd-pop fd-inpanel h-ailist' }, l.map((m) => markRow(t, m, { full: true, onDetail: (x) => { panelShowing = x.id; repaint(); } }))),
   ];
@@ -2133,9 +2135,9 @@ function reviewBar(t, rv) {
   rv.paint();
 }
 function finishHistory(t, rv) {
-  if (rv.histDone || !rv.accepted || !t.path) return;
+  if (rv.histDone || !rv.accepted) return;
   rv.histDone = true;
-  C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'ai', rv.cmd).catch(() => {});
+  void keepVersion(t, 'ai', rv.cmd);
 }
 function endReview(t) {
   const rv = reviewRun.get(t);
@@ -2170,8 +2172,7 @@ async function runReview(t, action, presetMd = null) {
   const doc = view.state.doc;
   const groups = presetMd != null ? [{ from: 0, to: doc.content.size }] : blockGroups(doc);
   if (!groups.length) { C.toast(tr('ai.review.noText'), 'info'); return; }
-  let hist = null;
-  if (t.path) { const r = await C.api.historyAdd(t.path, documentMarkdown(t.crepe), 'auto').catch(() => null); hist = r && r.id; }
+  const hist = (await keepVersion(t, 'auto'))?.id ?? null;
   const ids = groups.map((_g, i) => 'g' + i);
   view.dispatch(view.state.tr.setMeta(reviewKey, { items: [], groups: groups.map((g, i) => ({ id: ids[i], from: g.from, to: g.to })), cur: null }).setMeta('addToHistory', false));
   const rv: Review = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, found: 0, cancel: null };

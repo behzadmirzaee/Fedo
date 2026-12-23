@@ -24,6 +24,8 @@ interface FedoDraft {
   id: FedoDraftId;
   content: string;
   mtime: number;
+  /** drafts.ts reads it */
+  about?: unknown;
 }
 interface FedoVersion {
   id: FedoVersionId;
@@ -52,6 +54,8 @@ interface FedoApi {
   newWindow(): Promise<void>;
   detach(payload: unknown, opts?: { x?: number; y?: number; alwaysOnTop?: boolean }): Promise<boolean>;
   toMain(payload: unknown): Promise<boolean>;
+  /** this window is closing: hands unsaved documents to another open one; false when there is none */
+  leaveTabs(payload: unknown): Promise<boolean>;
   setOnTop(on: boolean): Promise<boolean>;
   winInfo(): Promise<FedoWindowInfo>;
   onReceiveTab: FedoListener<[payload: unknown, at?: unknown]>;
@@ -90,6 +94,8 @@ interface FedoApi {
   reveal(path: string): Promise<boolean>;
   copyRelative(fromDir: string, toDir: string, rels: string[]): Promise<{ copied: number; missing: string[] }>;
   copyFile(path: string): Promise<boolean>;
+  /** puts `content` on the clipboard as a file called `name` */
+  copyTextFile(name: string, content: string): Promise<boolean>;
   translate(text: string, from: string, to: string): Promise<{ ok: boolean; text?: string; src?: string | null; alts?: string[]; error?: string; offline?: boolean }>;
   /** MP3 bytes of `text` read aloud in `lang`, or null when Google's voice can't be reached */
   speech(text: string, lang: string): Promise<Uint8Array | null>;
@@ -102,10 +108,45 @@ interface FedoApi {
   aiMarksLoad(path: string): Promise<unknown[]>;
   aiMarksSave(path: string, marks: unknown[]): Promise<unknown>;
   aiMarksMove(from: string, to: string, keep?: boolean): Promise<unknown>;
+  /** «Save to Telegram»: telegram-state.ts reads what this reports */
+  tgState(): Promise<unknown>; // tgEnable, tgScope and tgFile answer with the new state too
+  onTgState: FedoListener<[state: unknown]>;
+  onTgNotice: FedoListener<[notice: { kind: 'paired' | 'token' | 'blocked' | 'big'; name?: string }]>;
+  tgEnable(on: boolean): Promise<unknown>;
+  tgToken(token: string): Promise<{ ok: boolean; error?: string }>;
+  /** takes the token from the clipboard without it passing through the page */
+  tgTokenPaste(): Promise<{ ok: boolean; error?: string }>;
+  /** `greeting` is what the bot answers once the person pressed Start */
+  tgPair(greeting: string): Promise<void>;
+  tgOpenBot(): Promise<void>;
+  tgOpenBotFather(): Promise<void>;
+  tgDisconnect(): Promise<void>;
+  tgTest(text: string): Promise<{ ok: boolean; error?: string }>;
+  tgScope(scope: 'mine' | 'all'): Promise<unknown>;
+  tgFile(path: string, on: boolean): Promise<unknown>;
+  tgSaved(path: string): Promise<void>;
+  tgMoved(from: string, to: string): Promise<void>;
+  tgCopied(from: string, to: string): Promise<void>;
+  tgOpened(path: string): Promise<void>;
+  tgSendNow(): Promise<void>;
+  /** documents to open from Telegram, and the text of one: telegram-open.ts reads both */
+  tgDocs(): Promise<unknown>;
+  tgRead(id: string): Promise<unknown>;
+  /** a document opened from Telegram was saved at `path` */
+  tgAdopt(id: string, path: string): Promise<void>;
+  /** the text of a document opened from Telegram, with its pictures placed for a file at `path` */
+  tgSettle(id: string, path: string, content: string): Promise<string>;
+  /** saves a document in Telegram alone; `id` when it was there before. Answers with its id and the new state */
+  tgKeep(name: string, content: string, id: string | undefined, soon: boolean): Promise<{ id: string; state: unknown }>;
+  /** a document without a file: sends its draft; `id` when it was sent before. Answers with its id and the new state */
+  tgDraft(draftId: FedoDraftId, name: string, id?: string): Promise<{ id: string; state: unknown }>;
   openUrl(url: string): Promise<unknown>;
-  draftSave(id: FedoDraftId, content: string): Promise<unknown>;
+  draftSave(id: FedoDraftId, content: string, about: unknown): Promise<unknown>;
   draftDelete(id: FedoDraftId): Promise<unknown>;
   draftList(): Promise<FedoDraft[]>;
+  draftRead(id: FedoDraftId): Promise<FedoDraft | null>;
+  /** those whose tab was closed: shelf.ts reads them */
+  draftsClosed(): Promise<{ id: FedoDraftId; about: unknown }[]>;
   openExternal(path: string): Promise<unknown>;
   saveImage(docPath: string | null, name: string, bytes: Uint8Array): Promise<FedoImageRef>;
   readImage(path: string): Promise<Uint8Array<ArrayBuffer>>;

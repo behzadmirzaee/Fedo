@@ -1,10 +1,12 @@
 // Fedo: main process
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net, safeStorage } = require('electron');
+const { app, autoUpdater, BrowserWindow, clipboard, ipcMain, dialog, shell, Menu, net, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
 const { followDisplay } = require('./taskbar-display');
+const { keyFor, hasOwnName } = require('./doc-key');
+const { setupDrafts } = require('./drafts');
 
 const isDev = !!process.env.VITE_DEV_URL;
 
@@ -48,6 +50,7 @@ function targetWindow() {
 // Windows: Chromium's own occlusion check can decide a window that is being moved by code (a tab torn off and
 // following the pointer) is hidden and stop painting it, which leaves it white. Fedo's windows are few; skip the check.
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+let telegram = null;
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -59,6 +62,9 @@ if (!gotLock) {
       if (w.isMinimized()) w.restore();
       w.focus();
       files.forEach((f) => sendOpen(f, w));
+    } else if (telegram && telegram.isLeaving()) {
+      // the windows are gone and Fedo only finishes its last upload: come back right after, with these files
+      app.relaunch({ args: argv.slice(1).map((a) => (a.startsWith('-') ? a : path.resolve(cwd, a))) });
     }
   });
 }
@@ -79,7 +85,6 @@ const historyRoot = () => path.join(userDir(), 'history');
 const themesDir = () => path.join(userDir(), 'themes');
 const settingsFile = () => path.join(userDir(), 'settings.json');
 const sessionFile = () => path.join(userDir(), 'session.json');
-const keyFor = (p) => crypto.createHash('sha1').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 16);
 
 async function readJSON(file, fallback) {
   try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; }
@@ -232,6 +237,7 @@ function createWindow(opts = {}) {
   win.on('session-end', () => markQuitting());
   win.on('closed', () => {
     windows.delete(win.id);
+    if (!windows.size && telegram) telegram.lastWindowClosed();
     // closed by hand while other windows stay open: it is not brought back next time
     if (!quitting && windows.size > 0 && winSessions.delete(win.id)) writeSession();
     if (mainId === win.id) {
@@ -259,6 +265,12 @@ ipcMain.handle('app:ready', (e) => {
   const w = W(e);
   const st = stateOf(w);
   if (!st) return { files: [], role: 'main' };
+  // the page was loaded again (another language): its own tabs come back, not those of the other windows
+  const own = winSessions.get(w.id);
+  if (own && !st.payload) {
+    const claimed = [...winSessions].filter(([id]) => id !== w.id).flatMap(([, data]) => data.tabs.filter((t) => t.draft).map((t) => t.draft));
+    if (own.tabs.length || st.role === 'main') st.payload = { restore: own, claimed };
+  }
   st.ready = true;
   let files = [];
   if (st.role === 'main' && !startupTaken) { files = [...filesFromArgv(process.argv), ...pendingFirst.splice(0)]; startupTaken = true; }
@@ -275,7 +287,9 @@ app.on('open-file', (e, p) => {
 
 app.whenReady().then(async () => {
   await fsp.mkdir(themesDir(), { recursive: true });
+  await drafts.tidy();
   require('./updater');
+  startTelegram();
   await restoreWindows();
 });
 app.on('window-all-closed', () => app.quit());
@@ -395,6 +409,15 @@ ipcMain.handle('win:to-main', (e, payload) => {
   if (!main || (src && main.win.id === src.id)) return false;
   main.win.webContents.send('receive-tab', payload);
   main.win.focus();
+  return true;
+});
+// a window closed while others stay open does not come back next time: its unsaved documents move to one that stays
+ipcMain.handle('win:leave-tabs', (e, payload) => {
+  const src = W(e);
+  if (quitting || !src) return false;
+  const heir = src.id === mainId ? [...windows.values()].find(({ win }) => win.id !== src.id) : windows.get(mainId);
+  if (!heir || heir.win.isDestroyed()) return false;
+  heir.win.webContents.send('receive-tab', payload, null);
   return true;
 });
 // hand tabs to a given window (a dragged window dropped on its tab bar); `at` is the drop point in that window
@@ -621,24 +644,7 @@ ipcMain.handle('file:make-zip', async (_e, out, entries) => {
   }
 });
 ipcMain.handle('shell:open-url', (_e, url) => { if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url); });
-// drafts of untitled documents, so nothing is lost if the app closes unexpectedly
-const draftsDir = () => path.join(userDir(), 'drafts');
-ipcMain.handle('drafts:save', async (_e, id, content) => {
-  await fsp.mkdir(draftsDir(), { recursive: true });
-  await fsp.writeFile(path.join(draftsDir(), id.replace(/[^\w-]/g, '') + '.md'), content, 'utf8');
-});
-ipcMain.handle('drafts:delete', (_e, id) => fsp.unlink(path.join(draftsDir(), id.replace(/[^\w-]/g, '') + '.md')).catch(() => {}));
-ipcMain.handle('drafts:list', async () => {
-  const out = [];
-  try {
-    for (const f of await fsp.readdir(draftsDir())) {
-      if (!f.endsWith('.md')) continue;
-      const p = path.join(draftsDir(), f);
-      out.push({ id: f.slice(0, -3), content: await fsp.readFile(p, 'utf8'), mtime: (await fsp.stat(p)).mtimeMs });
-    }
-  } catch {}
-  return out.sort((a, b) => a.mtime - b.mtime);
-});
+const drafts = setupDrafts({ ipcMain, folder: () => path.join(userDir(), 'drafts'), trailFolders: () => [historyRoot(), path.join(userDir(), 'ai-marks')] });
 // paths built in the page mix / and \\ ; Explorer needs them normalised. Reports whether the file is there.
 ipcMain.handle('file:reveal', (_e, p) => {
   const n = path.normalize(String(p || ''));
@@ -709,7 +715,7 @@ ipcMain.handle('translate:speech', async (_e, text, lang) => {
   } finally { clearTimeout(timer); }
 });
 // put the file itself on the clipboard, so it can be pasted into Explorer, Telegram, an email…
-ipcMain.handle('file:copy-to-clipboard', async (_e, p) => {
+async function putFileOnClipboard(p) {
   try { await fsp.access(p); } catch { return false; }
   const { execFile } = require('child_process');
   const run = (cmd, args, env) => new Promise((res) => execFile(cmd, args, { windowsHide: true, timeout: 15000, env: { ...process.env, ...env } }, (err) => res(!err)));
@@ -721,7 +727,26 @@ ipcMain.handle('file:copy-to-clipboard', async (_e, p) => {
     return run('osascript', ['-e', 'on run argv', '-e', 'set the clipboard to (POSIX file (item 1 of argv))', '-e', 'end run', p]);
   }
   return false;
+}
+ipcMain.handle('file:copy-to-clipboard', (_e, p) => putFileOnClipboard(p));
+// a document as it stands on screen, as a file under its own name: copying never needs a save first.
+// The clipboard only points at the file, so it stays for a while and goes at a later start.
+const copiesDir = () => path.join(app.getPath('temp'), 'Fedo copies');
+const COPY_KEPT = 2 * 24 * 60 * 60 * 1000;
+ipcMain.handle('file:copy-text-to-clipboard', async (_e, name, content) => {
+  const file = path.join(copiesDir(), crypto.randomUUID(), path.basename(String(name)));
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, String(content), 'utf8');
+  return putFileOnClipboard(file);
 });
+async function tidyCopies() {
+  for (const name of await fsp.readdir(copiesDir()).catch(() => [])) {
+    const dir = path.join(copiesDir(), name);
+    const stat = await fsp.stat(dir).catch(() => null);
+    if (stat && Date.now() - stat.mtimeMs > COPY_KEPT) await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+void app.whenReady().then(tidyCopies);
 ipcMain.handle('file:open-external', (_e, p) => shell.openPath(p));
 
 // pasted / dropped images are saved next to the document in ./assets
@@ -807,6 +832,17 @@ ipcMain.handle('file:unwatch', (e, p) => {
 // ---------- Fedora (AI assistant) ----------
 require('./ai').setup({ ipcMain, net, safeStorage, app });
 
+// ---------- «Save to Telegram» ----------
+function startTelegram() {
+  telegram = require('./telegram').setup({
+    ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard, autoUpdater,
+    broadcast: (channel, payload) => { for (const { win } of windows.values()) if (!win.isDestroyed()) win.webContents.send(channel, payload); },
+    notify: (payload) => { const w = targetWindow(); if (w && !w.isDestroyed()) w.webContents.send('tg-notice', payload); },
+    draftPath: (id) => drafts.fileOf(id, '.md'),
+    apiBase: app.isPackaged ? undefined : process.env.FEDO_TELEGRAM_API,
+  });
+}
+
 // ---------- IPC: version history ----------
 // layout: userData/history/<key>/index.json + <id>.md
 const MAX_VERSIONS = 300;
@@ -857,14 +893,19 @@ ipcMain.handle('history:delete', async (_e, p, id) => {
   await writeJSON(path.join(dir, 'index.json'), idx);
   fsp.unlink(path.join(dir, id + '.md')).catch(() => {});
 });
-// keep history when a file is renamed via "save as"
+// keep history when a file is renamed via "save as", and when a document that had no file gets one
 ipcMain.handle('history:move', async (_e, from, to) => {
   const a = path.join(historyRoot(), keyFor(from));
   const b = path.join(historyRoot(), keyFor(to));
-  if (!fs.existsSync(a) || fs.existsSync(b)) return;
-  await fsp.cp(a, b, { recursive: true });
-  const idx = await readJSON(path.join(b, 'index.json'), null);
-  if (idx) { idx.path = to; await writeJSON(path.join(b, 'index.json'), idx); }
+  if (a === b || !fs.existsSync(a)) return;
+  const own = hasOwnName(from); // nobody else needs what is kept under its own name
+  const known = await readJSON(path.join(b, 'index.json'), null);
+  if (known && !own) return;
+  await fsp.cp(a, b, { recursive: true, filter: (file) => !known || path.basename(file) !== 'index.json' });
+  const moved = await readJSON(path.join(a, 'index.json'), { versions: [] });
+  const versions = [...(known ? known.versions : []), ...moved.versions].sort((x, y) => x.time - y.time);
+  await writeJSON(path.join(b, 'index.json'), { path: to, versions });
+  if (own) await fsp.rm(a, { recursive: true, force: true });
 });
 
 // ---------- IPC: settings, session, themes ----------

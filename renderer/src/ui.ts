@@ -418,10 +418,10 @@ export function toast(msg: string, ms: number | string = 2200, action: ToastActi
 /**
  * A clearer toast for a finished save: a card with the file name, its folder and real buttons,
  * a countdown line that pauses while the pointer is on it, and a close button.
- * opts: { title, name, folder, extra, actions: [{ icon, label, run, done, primary }], ms }
+ * opts: { title, name, folder, extra, note: { icon, text }, actions: [{ icon, label, run, done, primary }], ms }
  * An action with `done` stays in the card and shows `done` as its label for a moment (e.g. «کپی شد»).
  */
-export function saveToast({ title, name, folder, extra = null, actions = [], ms = 9000 }) {
+export function saveToast({ title, name, folder, extra = null, note = null, actions = [], ms = 9000 }) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   clearTimeout(toastT);
   const bar = el('span', { class: 'st-bar' });
@@ -433,7 +433,8 @@ export function saveToast({ title, name, folder, extra = null, actions = [], ms 
         el('div', { class: 'st-title' }, title),
         el('div', { class: 'st-name', dir: 'auto', title: name }, name),
         folder ? el('div', { class: 'st-folder', title: folder }, el('span', { html: ICON.folder }), el('span', { class: 'st-path' }, '\u200E' + folder + '\u200E')) : null,
-        extra ? el('div', { class: 'st-extra' }, extra) : null),
+        extra ? el('div', { class: 'st-extra' }, extra) : null,
+        note ? el('div', { class: 'st-folder' }, el('span', { html: note.icon }), el('span', {}, note.text)) : null),
       el('button', { class: 'st-x', title: t('common.close'), 'aria-label': t('common.close'), html: ICON.x, onclick: close })),
     el('div', { class: 'st-actions' }, actions.map((a) => {
       const b = el('button', { class: 'st-btn' + (a.primary ? ' primary' : '') }, el('span', { class: 'st-bi', html: a.icon || '' }), el('span', { class: 'st-bl' }, a.label));

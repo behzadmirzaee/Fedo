@@ -1,0 +1,26 @@
+/* Unsaved work: the line over a document it came back with, and how it looks in the «recent» lists */
+
+/* ---------- a line over the document ---------- */
+.doc-note { --note: var(--accent); box-sizing: border-box; width: min(calc(100% - 32px), calc(var(--page-width, 860px) - 96px)); margin: 14px auto 0; display: flex; align-items: center; gap: 10px; padding-block: 7px; padding-inline: 14px 8px; border-radius: 12px; background: color-mix(in srgb, var(--note) 11%, transparent); font-size: 12.5px; line-height: 1.7; }
+.doc-note > span:not(.ic) { flex: 1; }
+.doc-note .ic { display: grid; flex: none; color: var(--note); }
+.doc-note .ic svg { width: 18px; height: 18px; }
+.doc-note .btn { height: 28px; padding-inline: 14px; font-size: 12px; flex: none; background: var(--ctl-2); box-shadow: var(--sh); }
+.doc-note .icon-btn { width: 26px; height: 26px; flex: none; }
+.doc-note .icon-btn svg { width: 13px; height: 13px; }
+.pane:has(> .doc-note) > :is(.wysiwyg, .source) { min-height: calc(100% - 60px); }
+
+/* ---------- in the lists ---------- */
+.unsaved-side { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.unsaved-chip { height: 20px; padding-inline: 8px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; white-space: nowrap; background: var(--sel); color: var(--accent); }
+.unsaved-drop { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); opacity: 0; }
+.unsaved-drop svg { width: 14px; height: 14px; }
+.unsaved-drop:hover { background: var(--ctl); color: var(--danger); }
+:is(.recent-item, .qo-item):is(:hover, .sel, :focus-within) .unsaved-drop, .unsaved-drop:focus-visible { opacity: 1; }
+.qo-item.sel .unsaved-chip { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); color: var(--accent-fg); }
+.qo-item.sel .unsaved-drop { color: inherit; }
+.qo-item.sel .unsaved-drop:hover { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); }
+.recent-item { position: relative; }
+.recent-item .unsaved-side { position: absolute; bottom: 5px; inset-inline-end: 8px; }
+/* words, not a path: they read in the direction of the interface */
+.recent-item .rp.unsaved-own, .qo-item small.unsaved-own { direction: inherit; text-align: start; }
