@@ -99,6 +99,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--fo
 article { max-width: var(--page-width); margin: 0 auto; padding: 48px 40px; }
 [dir]:not(:where(svg *, figcaption)) { text-align: start; }
 :is(td, th)[dir='rtl']:not([style*='text-align']) > p { text-align: right; }
+:is(td, th)[style*='text-align'] > p { text-align: inherit; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin: 1.4em 0 0.5em; }
 h1 { font-size: 2em; } h2 { font-size: 1.55em; } h3 { font-size: 1.3em; }
 a { color: var(--link); }
