@@ -1,5 +1,7 @@
 // small UI helpers: icons, menus, modals, toasts
 import { t, langDir, langLocale } from './i18n.js';
+import { markedName, markedPath } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
 // Icons: Iconly "Light" outlines (24px grid, 1.5 stroke); a few simple glyphs are drawn by hand.
 const s = (d, cls?) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const p = (d, cls?) => s(`<path d="${d}"/>`, cls);
@@ -431,8 +433,8 @@ export function saveToast({ title, name, folder, extra = null, note = null, acti
       el('span', { class: 'st-ic', html: ICON.check }),
       el('div', { class: 'st-txt' },
         el('div', { class: 'st-title' }, title),
-        el('div', { class: 'st-name', dir: 'auto', title: name }, name),
-        folder ? el('div', { class: 'st-folder', title: folder }, el('span', { html: ICON.folder }), el('span', { class: 'st-path' }, '\u200E' + folder + '\u200E')) : null,
+        el('div', { class: 'st-name', dir: dirOfText(name) ?? 'auto', title: name }, markedName(name)),
+        folder ? el('div', { class: 'st-folder', title: folder }, el('span', { html: ICON.folder }), el('span', { class: 'st-path' }, '\u2066' + markedPath(folder) + '\u2069')) : null,
         extra ? el('div', { class: 'st-extra' }, extra) : null,
         note ? el('div', { class: 'st-folder' }, el('span', { html: note.icon }), el('span', {}, note.text)) : null),
       el('button', { class: 'st-x', title: t('common.close'), 'aria-label': t('common.close'), html: ICON.x, onclick: close })),

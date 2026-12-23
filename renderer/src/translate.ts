@@ -3,6 +3,7 @@
 // the meaning, so the language pickers and the actions (copy, replace, insert below) stay quiet.
 import { el, ICON } from './ui.js';
 import { t, getLang, langDir } from './i18n.js';
+import { orderText } from './ltr-isolate.js';
 import { speak } from './speech.js';
 import type { Speech, SpeechState } from './speech.js';
 
@@ -38,12 +39,11 @@ export const langName = (code) => {
   return map[code] || map[String(code).split('-')[0]] || code;
 };
 const PERSIAN = /[؀-ۿ]/;
-const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /** Same rule as the document: any Persian/Arabic/Hebrew letter → right-to-left, otherwise left-to-right.
  *  A tab with a forced direction ('rtl' / 'ltr') puts every line on that side; words keep their order. */
-function placeText(node, text, align) {
-  const d = RTL_LETTER.test(text) ? 'rtl' : 'ltr';
-  node.setAttribute('dir', d);
+function placeText(node, align) {
+  orderText(node, 'ltr');
+  const d = node.dir;
   node.style.textAlign = align === 'rtl' ? 'right' : align === 'ltr' ? 'left' : d === 'rtl' ? 'right' : 'left';
   return node;
 }
@@ -98,7 +98,7 @@ export function openTranslate(opts) {
   const swapBtn = el('button', { class: 'tr-ic', title: t('translate.swap'), 'aria-label': t('translate.swap'), html: I.swap });
   const closeBtn = el('button', { class: 'tr-ic', title: t('common.close'), 'aria-label': t('common.close'), html: ICON.x });
   const head = el('div', { class: 'tr-head' }, el('div', { class: 'tr-langs' }, fromBtn, swapBtn, toBtn), closeBtn);
-  const src = placeText(el('div', { class: 'tr-src' }, text.length > 400 ? text.slice(0, 400) + '…' : text), text, opts.align);
+  const src = placeText(el('div', { class: 'tr-src' }, text.length > 400 ? text.slice(0, 400) + '…' : text), opts.align);
   // listen: one voice at a time; the source reads in its detected language, the result in the target
   let voice: { speech: Speech; btn: HTMLElement } | null = null;
   const stopVoice = () => { if (voice) voice.speech.stop(); };
@@ -168,10 +168,10 @@ export function openTranslate(opts) {
       return;
     }
     const r = st.result;
-    body.append(el('div', { class: 'tr-row' }, placeText(el('div', { class: 'tr-out' }, r.text), r.text, opts.align), listenBtn(() => r.text, () => st.tl)));
+    body.append(el('div', { class: 'tr-row' }, placeText(el('div', { class: 'tr-out' }, r.text), opts.align), listenBtn(() => r.text, () => st.tl)));
     // only when there is something to show: no lonely alternatives label
     const alts = settings.trAlts !== false ? (r.alts || []).filter((a) => a && a !== r.text).slice(0, 6) : [];
-    const chips = alts.map((a) => el('button', { class: 'tr-chip', title: t('common.copy'), onclick: (e) => copyText(a, e.currentTarget, a) }, a));
+    const chips = alts.map((a) => el('button', { class: 'tr-chip', title: t('common.copy'), onclick: (e) => copyText(a, e.currentTarget, a) }, orderText(el('span', {}, a))));
     if (r.asName && r.asName !== r.text && !alts.includes(r.asName)) {
       chips.push(el('button', { class: 'tr-chip', title: t('common.copy'), onclick: (e) => copyText(r.asName, e.currentTarget, r.asName) }, r.asName, el('span', { class: 'nt' }, t('translate.asName'))));
     }

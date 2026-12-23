@@ -1,10 +1,11 @@
 // Export the current document as standalone HTML or PDF
 import katex from 'katex';
 import katexCSS from 'katex/dist/katex.min.css?inline';
-import { dirOfText } from './editor.js';
+import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
-import { ISOLATE_CSS, isolateAll } from './ltr-isolate.js';
+import { ISOLATE_CSS, isolateAll, isolatePhrases, orderCodeLine, orderFormulas } from './ltr-isolate.js';
+import { captionImages } from './export-images.js';
 import { EXPORT_THEMES } from './export-options.js';
 import { isPlainLang } from './code-block-kinds.js';
 import type { TableSizing } from './table-columns.js';
@@ -95,17 +96,21 @@ const BASE_CSS = `
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-text); font-size: var(--text-size); line-height: var(--line-height); }
 article { max-width: var(--page-width); margin: 0 auto; padding: 48px 40px; }
-[dir] { text-align: start; }
+[dir]:not(:where(svg *, figcaption)) { text-align: start; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin: 1.4em 0 0.5em; }
 h1 { font-size: 2em; } h2 { font-size: 1.55em; } h3 { font-size: 1.3em; }
 a { color: var(--link); }
 img { max-width: 100%; }
+figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
+figure img { display: block; margin: 0 auto; }
+figcaption { margin-top: 0.5em; color: var(--muted); font-size: 0.92em; text-align: center; }
 blockquote { margin: 1em 0; padding-inline-start: 20px; border-inline-start: 4px solid var(--quote); color: var(--muted); }
 code { font-family: var(--font-code); background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.9em; unicode-bidi: isolate; direction: ltr; }
+code[dir='rtl'] { direction: rtl; }
 pre { direction: ltr; text-align: left; background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow: auto; }
 pre code { background: none; padding: 0; }
-pre[dir='rtl'] { direction: rtl; text-align: right; }
-pre[dir='rtl'] code { direction: rtl; unicode-bidi: plaintext; }
+pre .tl { display: block; text-align: start; }
+pre .tl:empty::before { content: '\\200b'; }
 pre.nv-text, pre.nv-wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: visible; }
 pre.nv-num { padding-inline-start: 0; }
 pre.nv-num code { display: block; counter-reset: ln; }
@@ -143,7 +148,7 @@ h1, h2, h3, h4, h5, h6 { break-after: avoid; }
 .mermaid svg { max-width: 100%; height: auto; direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal; }
 .mermaid svg foreignObject { overflow: visible; }
 .mermaid svg :is(p, span, div) { line-height: 1.5; margin: 0; }
-.mermaid svg foreignObject p { unicode-bidi: plaintext; }
+.mermaid svg foreignObject p:not([dir]) { unicode-bidi: plaintext; }
 html { background: var(--bg); }
 @page { margin: 0; }
 @media print { article { max-width: none; padding: 18mm 16mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; } html.continuous article { padding: 40px 48px; } html.continuous body { margin: 0; } }
@@ -261,15 +266,30 @@ function numberLines(pre: HTMLElement) {
   const lines = (pre.textContent ?? '').replace(/\n$/, '').split('\n');
   const code = doc.createElement('code');
   code.append(...lines.map((line) => Object.assign(doc.createElement('span'), { className: 'ln', textContent: line || '\u200b' })));
+  code.querySelectorAll('.ln').forEach(orderCodeLine);
   pre.replaceChildren(code);
   pre.classList.add('nv-num');
 }
 
+/** a text block: every line follows its own words, a line without letters follows the block */
+function orderLines(pre: HTMLElement) {
+  const doc = pre.ownerDocument;
+  const text = (pre.textContent ?? '').replace(/\n$/, '');
+  const block = dirOfText(text) ?? 'ltr';
+  const code = doc.createElement('code');
+  code.append(...text.split('\n').map((line) => {
+    const row = Object.assign(doc.createElement('span'), { className: 'tl', dir: dirOfPlainLine(line) ?? block, textContent: line });
+    if (row.dir === 'rtl') isolatePhrases(row);
+    else orderCodeLine(row);
+    return row;
+  }));
+  pre.replaceChildren(code);
+}
+
 /** a tab with a forced direction: every block starts on that side, words keep their own order */
 const FORCED_CSS = (side) => `
-p, h1, h2, h3, h4, h5, h6, li, td, th, figcaption { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
-pre.nv-text { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
-pre.nv-text code { unicode-bidi: plaintext; }
+p:not(:where(svg *)), h1, h2, h3, h4, h5, h6, li, td, th { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
+pre.nv-text .tl { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
 `;
 /** the soft image frame (#82): rounded corners everywhere; the shadow only on screen, since it prints as a grey smudge */
 const IMG_FRAME_CSS = (shadow: boolean) => `
@@ -288,12 +308,15 @@ interface ExportJob {
   imgFrame?: boolean;
   /** each table's columns, in document order */
   tables?: TableSizing[];
+  /** how wide each image block is on screen, in document order; 0 when it isn't known */
+  imageWidths?: number[];
 }
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [] }: ExportJob) {
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [], imageWidths = [] }: ExportJob) {
   if (!EXPORT_THEMES.some((x) => x === theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
   const doc = new DOMParser().parseFromString(`<article>${html}</article>`, 'text/html');
+  captionImages(doc, imageWidths);
   doc.querySelectorAll(AUTO).forEach((n) => {
     const c = doc.importNode(n, true);
     c.querySelectorAll('code, pre').forEach((x) => x.remove());
@@ -305,15 +328,13 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
   isolateAll(doc);
   sizeTables(doc, tables, kind === 'pdf');
   renderMath(doc, kind === 'pdf');
+  orderFormulas(doc);
   await renderMermaidBlocks(doc, theme);
   // code blocks: real code stays LTR; plain-text blocks follow their text. Nothing scrolls on paper.
   doc.querySelectorAll('pre').forEach((n) => {
     const plain = isPlainLang(n.getAttribute('data-language') || '');
-    const txt = n.textContent;
-    const fa = (txt.match(/[\u0600-\u06FF]/g) || []).length, en = (txt.match(/[A-Za-z]/g) || []).length;
-    n.setAttribute('dir', plain && force ? force : plain && fa > en ? 'rtl' : 'ltr');
-    if (plain) n.classList.add('nv-text');
-    else numberLines(n);
+    n.setAttribute('dir', plain && force ? force : 'ltr');
+    if (plain) { n.classList.add('nv-text'); orderLines(n); } else numberLines(n);
     if (kind === 'pdf') n.classList.add('nv-wrap');
   });
   const fonts = await fontFaces();

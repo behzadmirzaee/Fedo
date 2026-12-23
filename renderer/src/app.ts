@@ -2,7 +2,7 @@
 import { insert } from '@milkdown/kit/utils';
 import {
   createEditor, setMarkdown, documentMarkdown, getView, headingsFromView, jumpTo,
-  createSource, setForcedDir, sourceHeadings, getEditorHTML, dirOfText, headingBackspace,
+  createSource, setForcedDir, sourceHeadings, getEditorHTML, headingBackspace,
   readOnlyComp,
 } from './editor.js';
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
@@ -35,6 +35,7 @@ import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS }
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
+import { shownImageWidths } from './export-images.js';
 import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
 import type { ExportLook } from './export-options.js';
 import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
@@ -45,6 +46,9 @@ import { closestFrom, isInside } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
+import { markedName, markedPath } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
+import { installFieldDirection, turnField } from './field-direction.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
 import { docSwitcher } from './doc-switcher.js';
@@ -785,7 +789,7 @@ function tabNode(t, vertical) {
     title: t.path || tabTitle(t), 'data-id': t.id, style: g ? `--g:${colorOf(g)}` : null,
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
-    el('span', { class: 't-title', dir: bidi(tabTitle(t)) }, tabTitle(t)),
+    el('span', { class: 't-title', dir: bidi(tabTitle(t)) }, markedName(tabTitle(t))),
     t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
@@ -823,6 +827,7 @@ function startRename(t) {
   const current = t.path ? basename(t.path).slice(0, basename(t.path).length - ext.length) : (t.title || '');
   const inp = el('input', { class: 't-rename', type: 'text', dir: 'auto', spellcheck: 'false', 'aria-label': tr('tabs.renameLabel'), placeholder: t.path ? '' : tabTitle(t) });
   inp.value = current;
+  turnField(inp);
   node.classList.add('renaming');
   node.replaceChildren(inp);
   let done = false;
@@ -1058,7 +1063,7 @@ function showDropGhost(slot, names) {
     dropGhost = el('div', { class: 'tab active drop-ghost', 'aria-hidden': 'true' }, el('span', { class: 't-title' }, ''));
   }
   const tt = dropGhost.querySelector('.t-title');
-  tt.textContent = label; tt.dir = bidi(label);
+  tt.textContent = markedName(label); tt.dir = bidi(label);
   const ref = slot && slot.node ? (slot.after ? slot.node.nextSibling : slot.node) : null;
   if (dropGhost.parentNode !== box || dropGhost.nextSibling !== ref) box.insertBefore(dropGhost, ref);
 }
@@ -1081,7 +1086,7 @@ function groupChip(g, vertical) {
   const count = tabs.filter((t) => t.groupId === g.id).length;
   const chip = el('div', { class: (vertical ? 'vgroup' : 'tgroup') + (g.collapsed ? ' collapsed' : ''), style: `--g:${colorOf(g)};--gt:${groupText(g)}`, title: g.collapsed ? tr('group.expand') : tr('group.collapse'), 'data-gid': g.id },
     vertical ? el('span', { class: 'vg-chev', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>' }) : null,
-    el('span', { class: 'g-name', dir: bidi(g.name) }, g.name || (vertical ? tr('group.defaultName') : '')),
+    el('span', { class: 'g-name', dir: bidi(g.name) }, markedName(g.name) || (vertical ? tr('group.defaultName') : '')),
     (g.collapsed || vertical) ? el('span', { class: 'g-count' }, fa(count)) : null);
   chip.addEventListener('click', () => toggleGroup(g));
   chip.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(g, e.clientX, e.clientY); });
@@ -1345,7 +1350,7 @@ function paintPicker() {
     el('b', {}, tr('split.pickTitle')),
     others.length ? el('span', { class: 'sp-sub' }, tr('split.fromOpenTabs')) : null,
     others.length ? el('div', { class: 'sp-list' }, others.map((t) => el('button', { type: 'button', onclick: () => openSplit(a, t) },
-      el('span', { class: 'ic', html: ICON.file || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, tabTitle(t))))) : null,
+      el('span', { class: 'ic', html: ICON.file || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, markedName(tabTitle(t)))))) : null,
     el('div', { class: 'sp-acts' },
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(fromNewTab) }, tr('menu.file.newTab')),
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(fromDialog) }, tr('split.openFile')),
@@ -1422,7 +1427,7 @@ function updateSplitBits() {
   for (const h of document.querySelectorAll<HTMLElement>('.split-head')) {
     const t = on && split ? tabById(h.dataset.side === 'a' ? split.a : split.b) : null;
     h.hidden = !t;
-    if (t) { const n = h.querySelector<HTMLElement>('.sh-t'); n.textContent = tabTitle(t); n.dir = bidi(tabTitle(t)); }
+    if (t) { const n = h.querySelector<HTMLElement>('.sh-t'); n.textContent = markedName(tabTitle(t)); n.dir = bidi(tabTitle(t)); }
   }
 }
 /** the side not being worked on keeps a quiet status bar of its own */
@@ -2237,7 +2242,7 @@ async function makeZip(t, zipPath, withPdf, look: ExportLook) {
   if (withPdf) {
     const tmp = zipPath + '.fedo-tmp.pdf';
     try {
-      await exportDocument({ kind: 'pdf', layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: look.theme, imgFrame: settings.imgFrame !== false });
+      await exportDocument({ kind: 'pdf', layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: look.theme, imgFrame: settings.imgFrame !== false });
       entries.push({ name: name + '.pdf', path: tmp, remove: true });
     } catch { /* the zip still goes out without the PDF */ }
   }
@@ -2341,7 +2346,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     const renderChips = () => {
       names.innerHTML = '';
       const list = settings.namePresets || DEFAULT_NAME_PRESETS;
-      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: 'auto', onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, n));
+      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: bidi(n), onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, markedName(n)));
       names.append(...btns);
       if (showAll) return;
       requestAnimationFrame(() => {
@@ -2456,6 +2461,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       }
       fmts.querySelectorAll<HTMLButtonElement>('.sv-fmt').forEach((b) => { b.disabled = noFolder && b.dataset.ext !== 'md'; });
       paintTaken();
+      turnField(inp);
       okBtn.disabled = !cleanName(inp.value) || (!noFolder && !places.folder());
       checkTaken();
     }
@@ -2617,7 +2623,7 @@ async function exportTo(t, list, look: ExportLook) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
-      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
+      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
   }
@@ -2866,8 +2872,8 @@ async function renderRecent() {
   for (const r of items) {
     const name = r.left?.name ?? basename(r.path);
     const it = el('div', { class: 'recent-item' + (r.exists ? '' : ' missing') + (cur && samePath(cur.path, r.path) ? ' current' : ''), title: r.path ?? name },
-      el('span', { class: 'rn', dir: bidi(name) }, name),
-      r.path ? el('span', { class: 'rp' }, dirname(r.path)) : el('span', { class: 'rp unsaved-own' }, whereKept(r.left)),
+      el('span', { class: 'rn', dir: bidi(name) }, markedName(name)),
+      r.path ? el('span', { class: 'rp' }, markedPath(dirname(r.path))) : el('span', { class: 'rp unsaved-own' }, whereKept(r.left)),
       el('span', { class: 'rt' }, r.exists ? (r.time ? relTime(r.time) : '') : tr('sidebar.fileMissing')),
       r.left ? el('span', { class: 'unsaved-side' }, dropButton(r.left, () => { void dropShelved(r.left); }), unsavedChip()) : null);
     // the changes of a file that is gone open as a document of their own
@@ -3063,11 +3069,11 @@ async function renderTree(force = false) {
       el('button', { class: 'icon-btn', title: tr('sidebar.closeFolder'), html: ICON.x, onclick: () => { treeCache = null; updateSettings({ folder: null }); } }))));
   const build = (nodes) => nodes.map((n) => {
     if (n.type === 'dir') {
-      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name) }, n.name));
+      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name) }, markedName(n.name)));
       head.addEventListener('click', () => head.classList.toggle('collapsed'));
       return [head, el('div', { class: 'tree-children' }, build(n.children).flat())];
     }
-    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name) }, n.name.replace(/\.(md|markdown|mdown|mkd)$/i, '')));
+    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name) }, markedName(n.name.replace(/\.(md|markdown|mdown|mkd)$/i, ''))));
     item.addEventListener('click', () => openPath(n.path));
     return item;
   });
@@ -4561,10 +4567,10 @@ function onTelegramState() {
 /** file name with the letters that matched the query emphasised */
 function markMatch(name, q) {
   const out = el('span', { class: 'qn', dir: bidi(name) });
-  if (!q) { out.textContent = name; return out; }
+  if (!q) { out.textContent = markedName(name); return out; }
   const low = name.toLowerCase();
   const at = low.indexOf(q);
-  if (at >= 0) { out.append(name.slice(0, at), el('b', {}, name.slice(at, at + q.length)), name.slice(at + q.length)); return out; }
+  if (at >= 0) { out.append(name.slice(0, at), el('b', {}, name.slice(at, at + q.length)), name.slice(at + q.length)); isolatePhrases(out); return out; }
   let ti = 0;
   for (const ch of q) {
     const k = low.indexOf(ch, ti);
@@ -4573,6 +4579,7 @@ function markMatch(name, q) {
     ti = k + 1;
   }
   out.append(name.slice(ti));
+  isolatePhrases(out);
   return out;
 }
 async function openQuickOpen() {
@@ -4623,7 +4630,7 @@ async function openQuickOpen() {
       if (it.group !== group) { group = it.group; list.append(el('div', { class: 'qo-hd' }, GROUPS[group])); }
       const row = el('div', { class: 'qo-item' + (i === sel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === sel) },
         el('span', { class: 'ic', html: ICON.file }),
-        el('span', { class: 'nm' }, markMatch(it.name, q), el('small', { class: it.path ? '' : 'unsaved-own' }, it.sub)),
+        el('span', { class: 'nm' }, markMatch(it.name, q), el('small', { class: it.path ? '' : 'unsaved-own' }, it.path ? markedPath(it.sub) : it.sub)),
         it.left ? el('span', { class: 'unsaved-side' }, dropButton(it.left, () => drop(it)), unsavedChip()) : null,
         it.tabId ? el('span', { class: 'qo-kind' }, tr('qo.goToTab')) : null);
       row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
@@ -5490,6 +5497,7 @@ export async function start() {
   requestAnimationFrame(() => requestAnimationFrame(() => api.painted && api.painted()));
   document.addEventListener('keydown', onKey, true);
   installKeyboardLang(api);
+  installFieldDirection();
   setupFindInputs();
   setupDnD();
   setupImageFit();

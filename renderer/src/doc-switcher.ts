@@ -1,5 +1,6 @@
 // The list behind a document's name in split view: pick which open document this side shows.
 import { t as tr } from './i18n.js';
+import { markedName } from './marked-text.js';
 import { ICON, closeMenu, el } from './ui.js';
 
 const SEARCH_FROM = 8;
@@ -25,7 +26,7 @@ function row(icon: string, label: HTMLElement, run: () => void, end: HTMLElement
 function docRow(doc: SwitcherDoc): HTMLElement {
   const end = doc.state === 'here' ? el('span', { class: 'tick', html: ICON.check })
     : doc.state === 'other-side' ? el('span', { class: 'mtag' }, tr('split.otherSide')) : null;
-  const node = row(ICON.page, el('span', { class: 'lb', dir: doc.dir }, doc.title), doc.pick, end);
+  const node = row(ICON.page, el('span', { class: 'lb', dir: doc.dir }, markedName(doc.title)), doc.pick, end);
   if (doc.state === 'here') { node.classList.add('here'); node.setAttribute('aria-current', 'true'); }
   return node;
 }

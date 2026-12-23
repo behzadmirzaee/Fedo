@@ -12,8 +12,10 @@ import { $prose } from '@milkdown/kit/utils';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { Slice } from '@milkdown/kit/prose/model';
 import { el, ICON, modal, fa, relTime } from './ui.js';
-import { isolateAll } from './ltr-isolate.js';
-import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown, documentMarkdown } from './editor.js';
+import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
+import { markedText } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
+import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
@@ -155,7 +157,7 @@ const modelShort = () => {
 function charHead(sub, onSwitched) {
   const b = el('button', { class: 'fd-chd', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tr('ai.char.switchLabel') },
     el('span', { class: 'fc', html: aiIconHTML() }),
-    el('span', { class: 'tx' }, el('b', {}, aiName()), el('small', {}, [sub, modelShort()].filter(Boolean).join(' · '))),
+    el('span', { class: 'tx' }, el('b', {}, aiName()), el('small', {}, [sub && markedText(sub, langDir()), modelShort()].filter(Boolean).join(' · '))),
     CHARS.length + (charOf().own ? 1 : 0) > 1 ? el('span', { class: 'cv', html: ICON.chevDown }) : null);
   b.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -840,10 +842,11 @@ async function runEdit(t, range, action, preset = null) {
       else if (!parts) box.append(el('div', { class: 'fd-note' }, tr('ai.diff.mostlyChanged')), document.createTextNode(v.text));
       else for (const p of parts) box.append(p.added ? el('ins', {}, p.value) : p.removed ? el('del', {}, p.value) : document.createTextNode(p.value));
     } else box.append(v.text);
+    isolatePhrases(box);
     if (!on) box.addEventListener('click', () => { cur = i; paint(); });
     return box;
   };
-  const youNode = (q) => el('div', { class: 'fd-you' }, el('span', { dir: 'auto' }, q));
+  const youNode = (q) => el('div', { class: 'fd-you' }, orderText(el('span', {}, q)));
   let streamNode = null;
   const paint = () => {
     const first = versions[0];
@@ -858,7 +861,7 @@ async function runEdit(t, range, action, preset = null) {
     streamNode = null;
     if (state === 'loading') {
       if (pendingInstr) body.append(youNode(pendingInstr));
-      streamNode = el('div', { class: 'fd-res stream', dir: 'auto' }, el('span', { class: 'tx' }, cleanReply(stream)), el('span', { class: 'fd-cur' }));
+      streamNode = orderText(el('div', { class: 'fd-res stream' }, el('span', { class: 'tx' }, cleanReply(stream)), el('span', { class: 'fd-cur' })));
       body.append(streamNode);
     }
     if (state === 'err') body.append(errBox(err, () => (pendingInstr ? refine(pendingInstr) : start())));
@@ -1005,6 +1008,8 @@ function mdLite(md) {
   // the same direction rule as the document: any Persian letter → right to left
   root.querySelectorAll<HTMLElement>('p, ul, ol').forEach((n) => { n.dir = dirOfText(n.textContent) || 'auto'; });
   isolateAll(root);
+  // an English item keeps the bullet side of its Persian list, and its full stop at its own end
+  root.querySelectorAll<HTMLElement>(':is(ul, ol)[dir="rtl"] > li').forEach((li) => { if (dirOfText(li.textContent) === 'ltr') isolatePhrases(li, { inRtl: true }); });
   return root;
 }
 
@@ -1056,7 +1061,7 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
     body.replaceChildren();
     body.classList.add('fd-chat');
     // the user on the right, the character on the left with its face at the edge of the bubble
-    const you = (q) => el('div', { class: 'fd-msg me' }, el('div', { class: 'bub', dir: 'auto' }, q));
+    const you = (q) => el('div', { class: 'fd-msg me' }, orderText(el('div', { class: 'bub' }, q)));
     const ai = (content, working?) => el('div', { class: 'fd-msg ai' }, el('div', { class: 'bub' }, content),
       working ? el('span', { class: 'fd-wring sm' }, el('span', { class: 'fc fd-bob', html: aiIconHTML() })) : el('span', { class: 'fc', html: aiIconHTML() }));
     body.append(you(firstQ));
@@ -1133,7 +1138,7 @@ async function runFree(t, range, q) {
   const short = q.length > 30 ? q.slice(0, 30) + '…' : q;
   const paintWait = (s) => {
     c.box.replaceChildren(brandHead(el('span', { class: 'fd-q' }, `«${short}»`)),
-      el('div', { class: 'fd-body' }, el('div', { class: 'fd-txt stream', dir: 'auto' }, cleanReply(s || ''), el('span', { class: 'fd-cur' }))),
+      el('div', { class: 'fd-body' }, orderText(el('div', { class: 'fd-txt stream' }, cleanReply(s || ''), el('span', { class: 'fd-cur' })))),
       el('div', { class: 'fd-foot' }, el('span', { class: 'sp' }), el('button', { class: 'fd-btn', onclick: () => job && job.cancel() }, el('span', { class: 'ic', html: I.stop }), tr('common.stop'), kb('Esc'))));
     c.place();
   };
@@ -1199,7 +1204,7 @@ function markRow(t, m, { onDetail, full }: { onDetail?: (mark) => void; full?: b
   const ex = m.beforeText && m.beforeText.length > 60 ? m.beforeText.slice(0, 60) + '…' : (m.beforeText || '');
   return el('div', { class: 'fd-it', onmouseenter: () => focusMark(t, m.id) },
     el('div', { class: 'ir' }, el('b', {}, m.cmd), el('span', { class: 'sc' }, m.scope || tr('ai.scope.shortSel')), el('span', { class: 'tm' }, relTime(m.time))),
-    el('div', { class: 'ex', dir: 'auto' }, ex),
+    orderText(el('div', { class: 'ex' }, ex)),
     el('div', { class: 'acts' },
       full ? el('button', { class: 'fd-btn ghost sm', onclick: () => showInText(t, m) }, el('span', { class: 'ic', html: ICON.search }), tr('ai.marks.showInText')) : null,
       el('button', { class: 'fd-btn ghost sm', onclick: () => onDetail(m) }, tr('ai.marks.beforeAfter')),
@@ -1219,6 +1224,7 @@ function detail(t, m, back, inPanel = false) {
   const dd = el('div', { class: 'fd-txt diff sm', dir: dirOfText(m.afterText || '') || 'auto' });
   const parts = wordDiff(m.beforeText || '', m.afterText || '') || [{ value: m.beforeText || '', removed: true }, { value: '\n' }, { value: m.afterText || '', added: true }];
   for (const p of parts) dd.append(p.added ? el('ins', {}, p.value) : p.removed ? el('del', {}, p.value) : document.createTextNode(p.value));
+  isolatePhrases(dd);
   return [
     el('div', { class: 'fd-ph' }, back ? el('button', { class: 'fd-x', 'aria-label': tr('common.back'), html: S('M8.5 5l7 7l-7 7'), onclick: back }) : null,
       el('b', {}, m.cmd), el('small', {}, relTime(m.time)), el('span', { class: 'sp' }), inPanel ? null : el('button', { class: 'fd-x', 'aria-label': tr('common.close'), html: ICON.x, onclick: closePop })),
@@ -1339,7 +1345,7 @@ export function nameChips(t, input, pick) {
   const setHi = (i) => { hi = i; rows.forEach((r, k) => r.classList.toggle('hi', k === hi)); };
   const show = (names, split = 0) => {
     rows = names.map((n, i) => {
-      const b = el('button', { class: 'fd-nrow', role: 'option', dir: 'auto', title: n }, n);
+      const b = orderText(el('button', { class: 'fd-nrow', role: 'option', title: n }, n));
       b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(n); });
       b.addEventListener('mousemove', () => { if (hi !== i) setHi(i); });
       return b;
@@ -2011,6 +2017,7 @@ function sugWidget(it) {
     const row = el('div', { class: 'ln', dir: dirOfText(own) || 'auto' });
     if (!ln.length) row.append(el('br'));
     for (const p of ln) row.append(p.added ? el('ins', {}, p.value) : p.removed ? el('del', {}, p.value) : document.createTextNode(p.value));
+    isolatePhrases(row);
     diff.append(row);
   }
   fin.hidden = view !== 'final'; diff.hidden = view !== 'diff';

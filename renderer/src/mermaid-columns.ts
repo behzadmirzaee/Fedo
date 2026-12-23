@@ -1,6 +1,7 @@
 // Timeline and journey, drawn anew from what Mermaid read: its own columns are so wide that their text
 // shrinks to nothing on a page. Here a column takes its share of the page's width and its text wraps.
 import { mix } from './contrast.js';
+import { orderText } from './ltr-isolate.js';
 import { moveOf, num, round, setBox, shape } from './svg-tools.js';
 import type { SheetColors } from './mermaid-theme.js';
 
@@ -20,8 +21,10 @@ const columnWidth = (count: number): number => Math.min(MAX_COLUMN, Math.max(MIN
 function card(parent: Element, x: number, y: number, w: number, text: string, css: string, minHeight = 0): number {
   const div = document.createElement('div');
   div.className = 'nv-card';
-  div.dir = 'auto';
-  div.textContent = text;
+  // the card is a flex box: the marks inside the text must not become boxes of their own
+  const words = document.createElement('span');
+  words.textContent = text;
+  div.append(orderText(words));
   div.style.cssText = `box-sizing: border-box; width: ${String(round(w))}px; min-height: ${String(minHeight)}px; display: flex; align-items: center; justify-content: center; text-align: center; overflow-wrap: anywhere; line-height: 1.5; ${css}`;
   const box = shape('foreignObject', { x, y, width: w, height: 400 }, div);
   parent.append(box);

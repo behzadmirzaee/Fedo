@@ -1,7 +1,7 @@
 // Version history panel
 import { diffLines } from 'diff';
 import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
-import { dirOfText } from './editor.js';
+import { dirOfText } from './text-direction.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { docKey } from './drafts.js';
 import { t } from './i18n.js';
@@ -127,7 +127,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     const CTX = 3;
     const line = (cls, mark, text) => {
       const words = el('span', { class: 'tx', dir: dirOfText(text) || 'auto' }, text);
-      isolatePhrases(words, true);
+      isolatePhrases(words, { raw: true });
       return el('div', { class: 'ln ' + cls }, el('span', { class: 'mk' }, mark), words);
     };
     parts.forEach((p, i) => {

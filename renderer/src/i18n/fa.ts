@@ -1,5 +1,5 @@
 // Persian UI strings: the source of truth. Every key lives here first.
-// No em dash (—) in any string. See ../i18n.js for the key and placeholder conventions.
+// No em dash (—) in any string. \u2066…\u2069 keeps an English piece with signs at its edge in order. See ../i18n.js for the key and placeholder conventions.
 export default {
   // ---------- AI (Fedora) ----------
   'ai.action.changeTone': 'تغییر لحن',
@@ -93,7 +93,7 @@ export default {
   'ai.err.regionText': 'با فیلترشکن دوباره امتحان کنید، یا در تنظیمات یک سرویس سازگار با OpenAI انتخاب کنید که بدون فیلترشکن کار می‌کند.',
   'ai.err.timeoutText': 'مدل دیر جواب داد. دوباره امتحان کنید.',
   'ai.err.timeoutTitle': 'زمان پاسخ تمام شد',
-  'ai.err.urlText': 'نشانی باید با https:// شروع شود.',
+  'ai.err.urlText': 'نشانی باید با \u2066https://\u2069 شروع شود.',
   'ai.err.urlTitle': 'نشانی سرویس درست نیست',
   'ai.example.counts': 'ورودی: {input} کلمه · خروجی: {output} کلمه',
   'ai.example.delete': 'حذف نمونه',
@@ -285,7 +285,7 @@ export default {
   'ai.scope.wholeDoc': 'کل سند',
   'ai.send': 'فرستادن',
   'ai.skill': 'اسکیل',
-  'ai.skill.exportBtn': 'خروجی گرفتن (.md)',
+  'ai.skill.exportBtn': 'خروجی گرفتن (\u2066.md\u2069)',
   'ai.skill.exported': 'اسکیل ذخیره شد؛ می‌توانید آن را برای دیگران بفرستید',
   'ai.skill.sentNote': 'نمونه‌ها و فایل‌ها هر بار همراه دستور به سرویس فرستاده می‌شوند.',
   'ai.sum.fmt.bullets': 'فهرست نکته‌ها',
@@ -502,7 +502,7 @@ export default {
   'editor.frontMatter.invalidKey': 'نام ویژگی فقط حرف، عدد، فاصله و _ . - می‌پذیرد',
   'editor.frontMatter.keyPlaceholder': 'نام ویژگی',
   'editor.frontMatter.remove': 'حذف ویژگی',
-  'editor.frontMatter.sourceOnly': 'این مقدار را در نمای کد (Ctrl+/) ویرایش کنید',
+  'editor.frontMatter.sourceOnly': 'این مقدار را در نمای کد (\u2066Ctrl+/\u2069) ویرایش کنید',
   'editor.frontMatter.tip': 'اطلاعات بالای فایل (Front Matter)',
   'editor.frontMatter.title': 'ویژگی‌های فایل',
   'editor.heading': 'تیتر {n}',

@@ -3,7 +3,8 @@ import { Crepe } from '@milkdown/crepe';
 import { autoPair, pairBackspace, pasteBehaviour } from './typing.js';
 import { changedBlocks } from './changed-blocks.js';
 import { ltrIslands } from './ltr-islands.js';
-import { RTL_LETTER } from './ltr-phrases.js';
+import { captionSide } from './caption-side.js';
+import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { sourceIsolates } from './source-isolates.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
@@ -108,13 +109,7 @@ const DIR_BLOCKS = new Set([
   'table', 'table_row', 'table_cell', 'table_header', 'table_header_row',
 ]);
 const LTR_ONLY = new Set(['code_block', 'math_block', 'html', 'math_display']);
-const LETTER_RE = /\p{L}/u;
 
-// Any Persian/Arabic letter makes the block right-to-left; only all-Latin text is left-to-right.
-export function dirOfText(text) {
-  if (RTL_LETTER.test(text)) return 'rtl';
-  return LETTER_RE.test(text) ? 'ltr' : null;
-}
 const KBD_SIDE_TEXT = /^(\/[^\p{L}]*)?$/u;
 const dirCache = new WeakMap(); // ProseMirror nodes are immutable, so caching by identity is safe
 function dirOfNode(node) {
@@ -548,7 +543,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
@@ -666,28 +661,20 @@ const lineDirs = ViewPlugin.fromClass(class {
     return CMDecoration.set(out);
   }
 }, { decorations: (v) => v.decorations });
-// Code blocks: a line is right-to-left when Persian letters outnumber Latin ones (a Persian prompt
-// with a few English words reads RTL; real code with a Persian comment stays LTR).
-const FA_LETTER = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g;
-const EN_LETTER = /[A-Za-z]/g;
-const majorityDir = (text) => {
-  const fa = (text.match(FA_LETTER) || []).length;
-  const en = (text.match(EN_LETTER) || []).length;
-  if (!fa && !en) return null;
-  return fa > en ? 'rtl' : 'ltr';
-};
+// Text blocks: every line follows its own words, as in the document; a line without letters follows the block.
+// Blocks in a programming language stay left-to-right (style.css).
 const codeLineDirs = ViewPlugin.fromClass(class {
   declare decorations: import('@codemirror/view').DecorationSet;
   constructor(view) { this.decorations = this.build(view); }
   update(u) { if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view); }
   build(view) {
     const out = [];
-    const block = majorityDir(view.state.doc.toString()) || 'ltr';
+    const block = dirOfText(view.state.doc.toString()) ?? 'ltr';
     for (const { from, to } of view.visibleRanges) {
       for (let pos = from; pos <= to;) {
         const line = view.state.doc.lineAt(pos);
-        const d = majorityDir(line.text) || block;
-        if (d === 'rtl' || block === 'rtl') out.push(CMDecoration.line({ attributes: { dir: d, class: 'nv-line-' + d } }).range(line.from));
+        const d = dirOfPlainLine(line.text) ?? block;
+        if (block === 'rtl') out.push(CMDecoration.line({ attributes: { dir: d } }).range(line.from));
         pos = line.to + 1;
       }
     }

@@ -1,5 +1,7 @@
 // «Save to» in the save window: a folder on this computer, the person's Telegram chat, or both at once.
 import { t as tr } from './i18n.js';
+import { markedName, markedPath } from './marked-text.js';
+import { dirOfText } from './text-direction.js';
 import { ICON, basename, el, toast } from './ui.js';
 import { PLANE_ICON, telegramConnected, telegramState } from './telegram.js';
 import type { SavePlace } from './save-memory.js';
@@ -58,7 +60,7 @@ export function createPlaces({ folder: startFolder, desktop, documents, place, n
   }
   const chip = (on: boolean, icon: string, name: string, title: string, press: () => void): HTMLElement =>
     el('button', { class: `sv-q${on ? ' on' : ''}`, type: 'button', title, 'aria-pressed': String(on), onclick: press },
-      el('span', { class: 'qi', html: icon }), el('span', { dir: 'auto' }, name), el('span', { class: 'ck', html: ICON.check }));
+      el('span', { class: 'qi', html: icon }), el('span', { dir: dirOfText(name) ?? 'auto' }, markedName(name)), el('span', { class: 'ck', html: ICON.check }));
 
   function folderChip({ name, path, icon }: { name: string; path: string; icon: string }): HTMLElement {
     const on = toFolder && samePlace(path, folder);
@@ -76,7 +78,7 @@ export function createPlaces({ folder: startFolder, desktop, documents, place, n
     boxIcon.innerHTML = toFolder ? ICON.folder : PLANE_ICON;
     boxIcon.classList.toggle('telegram-ic', !toFolder);
     const text = toFolder ? folder || tr('save.notSelected') : tr('save.telegramChat');
-    boxText.textContent = text;
+    boxText.textContent = toFolder ? markedPath(text) : text;
     boxText.title = text;
     boxText.dir = toFolder ? 'ltr' : 'auto';
     // another folder than these two gets a chip as well, so it can be let go of like them
