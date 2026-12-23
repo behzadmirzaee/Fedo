@@ -71,6 +71,8 @@ body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: unde
 
 /* table cells align with their content direction */
 .milkdown .ProseMirror td, .milkdown .ProseMirror th { text-align: start; }
+/* English or empty text in a right-to-left cell starts from the right too, in its own word order */
+.milkdown .ProseMirror :is(td, th)[dir='rtl']:not([style*='text-align']) > p { text-align: right; }
 
 /* focus mode */
 

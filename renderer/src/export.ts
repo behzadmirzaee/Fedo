@@ -2,6 +2,7 @@
 import katex from 'katex';
 import katexCSS from 'katex/dist/katex.min.css?inline';
 import { dirOfPlainLine, dirOfText } from './text-direction.js';
+import { defaultTableDir } from './table-direction.js';
 import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
 import { ISOLATE_CSS, isolateAll, isolatePhrases, orderCodeLine, orderFormulas } from './ltr-isolate.js';
@@ -97,6 +98,7 @@ const BASE_CSS = `
 body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-text); font-size: var(--text-size); line-height: var(--line-height); }
 article { max-width: var(--page-width); margin: 0 auto; padding: 48px 40px; }
 [dir]:not(:where(svg *, figcaption)) { text-align: start; }
+:is(td, th)[dir='rtl']:not([style*='text-align']) > p { text-align: right; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin: 1.4em 0 0.5em; }
 h1 { font-size: 2em; } h2 { font-size: 1.55em; } h3 { font-size: 1.3em; }
 a { color: var(--link); }
@@ -322,7 +324,8 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     c.querySelectorAll('code, pre').forEach((x) => x.remove());
     // forced: lists, quotes and tables start on that side; lines keep their own direction and only align there
     const box = /^(UL|OL|BLOCKQUOTE|TABLE)$/.test(n.nodeName) || (/^(LI|TD|TH)$/.test(n.nodeName) && n.querySelector(':scope > p'));
-    const d = force && box ? force : dirOfText(c.textContent);
+    const side = force ?? (/^(TABLE|TD|TH)$/.test(n.nodeName) ? defaultTableDir() : null);
+    const d = side && box ? side : dirOfText(c.textContent);
     if (d) n.setAttribute('dir', d);
   });
   isolateAll(doc);

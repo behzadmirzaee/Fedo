@@ -16,6 +16,7 @@ import { tableSelection } from './table-select-all.js';
 import { tableToolsConfig } from './table-tools.js';
 import { tableColumns } from './table-columns.js';
 import { tableHeaderHint } from './table-header-hint.js';
+import { defaultTableDir, isTableNode } from './table-direction.js';
 import { inlineMathView } from './inline-math.js';
 import { useFedoCodeBlock } from './code-block.js';
 import { errorMark } from './error-mark.js';
@@ -237,7 +238,8 @@ function dirDecos(doc, from, to, force) {
       return false;
     }
     if (DIR_BLOCKS.has(t)) {
-      const d = force && !node.isTextblock ? force : dirOfNode(node);
+      const side = force || (isTableNode(t) ? defaultTableDir() : null);
+      const d = side && !node.isTextblock ? side : dirOfNode(node);
       const attrs: { dir?: string; class?: string } = d ? { dir: d } : {};
       // a short paragraph that is entirely bold works as a sub-heading: give it heading spacing
       if (t === 'paragraph' && node.childCount && node.textContent.trim().length && node.textContent.length < 140) {
