@@ -665,6 +665,7 @@ function normalizeGroups() {
     out.push(...tabs.filter((x) => x.groupId === t.groupId));
   }
   tabs.splice(0, tabs.length, ...out);
+  if (restoring) return; // the tabs of a group may still be on their way
   for (const id of [...groups.keys()]) if (!tabs.some((t) => t.groupId === id)) groups.delete(id);
 }
 async function addToNewGroup(t) {
