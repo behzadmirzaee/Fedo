@@ -6,6 +6,13 @@ const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 contextBridge.exposeInMainWorld('api', {
   closeNow: inv('win:close-now'),
   newWindow: inv('win:new'),
+  tabClosed: inv('closed:tab'),
+  reopenClosed: inv('closed:reopen'),
+  forgetClosed: inv('closed:forget'),
+  onReopenTab: on('reopen-tab'),
+  onClosedState: on('closed-state'),
+  onGiveBack: on('give-back'),
+  gaveBack: inv('win:gave-back'),
   detach: inv('win:detach'),
   toMain: inv('win:to-main'),
   leaveTabs: inv('win:leave-tabs'),

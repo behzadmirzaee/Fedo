@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const crypto = require('crypto');
 const { followDisplay } = require('./taskbar-display');
 const { keyFor, hasOwnName } = require('./doc-key');
+const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
 
 const isDev = !!process.env.VITE_DEV_URL;
@@ -85,6 +86,7 @@ const historyRoot = () => path.join(userDir(), 'history');
 const themesDir = () => path.join(userDir(), 'themes');
 const settingsFile = () => path.join(userDir(), 'settings.json');
 const sessionFile = () => path.join(userDir(), 'session.json');
+const closedFile = () => path.join(userDir(), 'closed.json');
 
 async function readJSON(file, fallback) {
   try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; }
@@ -276,7 +278,7 @@ ipcMain.handle('app:ready', (e) => {
   if (st.role === 'main' && !startupTaken) { files = [...filesFromArgv(process.argv), ...pendingFirst.splice(0)]; startupTaken = true; }
   files.push(...st.pending.splice(0));
   const payload = st.payload; st.payload = null;
-  return { files, role: st.role, payload, alwaysOnTop: w.isAlwaysOnTop(), dragging: !!(drag && drag.winId === w.id) };
+  return { files, role: st.role, payload, closed: closed.state(), alwaysOnTop: w.isAlwaysOnTop(), dragging: !!(drag && drag.winId === w.id) };
 });
 
 // macOS "open with"
@@ -290,6 +292,7 @@ app.whenReady().then(async () => {
   await drafts.tidy();
   require('./updater');
   startTelegram();
+  await closed.load();
   await restoreWindows();
 });
 app.on('window-all-closed', () => app.quit());
@@ -361,7 +364,62 @@ async function restoreWindows() {
 }
 
 // ---------- IPC: windows ----------
-ipcMain.handle('win:close-now', (e) => { const w = W(e); const st = stateOf(w); if (st) st.forceClose = true; w && w.close(); });
+ipcMain.handle('win:close-now', async (e, left) => {
+  const w = W(e);
+  const st = stateOf(w);
+  if (!st) return;
+  // the last window comes back by itself next time, so of that one only a tab closed by hand is remembered
+  if (left && !quitting && windows.size > 1) await closed.push({ kind: 'window', win: w.id, entry: { ...left.session, ...geometry(w.id) }, last: left.tab || null });
+  else if (left && left.tab) await closed.push({ kind: 'tab', win: w.id, tab: left.tab });
+  st.forceClose = true;
+  if (!w.isDestroyed()) w.close();
+});
+
+// ---------- Ctrl+Shift+T: closed tabs and windows ----------
+const closed = setupClosed({
+  read: () => readJSON(closedFile(), []),
+  write: (items) => writeJSON(closedFile(), items),
+  changed: () => { for (const { win } of windows.values()) if (!win.isDestroyed()) win.webContents.send('closed-state', closed.state()); },
+});
+const givingBack = new Map(); // request -> done()
+let giveBackSeq = 0;
+const GIVE_BACK_MS = 5000;
+/** the other windows return these unsaved documents: each writes them to their drafts and lets their tabs go */
+function askBack(drafts) {
+  if (!drafts.length) return Promise.resolve();
+  return Promise.all([...windows.values()].filter((st) => st.booted && !st.win.isDestroyed()).map(({ win }) => new Promise((resolve) => {
+    const request = ++giveBackSeq;
+    const done = () => { givingBack.delete(request); resolve(); };
+    givingBack.set(request, done);
+    setTimeout(done, GIVE_BACK_MS); // a window that closes or hangs must not block the others
+    win.webContents.send('give-back', request, drafts);
+  })));
+}
+async function reopenWindow({ win: before, entry, last }) {
+  const drafts = entry.tabs.flatMap((t) => t.draft || []);
+  await askBack(drafts);
+  closed.forget(drafts);
+  const w = createWindow({ payload: { restore: entry, reopened: { last } }, alwaysOnTop: !!entry.alwaysOnTop, maximize: !!entry.maximized, ...placeFor(entry) });
+  closed.moveTo(before, w.id);
+}
+let reopening = Promise.resolve();
+ipcMain.handle('win:gave-back', (_e, request) => { givingBack.get(request)?.(); });
+ipcMain.handle('closed:tab', (e, tab) => closed.push({ kind: 'tab', win: W(e)?.id ?? null, tab }));
+ipcMain.handle('closed:forget', (_e, drafts) => closed.forget(drafts));
+ipcMain.handle('closed:reopen', (e) => {
+  const asker = W(e);
+  reopening = reopening.then(async () => {
+    const item = closed.take();
+    if (!item) return;
+    if (item.kind === 'window') { await reopenWindow(item); return; }
+    // a tab goes back to the window it was closed in, while that window is open
+    const home = (item.win !== null && windows.get(item.win)?.win) || asker;
+    if (!home || home.isDestroyed()) return;
+    home.webContents.send('reopen-tab', item.tab);
+    if (home !== asker) { if (home.isMinimized()) home.restore(); home.focus(); }
+  }).catch((err) => console.error('reopen', err));
+  return reopening;
+});
 function readLogoSync() {
   try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).logo || '08'; } catch { return '08'; }
 }

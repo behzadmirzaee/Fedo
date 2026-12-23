@@ -7,7 +7,7 @@
   },
   "include": [],
   "files": [
-    "electron/ai.js", "electron/doc-key.js", "electron/drafts.js", "electron/preload.js", "electron/updater.js",
+    "electron/ai.js", "electron/closed.js", "electron/doc-key.js", "electron/drafts.js", "electron/preload.js", "electron/updater.js",
     "electron/telegram/caption.js", "electron/telegram/client.js", "electron/telegram/index.js",
     "electron/telegram/pairing.js", "electron/telegram/queue.js",
     "electron/telegram/bundle.js", "electron/telegram/images.js", "electron/telegram/shrink.js", "electron/telegram/shrink-preload.js"
