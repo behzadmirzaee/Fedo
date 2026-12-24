@@ -64,6 +64,7 @@ function caretCell(state: EditorState): string {
 class TableSizer {
   private readonly tables = new WeakMap<HTMLElement, SizedTable>();
   private readonly watch = new ResizeObserver(() => { this.sync(); });
+  private readonly watched = new WeakSet<Element>();
   private readonly grip = document.createElement('div');
   private hover: { block: HTMLElement; column: number } | null = null;
   private dragging = false;
@@ -114,6 +115,8 @@ class TableSizer {
     if (this.view.isDestroyed || this.dragging) return;
     const cell = caretCell(this.view.state);
     this.eachTable((block, node, pos) => {
+      // before the room is asked: a tab that loads behind another has none, and is sized once it is shown
+      this.watchRoom(block);
       const known = this.tables.get(block);
       const room = this.roomOf(block);
       if (!room) return;
@@ -156,6 +159,13 @@ class TableSizer {
     });
   }
 
+  private watchRoom(block: HTMLElement): void {
+    const wrapper = block.querySelector('.table-wrapper');
+    if (!wrapper || this.watched.has(wrapper)) return;
+    this.watched.add(wrapper);
+    this.watch.observe(wrapper);
+  }
+
   private roomOf(block: HTMLElement): number {
     return Math.max(0, (block.querySelector('.table-wrapper')?.clientWidth ?? 0) - TRAY);
   }
@@ -166,7 +176,6 @@ class TableSizer {
     if (!table || !room) return;
     const known = this.tables.get(block);
     const count = columnCount(node);
-    if (!known) { const wrapper = block.querySelector('.table-wrapper'); if (wrapper) this.watch.observe(wrapper); }
     const needs = known && !measure ? known.needs : measureColumns(block, table, count);
     let hand = known ? known.hand : this.recall(node);
     if (hand && hand.widths.length !== count) hand = null;
