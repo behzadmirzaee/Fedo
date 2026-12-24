@@ -128,10 +128,11 @@
 /* ---------- controls ---------- */
 /* off: an empty ring with a small dot; on: filled, with a bigger white one */
 .pref-switch { width: 40px; height: 24px; flex: none; display: flex; align-items: center; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--ink-ring); transition: background 0.16s; }
-.pref-switch::after { content: ''; width: 14px; height: 14px; margin-inline: 5px; border-radius: 99px; background: var(--ink-ring); transition: transform 0.16s, background 0.16s, scale 0.16s; }
+.pref-switch::after { content: ''; width: 14px; height: 14px; margin-inline: 5px; border-radius: 99px; background: var(--ink-ring); transition: transform 0.16s, background 0.16s; }
 .pref-switch.on { background: var(--accent); box-shadow: none; }
-.pref-switch.on::after { background: var(--accent-fg); scale: 1.28; transform: translateX(12.5px); }
-.pref-modal[dir='rtl'] .pref-switch.on::after { transform: translateX(-12.5px); }
+/* 18px wide, 3px from the edge; one transform, because the build drops a separate `scale` */
+.pref-switch.on::after { background: var(--accent-fg); transform: translateX(16px) scale(1.2857); }
+.pref-modal[dir='rtl'] .pref-switch.on::after { transform: translateX(-16px) scale(1.2857); }
 /* the whole row turns it */
 .pref-row .pref-switch::before { content: ''; position: absolute; inset: 0; }
 .pref-row :is(.pref-seg, .pref-btn, .pref-link, .pref-round) { position: relative; z-index: 1; }

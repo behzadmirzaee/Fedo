@@ -1,5 +1,6 @@
 // The parts every settings page is built from: rows in cards, switches, segments, sliders, buttons.
 import { t as tr } from './i18n.js';
+import { inkOf } from './label-ink.js';
 import type { LabelRange } from './settings-search.js';
 import { ICON, el, plusValMinus } from './ui.js';
 import type { ElementChild } from './ui.js';
@@ -59,7 +60,7 @@ export interface SegmentOption<V> {
 export function prefSegments<V>(label: string, options: readonly SegmentOption<V>[], current: () => V, pick: (value: V) => void): HTMLElement {
   const box = el('div', { class: 'pref-seg', role: 'radiogroup', 'aria-label': label });
   const buttons = options.map((option) => {
-    const button = el('button', { role: 'radio' }, option.icon ? icon(option.icon) : null, el('span', {}, option.label));
+    const button = el('button', { role: 'radio' }, option.icon ? icon(option.icon) : null, el('span', { 'data-ink': inkOf(option.label) }, option.label));
     button.addEventListener('click', () => { pick(option.value); paint(); });
     return button;
   });

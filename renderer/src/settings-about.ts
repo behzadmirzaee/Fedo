@@ -111,7 +111,7 @@ function appCard(host: SettingsHost): HTMLElement {
 
 export const aboutPage = (host: SettingsHost, go: (id: string) => void): SettingsPage => ({
   id: 'about', name: tr('settings.sec.about'), icon: ICON.info, color: '#0B8C7D', group: 'about',
-  listEnd: () => (updateWaits(host.updates()) ? el('i', { class: 'pref-dot', role: 'img', 'aria-label': tr('update.newReady') }) : el('span', {}, versionText(host.updates().current))),
+  listEnd: () => (updateWaits(host.updates()) ? el('i', { class: 'pref-dot', role: 'img', 'aria-label': tr('update.newReady') }) : el('span', { 'data-ink': 'latin' }, versionText(host.updates().current))),
   view: () => ({ title: tr('settings.sec.about'), body: [
     appCard(host),
     prefTitle(tr('settings.sec.update')),

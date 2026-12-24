@@ -519,6 +519,8 @@ body.vertical-tabs #tabstrip { display: none; }
 [dir='rtl'] .fld input:placeholder-shown { direction: rtl; text-align: right; }
 .fld .ic { display: grid; color: var(--muted); flex: none; }
 .fld .ic svg { width: 16px; height: 16px; }
+[data-ink='latin'] { position: relative; top: var(--latin-drop, 0em); }
+[data-ink='mixed'] { position: relative; top: var(--mixed-drop, 0em); }
 .fb-opt { height: 26px; min-width: 28px; padding-inline: 7px; border-radius: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; flex: none; }
 .fb-opt:hover { background: var(--ctl); }
 .fb-opt.on { background: var(--sel); color: var(--accent); font-weight: 700; }

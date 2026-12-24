@@ -78,6 +78,7 @@ import type { ClosedTab } from './closed-tabs.js';
 import { backNote, dropButton, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
+import { fitLatinLabels, inkOf } from './label-ink.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
@@ -806,7 +807,7 @@ function tabNode(t, vertical) {
     title: t.path || tabTitle(t), 'data-id': t.id, style: g ? `--g:${colorOf(g)}` : null,
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
-    el('span', { class: 't-title', dir: bidi(tabTitle(t)) }, markedName(tabTitle(t))),
+    el('span', { class: 't-title', dir: bidi(tabTitle(t)), 'data-ink': inkOf(tabTitle(t)) }, markedName(tabTitle(t))),
     t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
@@ -1080,7 +1081,7 @@ function showDropGhost(slot, names) {
     dropGhost = el('div', { class: 'tab active drop-ghost', 'aria-hidden': 'true' }, el('span', { class: 't-title' }, ''));
   }
   const tt = dropGhost.querySelector('.t-title');
-  tt.textContent = markedName(label); tt.dir = bidi(label);
+  tt.textContent = markedName(label); tt.dir = bidi(label); tt.dataset.ink = inkOf(label) ?? '';
   const ref = slot && slot.node ? (slot.after ? slot.node.nextSibling : slot.node) : null;
   if (dropGhost.parentNode !== box || dropGhost.nextSibling !== ref) box.insertBefore(dropGhost, ref);
 }
@@ -2406,7 +2407,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     const renderChips = () => {
       names.innerHTML = '';
       const list = settings.namePresets || DEFAULT_NAME_PRESETS;
-      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: bidi(n), onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, markedName(n)));
+      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: bidi(n), onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, el('span', { 'data-ink': inkOf(n) }, markedName(n))));
       names.append(...btns);
       if (showAll) return;
       requestAnimationFrame(() => {
@@ -3151,11 +3152,11 @@ async function renderTree(force = false) {
       el('button', { class: 'icon-btn', title: tr('sidebar.closeFolder'), html: ICON.x, onclick: () => { treeCache = null; updateSettings({ folder: null }); } }))));
   const build = (nodes) => nodes.map((n) => {
     if (n.type === 'dir') {
-      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name) }, markedName(n.name)));
+      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name), 'data-ink': inkOf(n.name) }, markedName(n.name)));
       head.addEventListener('click', () => head.classList.toggle('collapsed'));
       return [head, el('div', { class: 'tree-children' }, build(n.children).flat())];
     }
-    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name) }, markedName(n.name.replace(/\.(md|markdown|mdown|mkd)$/i, ''))));
+    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name), 'data-ink': inkOf(n.name) }, markedName(n.name.replace(/\.(md|markdown|mdown|mkd)$/i, ''))));
     item.addEventListener('click', () => openPath(n.path));
     return item;
   });
@@ -3444,7 +3445,7 @@ function updateStatus(savedMsg?) {
   $('#st-mode').hidden = t.mode !== 'source';
   $('#st-lock').innerHTML = (t.locked ? ICON.lock : ICON.unlock) + `<span>${t.locked ? tr('safeMode.on') : tr('safeMode.title')}</span>`;
   $('#st-lock').classList.toggle('on', !!t.locked);
-  $('#st-zoom').textContent = tr('status.percent', { n: fa(Math.round((settings.zoom || 1) * 100)) });
+  $('#st-zoom').replaceChildren(el('span', { 'data-ink': 'latin' }, tr('status.percent', { n: fa(Math.round((settings.zoom || 1) * 100)) })));
   paintDirSeg(t);
   paintMiniBars();
 }
@@ -3501,6 +3502,7 @@ function applyTheme() {
   // the interface: the chosen font, else by the interface language (Inter in English, Vazirmatn in Persian)
   if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
   else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
+  void fitLatinLabels();
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
   syncTitleBar();
   settingsWindow.fitColors();
@@ -3792,7 +3794,7 @@ function buildFindCard() {
     el('span', { class: 'ic', html: ICON.search }),
     el('input', { id: 'find-q', placeholder: tr('find.placeholder'), 'aria-label': tr('find.labelFind'), dir: 'auto', spellcheck: 'false' }),
     el('span', { class: 'count', id: 'find-count', 'aria-live': 'polite' }),
-    el('button', { class: 'fb-opt', id: 'find-case', type: 'button', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, 'Aa'));
+    el('button', { class: 'fb-opt', id: 'find-case', type: 'button', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, el('span', { 'data-ink': 'latin' }, 'Aa')));
   // «next» sits before «previous», so in Persian it is the one on the right
   const nav = (sfx: string) => [
     btn(`find-next${sfx}`, ICON.chevDown, tr('find.next'), () => findStep(1)),
@@ -3967,7 +3969,7 @@ function paintFindBadges() {
     const n = countOf(t);
     if (!n) continue;
     document.querySelectorAll(`#tabs .tab[data-id="${t.id}"] .t-title, #vtabs-list .tab[data-id="${t.id}"] .t-title`)
-      .forEach((title) => title.after(el('span', { class: 'find-bd' }, fa(n))));
+      .forEach((title) => title.after(el('span', { class: 'find-bd' }, el('span', { 'data-ink': 'latin' }, fa(n)))));
   }
 }
 function runFind() {

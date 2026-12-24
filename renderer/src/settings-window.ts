@@ -127,7 +127,7 @@ function buildWindow({ pages: makePages, watch }: SettingsWindowOptions, closed:
       node.classList.toggle('dim', !!counts && !counts.has(page.id));
       node.setAttribute('aria-current', on ? 'page' : 'false');
       const found = counts?.get(page.id);
-      const end = counts ? (found ? el('span', { class: 'pref-count' }, fa(found)) : null) : page.listEnd?.() ?? null;
+      const end = counts ? (found ? el('span', { class: 'pref-count' }, el('span', { 'data-ink': 'latin' }, fa(found))) : null) : page.listEnd?.() ?? null;
       ends.get(page.id)?.replaceChildren(...(end ? [end] : []));
     }
   }

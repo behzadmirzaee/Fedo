@@ -39,6 +39,7 @@
     "renderer/src/ids.ts",
     "renderer/src/imgedit-types.ts",
     "renderer/src/kbdlang.ts",
+    "renderer/src/label-ink.ts",
     "renderer/src/list-order.ts",
     "renderer/src/scroll-anchor.ts",
     "renderer/src/scroll-fade.ts",
