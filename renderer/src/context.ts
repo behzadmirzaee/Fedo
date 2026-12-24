@@ -11,12 +11,13 @@ import { toggleStrikethroughCommand, insertTableCommand, setAlignCommand, select
 import { TextSelection } from '@milkdown/kit/prose/state';
 import {
   isInTable, selectedRect, addRowBefore, addRowAfter, addColumnBefore, addColumnAfter,
-  deleteRow, deleteColumn, deleteTable, moveTableRow, moveTableColumn,
+  CellSelection, deleteRow, deleteColumn, deleteTable, moveTableRow, moveTableColumn,
 } from '@milkdown/kit/prose/tables';
 import { showMenu, closeMenu, menuOpen, modal, toast, ICON, el, fa } from './ui.js';
 import { emojiPanel, SMILE_ICON } from './emoji.js';
 import { TEXT_COLORS, BG_COLORS, setTextColorCommand, colorAt, styleOf } from './textcolor.js';
 import { t as tr } from './i18n.js';
+import { deleteSelectedCells, wholeCells } from './table-delete.js';
 import { openTablePicker, tablePicker } from './table-picker.js';
 import type { TableSize } from './table-picker.js';
 import type { TableTool } from './table-tools.js';
@@ -95,13 +96,22 @@ export function tableCommands(crepe) {
     moveColPrev: moveCol(-1),
     moveColNext: moveCol(1),
     deleteRow: () => { const t = info(); if (t && t.row > 0) pm(crepe, deleteRow)(); else toast(tr('context.table.cantDeleteHeader')); },
-    deleteCol: () => { const t = info(); if (t && t.cols > 1) pm(crepe, deleteColumn)(); else pm(crepe, deleteTable)(); },
+    deleteCol: () => { const t = info(); if (t && t.cols > 1 && !wholeCells(v().state).rows) pm(crepe, deleteColumn)(); else pm(crepe, deleteTable)(); },
     deleteTable: pm(crepe, deleteTable),
     // every selected cell at once: with the whole table selected, all of its columns (#70)
     alignSelected: (a) => { crepe.editor.action(callCommand(setAlignCommand.key, a)); },
     // alignment belongs to a whole column in Markdown, so select the column first
     align: (a) => () => {
       const t = info(); if (!t) return;
+      const sel = v().state.selection;
+      if (sel instanceof CellSelection) {
+        v().dispatch(v().state.tr.setSelection(CellSelection.colSelection(sel.$anchorCell, sel.$headCell)));
+        crepe.editor.action(callCommand(setAlignCommand.key, a));
+        const { doc, tr } = v().state;
+        v().dispatch(tr.setSelection(CellSelection.create(doc, sel.$anchorCell.pos, sel.$headCell.pos)));
+        v().focus();
+        return;
+      }
       const keep = v().state.selection.from;
       crepe.editor.action(callCommand(selectColCommand.key, { index: t.col }));
       crepe.editor.action(callCommand(setAlignCommand.key, a));
@@ -242,6 +252,9 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
   const hasSel = !st.selection.empty;
   const T = tableCommands(crepe);
   const t = inTable ? T.info() : null;
+  const whole = wholeCells(st);
+  // rows selected from end to end cover every column: «delete column» there would take the whole table
+  const rowsOnly = whole.rows > 0 && !whole.cols && !!t && t.cols > 1;
 
   const insertTable = ({ cols, rows }: TableSize) => { closeMenu(); run(crepe, insertTableCommand, { row: rows, col: cols })(); };
   const cur = inTable ? T.alignment() : null;
@@ -252,14 +265,14 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
         { label: tr('context.table.addBelow'), key: 'Ctrl+Enter', run: T.addRowBelow },
         { label: tr('context.table.moveUp'), key: 'Alt+↑', disabled: !t || t.row <= 1, run: T.moveRowUp },
         { label: tr('context.table.moveDown'), key: 'Alt+↓', disabled: !t || t.row === 0 || t.row >= t.rows - 1, run: T.moveRowDown },
-        { label: tr('context.table.deleteRow'), key: 'Ctrl+Shift+⌫', danger: true, disabled: t && t.row === 0, run: T.deleteRow },
+        { label: whole.rows > 1 ? tr('context.table.deleteRows', { n: fa(whole.rows) }) : tr('context.table.deleteRow'), key: 'Ctrl+Shift+⌫', danger: true, disabled: t && t.row === 0, run: T.deleteRow },
       ] },
       { header: tr('context.table.col'), items: [
         { label: tr('context.table.addBefore'), run: T.addColBefore },
         { label: tr('context.table.addAfter'), run: T.addColAfter },
         { label: tr('context.table.moveBefore'), key: 'Alt+→', disabled: !t || t.col === 0, run: T.moveColPrev },
         { label: tr('context.table.moveAfter'), key: 'Alt+←', disabled: !t || t.col >= t.cols - 1, run: T.moveColNext },
-        { label: tr('context.table.deleteCol'), danger: true, run: T.deleteCol },
+        { label: whole.cols > 1 ? tr('context.table.deleteCols', { n: fa(whole.cols) }) : tr('context.table.deleteCol'), danger: true, disabled: rowsOnly, run: T.deleteCol },
       ] },
     ] },
     'sep',
@@ -280,7 +293,7 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
       { icon: I.cut, label: tr('common.cut'), title: 'Ctrl+X', disabled: !hasSel, run: () => editHere('cut') },
       { icon: I.copy, label: tr('common.copy'), title: 'Ctrl+C', disabled: !hasSel, run: () => editHere('copy') },
       { icon: I.paste, label: tr('common.paste'), title: 'Ctrl+V', run: () => editHere('paste') },
-      { icon: I.del, label: tr('common.delete'), title: 'Delete', disabled: !hasSel, run: () => { v.dispatch(v.state.tr.deleteSelection()); v.focus(); } },
+      { icon: I.del, label: tr('common.delete'), title: 'Delete', disabled: !hasSel, run: () => { if (!deleteSelectedCells(v.state, v.dispatch)) v.dispatch(v.state.tr.deleteSelection()); v.focus(); } },
     ] },
     { icon: I.copyPlain, label: tr('context.copyPlain'), key: 'Ctrl+Shift+C', disabled: !hasSel || !copyPlain, run: () => copyPlain() },
     { icon: I.pastePlain, label: tr('context.pastePlain'), key: 'Ctrl+Shift+V', run: () => editHere('pastePlain') },

@@ -49,6 +49,7 @@
     "renderer/src/markdown-text.ts",
     "renderer/src/steady-width.ts",
     "renderer/src/table-columns.ts",
+    "renderer/src/table-delete.ts",
     "renderer/src/table-select-all.ts",
     "renderer/src/table-selection.ts",
     "renderer/src/table-tools.ts",
