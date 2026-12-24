@@ -22,6 +22,7 @@ import { useFedoCodeBlock } from './code-block.js';
 import { errorMark } from './error-mark.js';
 import { isPlainLang } from './code-block-kinds.js';
 import { listOrderAfterUiEvents } from './list-order.js';
+import { mouseSelection } from './mouse-selection.js';
 import { ICON } from './ui.js';
 import { slashMenuPlugin } from './slash-menu.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
@@ -545,7 +546,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);

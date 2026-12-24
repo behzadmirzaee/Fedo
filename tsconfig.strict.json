@@ -68,6 +68,8 @@
     "renderer/src/ltr-isolate.ts",
     "renderer/src/ltr-islands.ts",
     "renderer/src/source-isolates.ts",
+    "renderer/src/bidi-edge.ts",
+    "renderer/src/mouse-selection.ts",
     "renderer/src/split-pair.ts",
     "renderer/src/tab-crowding.ts",
     "renderer/src/scroll-map.ts",
