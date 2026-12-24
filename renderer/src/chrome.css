@@ -147,8 +147,8 @@ html[dir='ltr'] #tabs > :is(.tab, .tab-pair) + .tab:not(.active, .ms, .renaming,
   display: flex; align-items: center; gap: 8px; min-height: 34px; padding-inline: 10px; border-radius: 10px; cursor: pointer;
   white-space: nowrap; overflow: hidden; flex: none;
 }
-.tree-item:hover, .recent-item:hover { background: var(--ctl); }
-.tree-item.current, .recent-item.current { background: var(--sel); color: var(--accent); font-weight: 600; }
+.tree-item:hover { background: var(--ctl); }
+.tree-item.current { background: var(--sel); color: var(--accent); font-weight: 600; }
 .tree-item svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
 .tree-item.current svg { color: inherit; }
 .tree-item span { overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
@@ -201,12 +201,6 @@ html[dir='ltr'] #tabs > :is(.tab, .tab-pair) + .tab:not(.active, .ms, .renaming,
 .ol-empty .ol-e1 { color: var(--fg); font-weight: 600; }
 .ol-empty .ol-e2 { font-size: 11.5px; }
 .ol-empty kbd { font-family: var(--font-code, monospace); background: var(--ctl); border-radius: 5px; padding: 0 5px; margin-inline: 3px; }
-.recent-item { padding: 7px 10px; border-radius: 10px; cursor: pointer; display: grid; gap: 1px; flex: none; }
-.recent-item .rn { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; text-align: start; }
-.recent-item .rp { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: right; }
-[dir='ltr'] .recent-item .rp { text-align: left; }
-.recent-item .rt { font-size: 11px; color: var(--muted); }
-.recent-item.missing .rn { text-decoration: line-through; opacity: 0.6; }
 .font-sample { font-size: 13px; }
 
 /* ---------- status bar (bottom of the sheet) ---------- */

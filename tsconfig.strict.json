@@ -22,6 +22,7 @@
     "renderer/src/mermaid-plots.ts",
     "renderer/src/svg-tools.ts",
     "renderer/src/mermaid-theme.ts",
+    "renderer/src/recent-days.ts",
     "renderer/src/recent-languages.ts",
     "renderer/src/side-fade.ts",
     "renderer/src/default-settings.ts",

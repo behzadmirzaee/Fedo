@@ -16,11 +16,9 @@
 .unsaved-drop { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); opacity: 0; }
 .unsaved-drop svg { width: 14px; height: 14px; }
 .unsaved-drop:hover { background: var(--ctl); color: var(--danger); }
-:is(.recent-item, .qo-item):is(:hover, .sel, :focus-within) .unsaved-drop, .unsaved-drop:focus-visible { opacity: 1; }
+.qo-item:is(:hover, .sel, :focus-within) .unsaved-drop, .unsaved-drop:focus-visible { opacity: 1; }
 .qo-item.sel .unsaved-chip { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); color: var(--accent-fg); }
 .qo-item.sel .unsaved-drop { color: inherit; }
 .qo-item.sel .unsaved-drop:hover { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); }
-.recent-item { position: relative; }
-.recent-item .unsaved-side { position: absolute; bottom: 5px; inset-inline-end: 8px; }
 /* words, not a path: they read in the direction of the interface */
-.recent-item .rp.unsaved-own, .qo-item small.unsaved-own { direction: inherit; text-align: start; }
+.qo-item small.unsaved-own { direction: inherit; text-align: start; }

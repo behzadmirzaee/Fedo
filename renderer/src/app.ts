@@ -42,6 +42,8 @@ import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
 import type { ExportLook } from './export-options.js';
 import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
 import type { SaveMemory, SavePlace } from './save-memory.js';
+import { drawRecent, installRecentKeys, markRecentCurrent } from './recent-list.js';
+import type { RecentActions, RecentRow, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
 import { closestFrom, isInside } from './dom.js';
@@ -114,24 +116,34 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
   // the sidebar has two parts, each shown or hidden on its own: the outline on top, files and recent below
+  const eyeButton = (label: string, key: string) => el('button', { class: 'icon-btn side-hide', title: label, 'aria-label': label, html: ICON.eyeOff, onclick: () => setSidePart(key, false) });
   const sideHead = (label, hideLabel, key, extra = null) => el('div', { class: 'side-hd' }, el('span', {}, label),
     el('span', { class: 'side-hd-tools' }, extra,
-      el('button', { class: 'icon-btn side-hide', title: hideLabel, 'aria-label': hideLabel, html: ICON.eyeOff, onclick: () => setSidePart(key, false) })));
-  const olOpts = el('button', { class: 'icon-btn side-hide', title: tr('sidebar.outlineOptions'), 'aria-label': tr('sidebar.outlineOptions'), 'aria-haspopup': 'menu',
-    html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>' });
-  olOpts.addEventListener('click', () => outlineOptions(olOpts));
+      eyeButton(hideLabel, key)));
+  const moreButton = (label: string, open: (button: HTMLElement) => void) => {
+    const button = el('button', { class: 'icon-btn side-hide', title: label, 'aria-label': label, 'aria-haspopup': 'menu',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>' });
+    button.addEventListener('click', () => { open(button); });
+    return button;
+  };
+  const olOpts = moreButton(tr('sidebar.outlineOptions'), outlineOptions);
+  const recentOpts = moreButton(tr('sidebar.recentOptions'), recentOptions);
+  recentOpts.id = 'recent-opts';
   const sidebar = el('div', { id: 'sidebar' },
     el('section', { class: 'side-part', id: 'side-outline', 'aria-label': tr('sidebar.outline') },
       sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline', olOpts),
       el('div', { class: 'side-body', id: 'outline-body', tabindex: '-1' })),
     el('div', { id: 'side-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': tr('sidebar.splitLabel'), tabindex: '0' }, el('i')),
     el('section', { class: 'side-part', id: 'side-files', 'aria-label': tr('sidebar.filesRecent') },
-      sideHead(tr('sidebar.filesRecent'), tr('sidebar.hideFiles'), 'sideFiles'),
-      el('div', { class: 'side-tabs' },
-        el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
-        el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
+      el('div', { class: 'side-top' },
+        el('div', { class: 'side-tabs' },
+          el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
+          el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
+        recentOpts,
+        eyeButton(tr('sidebar.hideFiles'), 'sideFiles')),
       el('div', { class: 'side-body', id: 'side-body' })));
   setupSideSplit(sidebar);
+  installRecentKeys(sidebar.querySelector('#side-body'));
 
   const findbar = buildFindCard();
 
@@ -1148,6 +1160,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   updateStatus();
   renderOutline();
   highlightTreeCurrent();
+  markRecentCurrent($('#side-body'), isActivePath);
   if (historyPanel.visible()) historyPanel.refresh();
   applyPendingScroll(t);
   showSelectionCount('');
@@ -2887,12 +2900,6 @@ function addRecent(p) {
   persistSettings();
   if (filesShown() && settings.sideView === 'recent') renderRecent();
 }
-interface RecentRow {
-  path: string | null;
-  time: number;
-  /** unsaved work of a closed tab */
-  left?: Shelved;
-}
 /** the files opened lately and the documents closed before they were saved, the latest first */
 async function recentRows(): Promise<RecentRow[]> {
   const shelved = await shelvedDocs();
@@ -2903,36 +2910,62 @@ async function recentRows(): Promise<RecentRow[]> {
 /** where a document without a file is, in the lists */
 const whereKept = (doc: Shelved): string => tr(telegramState().files.some((file) => file.id === doc.telegramId && file.sent) ? 'recent.inBoth' : 'recent.onlyInFedo');
 const openRecent = (r: RecentRow) => (r.path ? openPath(r.path) : unshelve(r.left.id));
+const isActivePath = (path: string): boolean => !!samePath(active()?.path, path);
+function openShown(r: ShownRow): void {
+  if (r.exists) void openRecent(r);
+  // the changes of a file that is gone open as a document of their own
+  else if (r.left) void unshelve(r.left.id);
+  else toast(tr('toast.fileMovedOrDeleted'));
+}
+function setRecent(recent: { path: string; time: number }[]): void {
+  settings.recent = recent;
+  persistSettings();
+  void renderRecent();
+}
+/** puts back what was taken off the list, next to what was opened since */
+function restoreRecent(before: { path: string; time: number }[]): void {
+  const added = settings.recent.filter((x) => !before.some((y) => samePath(x.path, y.path)));
+  setRecent([...added, ...before].sort((a, b) => b.time - a.time).slice(0, RECENT_MAX));
+}
+function removeRecent(path: string): void {
+  const before = settings.recent;
+  setRecent(before.filter((x) => !samePath(x.path, path)));
+  toast(tr('toast.recentRemoved', { name: basename(path) }), 6000, { label: tr('common.restore'), run: () => restoreRecent(before) }, 'info');
+}
+/** empties the list of files; unsaved documents are kept apart and stay */
+async function clearRecent(): Promise<void> {
+  const before = settings.recent;
+  setRecent([]);
+  const kept = (await shelvedDocs()).length > 0;
+  toast(tr(kept ? 'toast.recentClearedKept' : 'toast.recentCleared'), 6000, { label: tr('common.restore'), run: () => restoreRecent(before) }, 'info');
+}
+function recentOptions(btn: HTMLElement): void {
+  const r = btn.getBoundingClientRect();
+  btn.classList.add('on');
+  showMenu([
+    { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: () => { void openQuickOpen(); } },
+    'sep',
+    { icon: ICON.trash, label: tr('settings.files.clearList'), disabled: !settings.recent.length, run: () => { void clearRecent(); } },
+  ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => btn.classList.remove('on'));
+}
+const recentActions: RecentActions = {
+  open: openShown,
+  remove: (r) => removeRecent(r.path),
+  drop: (left) => { void dropShelved(left); },
+  whereKept,
+  menu: (r, e) => showMenu([
+    { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => openShown(r) },
+    r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
+    r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
+    r.path ? { label: tr('sidebar.removeFromList'), run: () => removeRecent(r.path) } : null,
+  ], e.clientX, e.clientY),
+};
 async function renderRecent() {
   if (settings.sideView !== 'recent' || !filesShown()) return;
-  const body = $('#side-body');
-  const items = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
+  const rows = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
   if (settings.sideView !== 'recent') return;
-  body.innerHTML = '';
-  body.append(el('div', { class: 'tree-root' }, el('span', {}, tr('sidebar.recentCount', { n: fa(items.length) })),
-    settings.recent.length ? el('button', { class: 'btn', style: 'padding:2px 8px;font-size:11px', onclick: () => { updateSettings({ recent: [] }); } }, tr('common.clear')) : null));
-  if (!items.length) { body.append(el('div', { class: 'side-empty' }, tr('sidebar.recentEmpty'))); return; }
-  const cur = active();
-  for (const r of items) {
-    const name = r.left?.name ?? basename(r.path);
-    const it = el('div', { class: 'recent-item' + (r.exists ? '' : ' missing') + (cur && samePath(cur.path, r.path) ? ' current' : ''), title: r.path ?? name },
-      el('span', { class: 'rn', dir: bidi(name) }, markedName(name)),
-      r.path ? el('span', { class: 'rp' }, markedPath(dirname(r.path))) : el('span', { class: 'rp unsaved-own' }, whereKept(r.left)),
-      el('span', { class: 'rt' }, r.exists ? (r.time ? relTime(r.time) : '') : tr('sidebar.fileMissing')),
-      r.left ? el('span', { class: 'unsaved-side' }, dropButton(r.left, () => { void dropShelved(r.left); }), unsavedChip()) : null);
-    // the changes of a file that is gone open as a document of their own
-    it.addEventListener('click', () => { if (r.exists) void openRecent(r); else if (r.left) void unshelve(r.left.id); else toast(tr('toast.fileMovedOrDeleted')); });
-    it.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      showMenu([
-        { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => (r.exists ? openRecent(r) : unshelve(r.left.id)) },
-        r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
-        r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
-        r.path ? { label: tr('sidebar.removeFromList'), run: () => updateSettings({ recent: settings.recent.filter((x) => !samePath(x.path, r.path)) }) } : null,
-      ], e.clientX, e.clientY);
-    });
-    body.append(it);
-  }
+  drawRecent($('#side-body'), rows, recentActions);
+  markRecentCurrent($('#side-body'), isActivePath);
 }
 
 // auto snapshots while writing
@@ -3084,6 +3117,7 @@ function applySidebar() {
   sb.style.setProperty('--side-split', String(settings.sideSplit || 0.42));
   requestAnimationFrame(() => { applySplit(); checkNarrow(); });
   document.querySelectorAll<HTMLElement>('.side-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.sideView));
+  $('#recent-opts').hidden = settings.sideView !== 'recent';
   if (showF) { if (settings.sideView === 'recent') renderRecent(); else renderTree(); }
   if (showO) renderOutline();
 }
@@ -3945,7 +3979,7 @@ async function openSettings(section = 'look') {
         toggle('restoreSession', tr('settings.files.restoreSession')),
         row(tr('settings.files.autoSnapshot'), tr('settings.files.autoSnapshotHint'), step(() => settings.snapshotMinutes, clampSet('snapshotMinutes', 1, 1, 60), (v) => tr('settings.files.minutes', { n: fa(v) }))),
         row(tr('menu.file.recent'), null, el('span', { class: 'row-end' }, recentInfo,
-          el('button', { class: 'set-select as-btn', onclick: () => { updateSettings({ recent: [] }); paintRecent(); toast(tr('toast.recentCleared'), 'ok'); } }, tr('settings.files.clearList'))))),
+          el('button', { class: 'set-select as-btn', onclick: () => { void clearRecent(); paintRecent(); } }, tr('settings.files.clearList'))))),
     ] },
     { id: 'keys', name: tr('settings.sec.keys'), icon: ICON.keyboard, color: '#6E6E78', body: () => [
       el('div', { class: 'keys-grid' }, KEY_LIST.map((col) => el('div', { class: 'grp' }, col.map(([l, k]) => el('div', { class: 'kr', 'data-s': tr(l) + ' ' + k }, el('span', {}, tr(l)), kbd(k)))))),
