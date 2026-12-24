@@ -10,10 +10,12 @@ body {
 button { font: inherit; color: inherit; }
 ::selection { background: var(--selection); }
 /* a selection in pieces (pieces-selection.ts) */
-/* the thick underline is painted beneath the letters: it carries the colour past the tails of «م» and «ی», which reach below their own box */
-::highlight(nv-pieces) { background-color: var(--selection); text-decoration: underline calc(0.5lh - 0.39em) var(--selection); text-underline-offset: 0; text-decoration-skip-ink: none; }
-.nv-pieces-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
-.nv-pieces-layer > i { position: absolute; background: var(--selection); }
+::highlight(nv-pieces) { background-color: var(--selection); }
+.nv-pieces-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; color: var(--selection); }
+.nv-pieces-layer > i { position: absolute; background: currentColor; }
+/* right under the letters: the tails of «م» and «ی» reach in here and stay visible */
+.nv-pieces-layer > i.darken { mix-blend-mode: darken; }
+.nv-pieces-layer > i.lighten { mix-blend-mode: lighten; }
 .milkdown .ProseMirror.ProseMirror-hideselection *::selection { background: transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
