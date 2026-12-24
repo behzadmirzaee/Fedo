@@ -5,6 +5,7 @@
 // it never strips the spans from a file.
 import { $markSchema, $remark, $command } from '@milkdown/kit/utils';
 import { t } from './i18n.js';
+import { rangesOf } from './pieces-selection.js';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import type { Handle } from 'mdast-util-to-markdown';
 import type { Parent, PhrasingContent } from 'mdast';
@@ -145,12 +146,11 @@ export const textColorSchema = $markSchema('textColor', () => ({
  */
 export const setTextColorCommand = $command('NvSetTextColor', (ctx) => (attrs: ColorAttrs & { clear?: boolean } = {}) => (state, dispatch) => {
   const type = textColorSchema.type(ctx);
-  const { from, to, empty } = state.selection;
-  if (empty) return false;
+  if (state.selection.empty) return false;
   if (!dispatch) return true;
   const tr = state.tr;
   // walk the selection so every run keeps the half (text or background) that is not being changed
-  state.doc.nodesBetween(from, to, (node, pos) => {
+  for (const [from, to] of rangesOf(state.selection)) state.doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isText) return;
     const a = Math.max(from, pos), b = Math.min(to, pos + node.nodeSize);
     const cur = type.isInSet(node.marks);

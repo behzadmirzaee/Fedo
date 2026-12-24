@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
+import { rangesOf } from './pieces-selection.js';
 
 /** switches set from Settings › نوشتن */
 export const typingOpts = { autoPair: true, pasteLink: true, plainAfterPaste: true };
@@ -41,7 +42,7 @@ export const autoPair = $prose(() => new Plugin({
       if (!typingOpts.autoPair) return false;
       // wrap a selection in a pair: (text) "text" «text»
       const closer = PAIRS[text];
-      if (!sel.empty && closer) {
+      if (!sel.empty && closer && sel.ranges.length === 1) {
         const tr = state.tr.insertText(closer, to).insertText(text, from);
         tr.setSelection(TextSelection.create(tr.doc, from + 1, to + 1));
         view.dispatch(tr);
@@ -98,8 +99,10 @@ export const pasteBehaviour = $prose(() => new Plugin({
         if (typingOpts.pasteLink && link && !state.selection.empty && URL_RE.test(text) && !state.selection.$from.parent.type.spec.code) {
           event.preventDefault();
           const href = /^www\./i.test(text) ? 'https://' + text : text;
-          const { from, to } = state.selection;
-          const tr = state.tr.addMark(from, to, link.create({ href }));
+          const ranges = rangesOf(state.selection);
+          const to = ranges.at(-1)?.[1] ?? state.selection.to;
+          const { tr } = state;
+          for (const [from, end] of ranges) tr.addMark(from, end, link.create({ href }));
           // the selection must point into the changed document (tr.doc), not the old one: that threw and the link was never made (#40)
           view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to)).setStoredMarks([]));
           return true;

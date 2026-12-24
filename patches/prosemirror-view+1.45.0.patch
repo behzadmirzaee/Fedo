@@ -1,8 +1,35 @@
 diff --git a/node_modules/prosemirror-view/dist/index.cjs b/node_modules/prosemirror-view/dist/index.cjs
-index 945d628..f9bd092 100644
+index ebf84a3..56446e7 100644
 --- a/node_modules/prosemirror-view/dist/index.cjs
 +++ b/node_modules/prosemirror-view/dist/index.cjs
-@@ -4218,11 +4218,12 @@ var DecorationSet = function () {
+@@ -3462,7 +3462,7 @@ handlers.mousedown = function (view, _event) {
+   var type = clickType(event);
+   var pos = view.posAtCoords(coords);
+   if (!pos) return;
+-  if (event.button == 0 && view.editable) {
++  if (event.button == 0) {
+     if (!view.hasFocus()) {
+       focusPreventScroll(view.dom);
+       var _active = view.root.activeElement;
+@@ -3474,17 +3474,6 @@ handlers.mousedown = function (view, _event) {
+     setSelectionOrigin(view, "pointer");
+   }
+ };
+-handlers.click = function (view, _event) {
+-  if (!view.editable) {
+-    var event = _event;
+-    var type = clickType(event),
+-      pos = view.posAtCoords(eventCoords(event));
+-    if (pos) {
+-      var handler = type == "singleClick" ? handleSingleClick : type == "doubleClick" ? handleDoubleClick : handleTripleClick;
+-      if (handler(view, pos.pos, pos.inside, event, false)) event.preventDefault();
+-    }
+-  }
+-};
+ var MouseDown = function () {
+   function MouseDown(view, startPos, event, type) {
+     _classCallCheck(this, MouseDown);
+@@ -4282,11 +4271,12 @@ var DecorationSet = function () {
      value: function addInner(doc, decorations, offset) {
        var _this10 = this;
        var children,
@@ -17,7 +44,7 @@ index 945d628..f9bd092 100644
          if (!children) children = _this10.children.slice();
          while (childIndex < children.length && children[childIndex] < childOffset) childIndex += 3;
          if (children[childIndex] == childOffset) children[childIndex + 2] = children[childIndex + 2].addInner(childNode, found, baseOffset + 1);else children.splice(childIndex, 0, childOffset, childOffset + childNode.nodeSize, buildTree(found, childNode, baseOffset + 1, noSpec));
-@@ -4298,7 +4299,10 @@ var DecorationSet = function () {
+@@ -4362,7 +4352,10 @@ var DecorationSet = function () {
        }
        var start = offset + 1,
          end = start + node.content.size;
@@ -29,7 +56,7 @@ index 945d628..f9bd092 100644
          var dec = this.local[i];
          if (dec.from < end && dec.to > start && dec.type instanceof InlineType) {
            var from = Math.max(start, dec.from) - start,
-@@ -4538,11 +4542,34 @@ function withoutNulls(array) {
+@@ -4601,11 +4594,34 @@ function withoutNulls(array) {
    for (var i = 0; i < array.length; i++) if (array[i] != null) result.push(array[i]);
    return result;
  }
@@ -66,10 +93,38 @@ index 945d628..f9bd092 100644
        hasNulls = true;
        var subtree = buildTree(found, childNode, offset + localStart + 1, options);
 diff --git a/node_modules/prosemirror-view/dist/index.js b/node_modules/prosemirror-view/dist/index.js
-index 1a4317e..d09a7c4 100644
+index 8377543..25b1fd7 100644
 --- a/node_modules/prosemirror-view/dist/index.js
 +++ b/node_modules/prosemirror-view/dist/index.js
-@@ -4472,10 +4472,10 @@ class DecorationSet {
+@@ -3604,7 +3604,8 @@ handlers.mousedown = (view, _event) => {
+     let pos = view.posAtCoords(coords);
+     if (!pos)
+         return;
+-    if (event.button == 0 && view.editable) {
++    // Fedo: the same mouse selection in a locked document as in an editable one
++    if (event.button == 0) {
+         if (!view.hasFocus()) {
+             focusPreventScroll(view.dom);
+             let active = view.root.activeElement;
+@@ -3619,17 +3620,6 @@ handlers.mousedown = (view, _event) => {
+         setSelectionOrigin(view, "pointer");
+     }
+ };
+-handlers.click = (view, _event) => {
+-    if (!view.editable) {
+-        let event = _event;
+-        let type = clickType(event), pos = view.posAtCoords(eventCoords(event));
+-        if (pos) {
+-            let handler = type == "singleClick" ? handleSingleClick : type == "doubleClick" ? handleDoubleClick : handleTripleClick;
+-            if (handler(view, pos.pos, pos.inside, event, false))
+-                event.preventDefault();
+-        }
+-    }
+-};
+ class MouseDown {
+     constructor(view, startPos, event, type // single/double/tripleClick
+     ) {
+@@ -4530,10 +4520,10 @@ class DecorationSet {
          return this.addInner(doc, decorations, 0);
      }
      addInner(doc, decorations, offset) {
@@ -82,7 +137,7 @@ index 1a4317e..d09a7c4 100644
                  return;
              if (!children)
                  children = this.children.slice();
-@@ -4566,7 +4566,11 @@ class DecorationSet {
+@@ -4624,7 +4614,11 @@ class DecorationSet {
              }
          }
          let start = offset + 1, end = start + node.content.size;
@@ -95,7 +150,7 @@ index 1a4317e..d09a7c4 100644
              let dec = this.local[i];
              if (dec.from < end && dec.to > start && (dec.type instanceof InlineType)) {
                  let from = Math.max(start, dec.from) - start, to = Math.min(end, dec.to) - start;
-@@ -4833,10 +4837,33 @@ function withoutNulls(array) {
+@@ -4892,10 +4886,33 @@ function withoutNulls(array) {
  // is a base offset that should be subtracted from the `from` and `to`
  // positions in the spans (so that we don't have to allocate new spans
  // for recursive calls).

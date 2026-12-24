@@ -24,6 +24,8 @@ import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
+import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
+import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installKeyboardLang } from './kbdlang.js';
@@ -301,8 +303,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     const v = getView(t.crepe);
     // right-click outside the current selection moves the caret there first (like Typora)
     const hit = v.posAtCoords({ left: e.clientX, top: e.clientY });
-    const { from, to } = v.state.selection;
-    if (hit && (hit.pos < from || hit.pos > to) && !closestFrom(e.target, '.cm-editor')) {
+    if (hit && !rangesOf(v.state.selection).some(([from, to]) => hit.pos >= from && hit.pos <= to) && !closestFrom(e.target, '.cm-editor')) {
       try { v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(hit.pos)))); } catch {}
     }
     if (t.locked) {
@@ -442,8 +443,7 @@ function editorHooks(t) {
     onSelection: () => {
       if (t.id !== activeId) return;
       const v = getView(t.crepe);
-      const { from, to, empty } = v.state.selection;
-      showSelectionCount(empty ? '' : v.state.doc.textBetween(from, to, ' ', ' '));
+      showSelectionCount(v.state.selection.empty ? '' : selectedTextOf(v.state, ' ', ' '));
       // after the editor has finished this update: the table bars follow the new selection
       setTimeout(() => { if (tabs.includes(t)) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
     },
@@ -1799,10 +1799,11 @@ function emojiTools() {
 function selectedText(t) {
   const v = getView(t.crepe);
   const { from, to, empty } = v.state.selection;
-  return empty ? null : { v, from, to, text: v.state.doc.textBetween(from, to, '\n', ' ') };
+  return empty ? null : { v, from, to, text: selectedTextOf(v.state, '\n', ' ') };
 }
 function translateSelection(t, anchor = null) {
   if (!t || t.mode !== 'wysiwyg' || settings.extTranslate === false) return false;
+  closeGaps(getView(t.crepe));
   const s = selectedText(t);
   if (!s || !s.text.trim()) { toast(tr('toast.selectTextFirst'), 'info'); return true; }
   openTranslate({
@@ -1823,22 +1824,22 @@ function plainSelection(t) {
   // inside a code block or the source view: the selected characters as they are
   if ((ae && ae.closest && ae.closest('.cm-editor') && t.wys.contains(ae)) || t.mode === 'source') {
     if (t.mode === 'source' && t.cm) {
-      const { from, to } = t.cm.state.selection.main;
-      return from === to ? '' : plainForClipboard(t.cm.state.doc.sliceString(from, to));
+      return plainForClipboard(sourceSelectionText(t.cm.state));
     }
     return String(window.getSelection() || '');
   }
   const v = getView(t.crepe);
-  const { from, to, empty } = v.state.selection;
-  if (empty) return '';
+  if (v.state.selection.empty) return '';
   const parts = [];
-  v.state.doc.nodesBetween(from, to, (node, pos, parent) => {
+  for (const [from, to] of rangesOf(v.state.selection)) v.state.doc.nodesBetween(from, to, (node, pos, parent) => {
     if (!node.isTextblock) return true;
     const a = Math.max(from, pos + 1) - pos - 1, b = Math.min(to, pos + node.nodeSize - 1) - pos - 1;
     if (b < a) return false;
     const text = node.textBetween(a, b, '\n', (leaf) => (/break/i.test(leaf.type.name) ? '\n' : ''));
     const tight = parent && /list_item|table_cell|table_header/.test(parent.type.name);
-    parts.push({ text, tight });
+    const last = parts.at(-1);
+    if (last?.pos === pos) last.text += text; // the next piece of the same line
+    else parts.push({ text, tight, pos });
     return false;
   });
   return parts.map((x, i) => (i ? (x.tight && parts[i - 1].tight ? '\n' : '\n\n') : '') + x.text).join('').replace(/\s+$/, '');
@@ -4238,8 +4239,8 @@ function openFind(withReplace = false) {
   $('#find-rep-toggle').hidden = !!t?.locked;
   const q = findQ();
   let sel = '';
-  if (t && t.mode === 'source' && t.cm) { const r = t.cm.state.selection.main; sel = t.cm.state.sliceDoc(r.from, r.to); }
-  else if (t) { const v = getView(t.crepe); const { from, to } = v.state.selection; sel = v.state.doc.textBetween(from, to, ' '); }
+  if (t && t.mode === 'source' && t.cm) sel = sourceSelectionText(t.cm.state);
+  else if (t) { sel = selectedTextOf(getView(t.crepe).state, ' ', ''); }
   if (sel && sel.length < 100 && !sel.includes('\n')) q.value = sel;
   if (withReplace && !t?.locked) setFindReplace(true);
   else { if (bar.classList.contains('rep') && !withReplace && !wasOpen) setFindReplace(false); q.focus(); q.select(); }

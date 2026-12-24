@@ -285,7 +285,7 @@ index 04e3d5e..7b75622 100644
          );
        }
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..d8827c6 100644
+index 5ecaaae..376242f 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
 @@ -459,7 +459,7 @@ function createDragOverHandler(refs) {
@@ -529,3 +529,22 @@ index 5ecaaae..d8827c6 100644
    const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
    if (!pos) return false;
    const $pos = state.doc.resolve(pos.inside);
+@@ -1074,6 +1156,18 @@ handleClick_fn = function(event) {
+   const { from } = node;
+   const selection = NodeSelection.create(state.doc, from + 1);
+   if (state.selection.eq(selection)) return false;
++  // Fedo: the first click in a cell selects its text, but only once it proves to be a click: a drag selects letters
++  if (event.button === 0) {
++    if (event.type !== "mousedown" || event.shiftKey || event.detail > 1) return false;
++    document.addEventListener("mouseup", (up) => {
++      if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
++      setTimeout(() => {
++        if (view.isDestroyed || view.state.doc !== state.doc || !(view.state.selection instanceof TextSelection) || !view.state.selection.empty) return;
++        view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
++      }, 0);
++    }, { once: true });
++    return false;
++  }
+   if (state.selection instanceof CellSelection) {
+     setTimeout(() => {
+       dispatch(state.tr.setSelection(selection).scrollIntoView());

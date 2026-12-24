@@ -6,6 +6,7 @@ import { ltrIslands } from './ltr-islands.js';
 import { captionSide } from './caption-side.js';
 import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { sourceIsolates } from './source-isolates.js';
+import { sourceMouseSelection, sourceSelectionText } from './source-mouse-selection.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
@@ -22,6 +23,8 @@ import { useFedoCodeBlock } from './code-block.js';
 import { errorMark } from './error-mark.js';
 import { isPlainLang } from './code-block-kinds.js';
 import { listOrderAfterUiEvents } from './list-order.js';
+import { mouseSelection } from './mouse-selection.js';
+import { piecesSelection } from './pieces-selection.js';
 import { ICON } from './ui.js';
 import { slashMenuPlugin } from './slash-menu.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
@@ -545,7 +548,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
@@ -683,7 +686,7 @@ const codeLineDirs = ViewPlugin.fromClass(class {
     return CMDecoration.set(out);
   }
 }, { decorations: (v) => v.decorations });
-export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs, sourceIsolates];
+export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs, sourceIsolates, sourceMouseSelection];
 
 export function createSource(parent, md, onChange, onSelect) {
   const view = new EditorView({
@@ -714,11 +717,12 @@ export function createSource(parent, md, onChange, onSelect) {
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChange(u.state.doc.toString());
-          if (u.selectionSet && onSelect) { const r = u.state.selection.main; onSelect(r.empty ? '' : u.state.sliceDoc(r.from, r.to)); }
+          if (u.selectionSet && onSelect) onSelect(sourceSelectionText(u.state));
         }),
         EditorView.contentAttributes.of({ spellcheck: 'true' }),
         lineDirs,
         sourceIsolates,
+        sourceMouseSelection,
         cmSearchExtension,
         readOnlyComp.of(EditorState.readOnly.of(false)),
       ],
