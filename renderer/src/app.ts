@@ -30,7 +30,7 @@ import { installSelectionBar } from './selbar.js';
 import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
-import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
+import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
@@ -79,6 +79,7 @@ import { backNote, dropButton, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
 import { fitLatinLabels, inkOf } from './label-ink.js';
+import { bottomBarShown, editCommand, markHiddenItems, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
@@ -113,7 +114,7 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-newtab', title: tr('menu.file.newTab'), html: ICON.plus, onclick: () => newTab() })),
     el('div', { class: 'grow' }),
     el('div', { class: 'cap', id: 'cap-actions' },
-      el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON_SPLIT, onclick: () => toggleSplit() }),
+      el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON.split, onclick: () => toggleSplit() }),
       el('button', { class: 'icon-btn', id: 'btn-pin', title: tr('toolbar.pin'), 'aria-label': tr('toolbar.pin'), 'aria-pressed': 'false', html: ICON.pin, onclick: () => togglePin() }),
       el('button', { class: 'icon-btn', id: 'btn-history', title: tr('toolbar.history'), html: ICON.history, onclick: () => historyPanel.toggle() }),
       el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind() : closeFind()) }),
@@ -188,6 +189,8 @@ function buildLayout() {
     // working in one side makes it the active document
     sh.addEventListener('pointerdown', (e) => {
       if (!document.body.classList.contains('split-on') || !split || closestFrom(e.target, '.split-head')) return;
+      // the full bar would take the quiet one's place, and the menu would be about whatever landed under the pointer
+      if (e.button === 2 && closestFrom(e.target, '.st-mini')) return;
       const id = side === 'a' ? split.a : split.b;
       if (id != null && id !== activeId) activateTab(id, { keepFocus: true });
     }, true);
@@ -215,12 +218,15 @@ function buildLayout() {
   history.addEventListener('toggle', () => { $('#btn-history').classList.toggle('open', !history.hidden); applySplit(); });
   // tabs, group chips and buttons have their own menus; everything else in the bar gets the strip menu
   const onStripMenu = (e) => {
+    if (openItemMenu('top', e)) return;
+    if (e.target.closest('#btn-menu')) { openBarMenu('menu', e); return; }
     if (e.target.closest('.tab, .gchip, .group-chip, button, input, [data-gid]')) return;
     e.preventDefault();
     stripMenu(e.clientX, e.clientY);
   };
   topbar.addEventListener('contextmenu', onStripMenu);
   vtabs.addEventListener('contextmenu', onStripMenu);
+  for (const bar of document.querySelectorAll<HTMLElement>('#statusbar, .st-mini')) bar.addEventListener('contextmenu', (e) => { if (!openItemMenu('bottom', e)) openBarMenu('bottom', e); });
 }
 
 // ======================================================================
@@ -238,12 +244,11 @@ function tabTitle(t) {
   return t.untitledN === 1 ? tr('doc.untitled') : tr('doc.untitledN', { n: fa(t.untitledN) });
 }
 /** each tab can have its own direction; without one it follows the setting */
-const dirIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 // order in the DOM: forced right, automatic, forced left
 const DIR_SEG = [
-  ['rtl', 'dir.rtlShort', 'dir.rtlTip', dirIcon('M4 6h16M9 10h11M4 14h16M11 18h9')],
-  ['auto', 'dir.auto', 'dir.autoTip', dirIcon('M4 6h9M11 10h9M4 14h9M11 18h9')],
-  ['ltr', 'dir.ltrShort', 'dir.ltrTip', dirIcon('M4 6h16M4 10h11M4 14h16M4 18h9')],
+  ['rtl', 'dir.rtlShort', 'dir.rtlTip', ICON.dirRtl],
+  ['auto', 'dir.auto', 'dir.autoTip', ICON.dirAuto],
+  ['ltr', 'dir.ltrShort', 'dir.ltrTip', ICON.dirLtr],
 ];
 function paintDirSeg(t) {
   const a = t ? tabAlign(t) : 'auto';
@@ -760,7 +765,7 @@ function pairMenuItem(list: Tab[]) {
   const [first, second] = list;
   if (list.length !== 2) return null;
   if (inSplit(first) && inSplit(second)) return { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => { tabSel.clear(); endSplit(activeId); } };
-  return { icon: ICON_SPLIT, label: tr('split.openSelectedSideBySide'), run: () => {
+  return { icon: ICON.split, label: tr('split.openSelectedSideBySide'), run: () => {
     if (!roomForTwo()) { noRoom(); return; }
     const { stay, join, side } = placePair(first, second, activeId, split);
     tabSel.clear();
@@ -825,6 +830,7 @@ function tabNode(t, vertical) {
   node.addEventListener('dblclick', (e) => { if (!closestFrom(e.target, '.t-close')) startRename(t); });
   node.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); });
   node.addEventListener('contextmenu', (e) => {
+    if (closestFrom(e.target, '.t-tg')) return; // the bar has a menu for its mark
     e.preventDefault();
     if (node.classList.contains('renaming')) return;
     if (tabSel.size > 1 && tabSel.has(t.id)) { multiTabMenu(selectedTabs(), e.clientX, e.clientY); return; }
@@ -1192,7 +1198,6 @@ function cycleTab(dir) {
 // ======================================================================
 // split view: two documents side by side
 // ======================================================================
-const ICON_SPLIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M12 4.5v15"/></svg>';
 const SEPARATE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="7.5" height="14" rx="2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2"/></svg>';
 const SWAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>';
 const SPLIT_MIN = 360, SPLIT_MIN_H = 240;
@@ -1224,7 +1229,7 @@ function pairNode(vertical) {
   const a = tabById(split.a), b = tabById(split.b);
   const on = activeId === a.id || activeId === b.id;
   return el('div', { class: 'tab-pair' + (on ? ' on' : '') + (vertical ? ' v' : ''), title: tr('toolbar.split') },
-    el('span', { class: 'tp-ic', html: ICON_SPLIT }), tabNode(a, vertical), tabNode(b, vertical));
+    el('span', { class: 'tp-ic', html: ICON.split }), tabNode(a, vertical), tabNode(b, vertical));
 }
 /** open b beside a; side: where b goes ('left' by default, so the current document stays on the right) */
 function openSplit(a, b, side = 'left') {
@@ -1336,7 +1341,7 @@ function splitHead(side) {
       { icon: ICON.window, label: tr('split.openInNewWindow'), run: () => detachTabs([t], false) },
       { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => endSplit(t.id) },
       { icon: SWAP_ICON, label: v ? tr('split.swapVert') : tr('split.swapHoriz'), run: swapSides },
-      { icon: v ? ICON_SPLIT : STACK_ICON, label: v ? tr('split.viewSideBySide') : tr('split.viewTopBottom'), run: () => setSplitVert(!v) },
+      { icon: v ? ICON.split : STACK_ICON, label: v ? tr('split.viewSideBySide') : tr('split.viewTopBottom'), run: () => setSplitVert(!v) },
     ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => dots.classList.remove('on'));
   });
   x.addEventListener('click', () => { const t = tabOf(); if (t) hideSide(t); });
@@ -1460,8 +1465,8 @@ function paintMiniBars() {
     if (!show) continue;
     const { words } = countWords(t.md);
     m.innerHTML = '';
-    m.append(el('span', { class: 'chip' }, tr('status.words', { n: fa(words) })));
-    if (t.locked) m.append(el('span', { class: 'chip', html: ICON.lock + `<span>${tr('safeMode.on')}</span>` }));
+    m.append(el('span', { class: 'chip words' }, tr('status.words', { n: fa(words) })));
+    if (t.locked) m.append(el('span', { class: 'chip safe', html: ICON.lock + `<span>${tr('safeMode.on')}</span>` }));
     if (t.dirty) m.append(el('span', { class: 'chip' }, tr('status.unsaved')));
   }
 }
@@ -1562,7 +1567,7 @@ function showSplitDrop(z) {
   let ov = $('#split-drop');
   if (!z) { if (ov) ov.remove(); return; }
   if (!ov) {
-    ov = el('div', { id: 'split-drop' }, el('span', {}, el('span', { class: 'ic', html: ICON_SPLIT }), el('span', { class: 'sd-t' })));
+    ov = el('div', { id: 'split-drop' }, el('span', {}, el('span', { class: 'ic', html: ICON.split }), el('span', { class: 'sd-t' })));
     document.body.append(ov);
   }
   const r = z.rect, half = r.width / 2;
@@ -1754,8 +1759,8 @@ function tabMenu(t, x, y) {
   const cur = active();
   showMenu([
     inSplit(t) ? { icon: SEPARATE_ICON, label: tr('split.separateDocs'), run: () => endSplit(t.id) }
-      : t !== cur && cur ? { icon: ICON_SPLIT, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
-        : { icon: ICON_SPLIT, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
+      : t !== cur && cur ? { icon: ICON.split, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
+        : { icon: ICON.split, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
     'sep',
     { icon: aiRenameOn() ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
     'sep',
@@ -1799,6 +1804,8 @@ function stripMenu(x, y) {
     reopenMenuItem(),
     'sep',
     vtabsSwitch(),
+    'sep',
+    editCommand('top'),
   ], x, y);
 }
 
@@ -2777,7 +2784,7 @@ async function save(t = active(), as = false, silent = false) {
   addRecent(p);
   renderTabs();
   updateTitle();
-  updateStatus(silent ? tr('settings.files.autosave') : tr('toast.saved'));
+  updateStatus(silent ? tr('settings.files.autosave') : tr('toast.saved'), silent);
   if (t.id === activeId && historyPanel.visible()) historyPanel.refresh();
   saveSession();
   if (extras) {
@@ -2821,7 +2828,7 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
   renderTabs();
   updateTitle();
   saveSessionSoon();
-  if (how === 'automatically') updateStatus(tr('settings.files.autosave')); else void announceTelegram(t, how === 'first');
+  if (how === 'automatically') updateStatus(tr('settings.files.autosave'), true); else void announceTelegram(t, how === 'first');
   return true;
 }
 async function announceTelegram(t: Tab, first: boolean) {
@@ -3425,7 +3432,7 @@ let statusT = null;
 let statusTab = null;
 let savedMsgTimer: number;
 function scheduleStatus() { clearTimeout(statusT); statusT = setTimeout(() => updateStatus(), 250); }
-function updateStatus(savedMsg?) {
+function updateStatus(savedMsg?, quiet = false) {
   const t = active();
   if (!t) return;
   const { words, chars } = countWords(t.md);
@@ -3435,6 +3442,7 @@ function updateStatus(savedMsg?) {
   statusTab = t.id;
   setSteadyText($('#st-words'), wordsText, switched || fewerDigits);
   $('#st-words').title = tr('status.wordsTip', { chars: fa(chars), mins: fa(Math.max(1, Math.round(words / 200))) });
+  if (savedMsg && !quiet && !bottomBarShown()) toast(savedMsg, 'ok');
   if (savedMsg) {
     const sv = $('#st-saved');
     sv.innerHTML = ICON.check;
@@ -3536,6 +3544,7 @@ function applyAll() {
   for (const t of tabs) applySpell(t);
   api.setSpellcheck(!!settings.spellcheck);
   api.setLogo(settings.logo);
+  markHiddenItems();
   document.body.classList.toggle('no-ext-color', settings.extColor === false);
   document.body.classList.toggle('no-ext-image', settings.extImage === false);
   document.body.classList.toggle('img-soft', settings.imgFrame !== false);
@@ -3719,6 +3728,7 @@ const settingsWindow = createSettings({
   installUpdate: () => { void installUpdate(); },
 });
 const openSettings = (page: SettingsPageId = 'look'): void => settingsWindow.open(page);
+setupBarItems({ settings: () => settings, update: (patch) => updateSettings(patch), edit: (bar) => openSettings(`bars.${bar}`) });
 
 // ======================================================================
 // main menu
@@ -3727,26 +3737,27 @@ function openMainMenu(anchor) {
   const r = anchor.getBoundingClientRect();
   const fontNow = (key) => (settings[key] && !FONTS.find((f) => f.id === settings[key]) ? [{ label: settings[key], checked: true, style: `font-family: '${settings[key]}'`, run: () => {} }] : []);
   anchor.classList.add('open');
-  showMenu([
-    { tiles: [
-      { icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: 'Ctrl+T', run: () => newTab() },
-      { icon: ICON.folder, label: tr('common.open'), title: 'Ctrl+O', run: openDialog },
-      { icon: ICON.save, label: tr('common.save'), title: 'Ctrl+S', run: () => save() },
-      { icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
-    ] },
-    { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
-    telegramConnected() ? { icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
-    { icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
-    { icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
-    { icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
-    { icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
+  const again = () => openMainMenu(anchor);
+  const tiles = shownRows([
+    { id: 'menu-new', icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: 'Ctrl+T', run: () => newTab() },
+    { id: 'menu-open', icon: ICON.folder, label: tr('common.open'), title: 'Ctrl+O', run: openDialog },
+    { id: 'menu-save', icon: ICON.save, label: tr('common.save'), title: 'Ctrl+S', run: () => save() },
+    { id: 'menu-export', icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
+  ], again);
+  const rows = shownRows([
+    { id: 'menu-quick', icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
+    telegramConnected() ? { id: 'menu-telegram', icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
+    { id: 'menu-folder', icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
+    { id: 'menu-save-as', icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
+    { id: 'menu-save-all', icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
+    { id: 'menu-window', icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
     'sep',
-    { icon: ICON.sidebar, label: tr('sidebar.outline'), key: 'Ctrl+Shift+1', switch: outlineShown, run: () => setSidePart('sideOutline', !outlineShown()) },
-    { icon: ICON.folder, label: tr('sidebar.filesRecent'), key: 'Ctrl+Shift+3', switch: filesShown, run: () => setSidePart('sideFiles', !filesShown()) },
-    vtabsSwitch(),
-    { icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
+    { id: 'menu-outline', icon: ICON.sidebar, label: tr('sidebar.outline'), key: 'Ctrl+Shift+1', switch: outlineShown, run: () => setSidePart('sideOutline', !outlineShown()) },
+    { id: 'menu-files', icon: ICON.folder, label: tr('sidebar.filesRecent'), key: 'Ctrl+Shift+3', switch: filesShown, run: () => setSidePart('sideFiles', !filesShown()) },
+    { id: 'menu-vtabs', ...vtabsSwitch() },
+    { id: 'menu-source', icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
     'sep',
-    { icon: ICON.palette, label: tr('settings.sec.look'), sub: [
+    { id: 'menu-look', icon: ICON.palette, label: tr('settings.sec.look'), sub: [
       { header: tr('settings.look.theme') },
       ...THEMES.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
       ...customThemes.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
@@ -3763,9 +3774,10 @@ function openMainMenu(anchor) {
       { label: tr('menu.look.appIcon'), run: () => openSettings('logo') },
     ] },
     { icon: ICON.settings, label: tr('settings.title'), key: 'Ctrl+,', run: () => openSettings() },
-    { icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
-    { icon: ICON.download, label: tr('settings.sec.update'), badge: updateWaits(upd) ? tr('update.versionReadyBadge', { v: versionText(upd.version) }) : null, run: () => openSettings('about') },
-  ], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
+    { id: 'menu-keys', icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
+    { id: 'menu-update', icon: ICON.download, label: tr('settings.sec.update'), badge: updateWaits(upd) ? tr('update.versionReadyBadge', { v: versionText(upd.version) }) : null, run: () => openSettings('about') },
+  ], again);
+  showMenu([tiles.length ? { tiles } : null, ...rows], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
 }
 
 const showShortcuts = () => openSettings('keys');
@@ -4958,7 +4970,7 @@ function onKey(e) {
   if (e.altKey && !ctrl && !e.shiftKey && code === 'KeyH' && t && t.mode === 'wysiwyg' && settings.extColor !== false) { handled(); applyLastColor(t); return; }
   if (e.altKey && !ctrl && !e.shiftKey && code === 'KeyT' && t && t.mode === 'wysiwyg' && settings.extTranslate !== false) { handled(); translateSelection(t); return; }
   if (ctrl && !e.shiftKey && !e.altKey && code === 'KeyJ' && t && !isTypingField()) { handled(); openFedora(t); return; }
-  if (ctrl && e.shiftKey && !e.altKey && code === 'KeyJ' && t) { handled(); openDocFedora(t, $('#btn-fedora')); return; }
+  if (ctrl && e.shiftKey && !e.altKey && code === 'KeyJ' && t) { handled(); openDocFedora(t, topButton()); return; }
   if (e.key === 'F11') { handled(); api.fullscreen(); return; }
   if (e.key === 'F2' && !ctrl && !e.altKey && t && !isTypingField()) { handled(); startRename(t); return; }
   if (e.key === 'F12' || (ctrl && e.shiftKey && code === 'KeyI')) { handled(); api.devtools(); return; }

@@ -8,7 +8,6 @@ import type { SettingSpec } from './settings-kit.js';
 import type { SettingsPage, SettingsShell } from './settings-window.js';
 import { ICON, el, fa } from './ui.js';
 
-const SPARK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z"/></svg>';
 
 type RuleKey = 'aiPreview' | 'aiMarks' | 'aiTabNames';
 function rule(key: RuleKey, label: string, hint: string | undefined, words: string): SettingSpec {
@@ -81,7 +80,7 @@ const offPage = (shell: SettingsShell): HTMLElement => el('div', { class: 'pref-
   prefButton(tr('settings.ai.turnOn'), () => { turnOn(true); shell.go('ai'); }, 'primary'));
 
 export const aiPage = (shell: SettingsShell): SettingsPage => ({
-  id: 'ai', name: tr('settings.sec.ai'), icon: SPARK_ICON, color: 'linear-gradient(135deg, #5B6CF0, #C04BD8 55%, #F0557A)', group: 'tools',
+  id: 'ai', name: tr('settings.sec.ai'), icon: ICON.spark, color: 'linear-gradient(135deg, #5B6CF0, #C04BD8 55%, #F0557A)', group: 'tools',
   listEnd: () => (aiOn() && modelTrouble() ? el('i', { class: 'pref-dot warn', role: 'img', 'aria-label': tr('settings.ai.needsLook') }) : null),
   view: () => ({
     title: tr('settings.sec.ai'),

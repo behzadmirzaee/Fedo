@@ -93,6 +93,10 @@ html[dir='ltr'] #tabs > :is(.tab, .tab-pair) + .tab:not(.active, .ms, .renaming,
 .tab.drag-over { box-shadow: inset 3px 0 0 var(--accent); }
 .tab.drag-over-after { box-shadow: inset -3px 0 0 var(--accent); }
 
+/* nothing left to show in it (bar-items.ts); the way back from the source view and a failed send still open the bar */
+body[data-off~='actions'] #cap-actions, body[data-off~='bottom'] .st-mini,
+body[data-off~='bottom'] #statusbar:not(:has(> #st-mode:not([hidden]), > .failed:not([hidden]))) { display: none; }
+
 /* tab groups in the horizontal strip: a coloured dot and name, then a thin coloured line under each member */
 .tgroup {
   flex: 0 1 auto; min-width: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: 32px; padding-inline: 10px; border-radius: 999px;
@@ -275,6 +279,7 @@ body.vertical-tabs #tabstrip { display: none; }
 .menu .mi { display: flex; align-items: center; gap: 10px; height: 34px; padding-inline: 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
 .menu .mi:hover, .menu .mi.focus { background: var(--ctl); }
 .menu .mi.open { background: var(--sel); }
+.mtiles .mt.open { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .menu .mi.static { cursor: default; }
 .menu .mi.static:hover { background: transparent; }
 .menu .mi .ic { width: 18px; height: 18px; display: grid; place-items: center; color: var(--muted); flex: none; }

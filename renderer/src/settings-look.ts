@@ -1,5 +1,6 @@
 // Settings › Appearance: the theme, the interface and the window; the app icons on a page of their own.
 import { getLang, t as tr, UI_LANGS } from './i18n.js';
+import { barRows, barSettings } from './settings-bars.js';
 import { LOGOS } from './logos.js';
 import type { SettingsHost } from './settings-host.js';
 import { goArrow, goValue, prefButton, prefSegments, prefSwitch, prefTitle, redrawInPlace, settingsCard } from './settings-kit.js';
@@ -112,10 +113,11 @@ export function lookPage(host: SettingsHost, shell: SettingsShell): SettingsPage
       prefTitle(tr('settings.look.theme')), themeCard(host),
       prefTitle(tr('settings.look.interface')), settingsCard(interfaceSettings(host, shell)),
       prefTitle(tr('settings.look.windowDoc')), settingsCard(windowSettings(host)),
+      prefTitle(tr('bars.title')), barRows(shell),
     ] }),
     settings: () => [
       { label: tr('settings.look.theme'), words: 'تم رنگ تیره روشن شب سپیا نورد باغ دارک theme dark light color', end: () => [goValue(tr('settings.look.theme'), themeName(host), () => shell.go('look'))] },
-      ...interfaceSettings(host, shell), ...windowSettings(host),
+      ...interfaceSettings(host, shell), ...windowSettings(host), ...barSettings(shell),
     ],
   };
 }

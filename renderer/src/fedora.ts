@@ -643,7 +643,7 @@ function scopeSeg(t, which, anchor) {
   const btn = (k, label, extra?, dis?) => el('button', { class: (k === which ? 'on' : '') + (dis ? ' dis' : ''), role: 'radio', 'aria-checked': String(k === which), 'aria-disabled': dis ? 'true' : null,
     onclick: () => {
       if (dis || k === which) return;
-      const a = anchor || document.getElementById('btn-fedora');
+      const a = anchor || topButton();
       // switching scope keeps the menu where it is (its anchor, e.g. the selection toolbar, may be gone by now)
       const r = openCard && openCard.box ? openCard.box.getBoundingClientRect() : null;
       const pin = r ? { top: r.top, left: r.left, right: r.right } : null;
@@ -656,6 +656,11 @@ function scopeSeg(t, which, anchor) {
       btn('doc', tr('ai.scope.wholeDoc'))),
     hasSel ? null : el('div', { class: 'fd-scope-hint' }, tr('ai.scope.hint')),
   ];
+}
+/** the button its cards hang from; with that one hidden, the main menu beside it */
+export function topButton(): HTMLElement | null {
+  const own = document.getElementById('btn-fedora');
+  return own?.getClientRects().length ? own : document.getElementById('btn-menu');
 }
 /** the button at the top of the window: the selected text when there is one, otherwise the whole document */
 export function openTopFedora(t, anchor) {
