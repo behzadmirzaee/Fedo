@@ -9,6 +9,8 @@ import { t as tr } from './i18n.js';
 import { modelButton } from './model-picker.js';
 import { drawSetting, externalMark, prefButton, prefField, prefIconButton, prefLink, prefNote, prefTitle, redrawInPlace, statusDot } from './settings-kit.js';
 import type { SettingsShell, SettingsSubPage } from './settings-window.js';
+import { notice } from './notice.js';
+import type { NoticeAction } from './notice.js';
 import { ICON, el, fa } from './ui.js';
 import type { ElementChild } from './ui.js';
 
@@ -112,10 +114,9 @@ function troubleBar(changed: () => void): HTMLElement | null {
   const trouble = modelTrouble();
   if (!trouble) return null;
   const { why, backup, good } = trouble;
-  const act = (label: string, run: () => void): HTMLElement => prefButton(label, () => { run(); changed(); });
+  const act = (label: string, run: () => void): NoticeAction => ({ label, icon: ICON.swap, run: () => { run(); changed(); } });
   const button = backup ? act(tr('settings.ai.swapModels'), swapModels) : good ? act(tr('settings.ai.useModel', { model: good }), () => useModel('mainModel', good)) : null;
-  return el('div', { class: 'pref-ask warn', role: 'status' }, el('span', { class: 'pref-ic', html: ICON.warn }),
-    el('span', {}, backup && why === 'day' ? tr('settings.ai.dayOver') : tr('settings.ai.modelBad', { why: tr(WHY[why]) })), button);
+  return notice({ kind: 'warn', title: backup && why === 'day' ? tr('settings.ai.dayOver') : tr('settings.ai.modelBad', { why: tr(WHY[why]) }), className: 'pref-notice', actions: button ? [button] : [] });
 }
 function keyRow(service: Service, info: FedoAiKeyInfo, redraw: (editing: Editing) => void): HTMLElement {
   const row = el('div', { class: 'pref-row tall' });

@@ -1,8 +1,11 @@
 // The settings of «Save to Telegram»: three steps to connect a bot, then what is sent and how to disconnect.
 import { t as tr } from './i18n.js';
-import { ICON, el, fa, modal } from './ui.js';
+import { modal } from './dialog.js';
+import { messageCard, messageRow } from './file-row.js';
+import { notice } from './notice.js';
+import { ICON, el, fa } from './ui.js';
 import { qrSvg } from './qr-code.js';
-import { ALERT_ICON, setTelegramScope, telegramState, whileShown } from './telegram.js';
+import { ALERT_ICON, SEND_ICON, setTelegramScope, telegramState, whileShown } from './telegram.js';
 
 const api = window.api;
 const EXTERNAL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M17.5 13.5V17a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 17V9A2.5 2.5 0 0 1 7 6.5h3.5"/></svg>';
@@ -149,8 +152,10 @@ export function telegramSheet(): HTMLElement[] {
   const privacyNote = (): HTMLElement => note('', ALERT_ICON, tr('telegram.privacy'));
 
   async function disconnect(): Promise<void> {
+    const { bot, owner } = telegramState();
     const sure = await modal({
       title: tr('telegram.disconnect.title'), text: tr('telegram.disconnect.text'),
+      body: messageCard(messageRow({ icon: SEND_ICON, name: handle(bot ?? ''), sub: owner ? tr('telegram.connectedTo', { name: owner }) : null })),
       buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('telegram.disconnect.do'), value: true, danger: true }],
     });
     if (!sure) return;
@@ -163,7 +168,7 @@ export function telegramSheet(): HTMLElement[] {
     const { bot, owner, halted, waiting } = telegramState();
     const who = el('div', { class: 'row tw' }, el('span', {}, el('b', {}, handle(bot ?? '')), el('small', {}, halted ? tr('telegram.paused') : tr('telegram.connectedTo', { name: owner ?? '' }))),
       el('button', { class: 'btn', onclick: () => void disconnect() }, tr('telegram.disconnect.do')));
-    const banner = (title: string, text: string): HTMLElement => el('div', { class: 'telegram-banner', role: 'alert' }, icon(ALERT_ICON), el('span', {}, el('b', {}, title), text));
+    const banner = (title: string, text: string): HTMLElement => notice({ kind: 'err', title, text, className: 'telegram-banner' });
     if (halted === 'token') {
       const queued = waiting > 0 ? ' ' + tr('telegram.bad.tokenQueued', { n: fa(waiting) }) : '';
       return [banner(tr('telegram.bad.tokenTitle'), tr('telegram.bad.tokenText') + queued), tokenBlock(tr('telegram.token.newLabel')), el('div', { class: 'grp' }, who)];

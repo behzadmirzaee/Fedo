@@ -1,5 +1,6 @@
 // The «ویژگی‌های فایل» box above the page: front matter as an editable key/value table.
-import { el, fa, ICON, toast } from './ui.js';
+import { toast } from './toast.js';
+import { el, fa, ICON } from './ui.js';
 import { t as tr, langDir } from './i18n.js';
 import { orderText } from './ltr-isolate.js';
 import { dirOfText } from './text-direction.js';
@@ -75,7 +76,7 @@ function keyPlaceholder(cell: HTMLTableCellElement) {
 }
 
 function warnBadKey() {
-  toast(tr('editor.frontMatter.invalidKey'), 4000, null, 'warn');
+  toast(tr('editor.frontMatter.invalidKey'), 'warn');
 }
 
 function entryRow(frontMatter: string, entry: FrontMatterEntry, index: number, host: FrontMatterHost): HTMLTableRowElement {

@@ -11,6 +11,7 @@ import type { SettingsPage, SettingsShell, SettingsSubPage, SettingsView } from 
 import { MORE_THEMES, THEMES } from './theme-catalog.js';
 import { customSwatch, swatchOf } from './theme-swatch.js';
 import type { ThemeSwatch } from './theme-swatch.js';
+import { notice } from './notice.js';
 import { ICON, el, fa, kbd } from './ui.js';
 
 const GALLERY_DOTS = ['#bd93f9', '#e2b714', '#ff7a90'];
@@ -51,9 +52,10 @@ const themeName = (host: SettingsHost): string => {
 /** the windows reopen once in the other language, so it asks before it does */
 function languageChoice(host: SettingsHost): HTMLElement {
   let wanted = getLang();
-  const ask = el('div', { class: 'pref-ask', role: 'alert' }, el('span', {}, tr('settings.look.uiLangAsk')),
-    prefButton(tr('common.cancel'), () => { wanted = getLang(); ask.remove(); holder.replaceChildren(draw()); }),
-    prefButton(tr('settings.look.uiLangChange'), () => { void host.changeLanguage(wanted); }, 'primary'));
+  const ask: HTMLElement = notice({ kind: 'info', title: tr('settings.look.uiLangAsk'), className: 'pref-notice', actions: [
+    { label: tr('common.cancel'), run: () => { wanted = getLang(); ask.remove(); holder.replaceChildren(draw()); } },
+    { label: tr('settings.look.uiLangChange'), run: () => { void host.changeLanguage(wanted); }, tone: 'primary' },
+  ] });
   const draw = (): HTMLElement => prefSegments(tr('settings.look.uiLang'), Object.entries(UI_LANGS).map(([value, lang]) => ({ value, label: lang?.name ?? value })), () => wanted, (value) => {
     wanted = value;
     if (value === getLang()) ask.remove(); else holder.closest('.pref-row')?.after(ask);

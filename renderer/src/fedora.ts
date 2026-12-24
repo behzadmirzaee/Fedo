@@ -11,7 +11,13 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { Slice } from '@milkdown/kit/prose/model';
-import { el, ICON, modal, fa, relTime } from './ui.js';
+import { modal } from './dialog.js';
+import { messageCard, messageRow } from './file-row.js';
+import { notice } from './notice.js';
+import type { NoticeAction } from './notice.js';
+import { retryAction } from './toast.js';
+import { SEND_ICON } from './telegram.js';
+import { el, ICON, fa, relTime } from './ui.js';
 import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
 import { markedText } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
@@ -257,19 +263,19 @@ export function runJob(job, onDelta?): Job {
 }
 
 /** localized text for an error; actions: [{ label, run }] */
-export function errorText(e, retry): [title: string, text: string, actions: { label: string; run: () => unknown }[]] {
+export function errorText(e, retry): [title: string, text: string, actions: NoticeAction[]] {
   const st = set();
   const gem = cfgOf(st).provider === 'gemini';
-  const goSet = { label: tr('settings.title'), run: () => C.openSettings('ai.service') };
-  const retryAct = { label: tr('common.tryAgain'), run: retry };
-  const changeProv = { label: tr('ai.err.changeProvider'), run: () => C.openSettings('ai.service') };
+  const goSet = { label: tr('ai.err.openSettings'), icon: ICON.settings, run: () => C.openSettings('ai.service') };
+  const retryAct = { label: tr('common.tryAgain'), icon: ICON.refresh, run: retry };
+  const changeProv = { label: tr('ai.err.changeProvider'), icon: ICON.swap, run: () => C.openSettings('ai.service') };
   switch (e && e.kind) {
     case 'nokey': return [tr('ai.err.nokeyTitle'), tr('ai.err.nokeyText'), [goSet]];
     case 'badkey': return [tr('ai.err.badkeyTitle'), gem ? tr('ai.err.badkeyGemini') : tr('ai.err.badkeyOther'), [goSet]];
     case 'region': return [gem ? tr('ai.err.regionGemini') : tr('ai.err.regionOther'), tr('ai.err.regionText'), [retryAct, changeProv]];
     case 'quota': return e.day
       ? [tr('ai.err.quotaDayTitle'), tr('ai.err.quotaDayText'), [goSet]]
-      : [tr('ai.err.quotaMinTitle'), e.retry ? tr('ai.err.quotaMinRetry', { n: fa(e.retry) }) : tr('ai.err.quotaMinText'), [retryAct]];
+      : [tr('ai.err.quotaMinTitle'), tr('ai.err.quotaMinText'), [e.retry ? { ...retryAct, label: tr('ai.err.quotaMinRetry', { n: fa(e.retry) }) } : retryAct]];
     case 'notfree': return [tr('ai.err.notfreeTitle'), tr('ai.err.notfreeText'), [goSet]];
     case 'busy': return [tr('ai.err.busyTitle'), tr('ai.err.busyText'), [retryAct]];
     case 'nomodel': return [tr('ai.err.nomodelTitle'), tr('ai.err.nomodelText'), [goSet]];
@@ -610,23 +616,32 @@ function card(cls, label, t, range, onEsc?) {
   return self;
 }
 const brandHead = (extra) => el('div', { class: 'fd-head' }, el('b', { class: 'fd-brand' }, el('span', { class: 'ic', html: aiIconHTML() }), el('span', { class: 'nm' }, aiName())), extra || null);
+/** these pass by themselves or wait for the person: not faults */
+const NOT_FAULTS = new Set(['quota', 'busy', 'nokey', 'nomodel']);
+const errKind = (e) => (NOT_FAULTS.has(e?.kind) ? 'warn' : 'err');
 const errBox = (e, retry) => {
-  const [title, text, acts] = errorText(e, retry);
+  const [title, text, actions] = errorText(e, retry);
   const detail = e && e.message && /model|http|blocked|notfree/.test(e.kind || '') ? String(e.message).replace(/^prompt:/, '').slice(0, 180) : '';
-  return el('div', { class: 'fd-err', role: 'alert' }, el('span', { class: 'ic', html: ICON.warn }),
-    el('span', { class: 'tx' }, el('b', {}, title), el('small', {}, text), detail ? el('code', { class: 'fd-detail', dir: 'ltr' }, detail) : null,
-      acts.length ? el('span', { class: 'fd-err-acts' }, acts.map((a) => el('button', { class: 'fd-btn', onclick: a.run }, a.label))) : null));
+  return notice({ kind: errKind(e), title, text: [text, detail ? el('code', { dir: 'ltr' }, detail) : null], actions, below: true, className: 'fd-notice' });
 };
 const kb = (...keys) => el('span', { class: 'fd-kb' }, keys.map((k) => el('kbd', {}, k)));
 
 // ---------- the first time: what is sent, and to whom ----------
+function noticeRow(icon, name, text) {
+  const row = messageRow({ icon, name, sub: text });
+  row.classList.add('top');
+  row.querySelector('small').classList.add('wrap');
+  return row;
+}
 async function noticeOk() {
   const st = set();
   if (st.aiNoticeOk) return true;
   const gem = cfgOf(st).provider === 'gemini';
   const ok = await modal({
     title: tr('ai.notice.title', { name: aiName() }),
-    text: tr('ai.notice.prefix') + ' ' + (gem ? tr('ai.notice.gemini') : tr('ai.notice.other')),
+    body: messageCard(
+      noticeRow(ICON.file, tr('ai.notice.what'), tr('ai.notice.whatText')),
+      noticeRow(SEND_ICON, tr('ai.notice.where'), gem ? tr('ai.notice.gemini') : tr('ai.notice.other'))),
     buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('ai.notice.ok'), value: true, primary: true }],
   });
   if (ok) C.updateSettings({ aiNoticeOk: true });
@@ -908,7 +923,7 @@ async function runEdit(t, range, action, preset = null) {
     pendingInstr = null;
     cur = versions.length - 1;
     state = 'ready';
-    if (r.fallback) C.toast(tr('ai.toast.fallbackBusy', { model: r.model }), 'info');
+    if (r.fallback) C.toast(tr('ai.toast.fallbackBusy'), 'info', { sub: tr('ai.toast.fallbackHint', { model: r.model }) });
     paint();
     if (set().aiPreview === false) accept();
   };
@@ -1034,7 +1049,7 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
   const copyBtn = () => {
     const b = el('button', { class: 'fd-btn' }, el('span', { class: 'ic', html: ICON.copy }), el('span', { class: 'l' }, tr('common.copy')));
     b.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(lastAnswer()); } catch { C.toast(tr('translate.copyFailed'), 'err'); return; }
+      try { await navigator.clipboard.writeText(lastAnswer()); } catch { C.toast(tr('translate.copyFailed'), 'err', { actions: [retryAction(() => { b.click(); })] }); return; }
       b.classList.add('ok'); b.querySelector('.ic').innerHTML = ICON.check; b.querySelector('.l').textContent = tr('common.copied');
       setTimeout(() => { if (!b.isConnected) return; b.classList.remove('ok'); b.querySelector('.ic').innerHTML = ICON.copy; b.querySelector('.l').textContent = tr('common.copy'); }, 1600);
     });
@@ -1101,7 +1116,7 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
       turns.push({ q: pendingQ || '', a });
       pendingQ = null;
       state = 'done'; paint();
-      if (r.fallback) C.toast(tr('ai.toast.fallbackBusy', { model: r.model }), 'info');
+      if (r.fallback) C.toast(tr('ai.toast.fallbackBusy'), 'info', { sub: tr('ai.toast.fallbackHint', { model: r.model }) });
       requestAnimationFrame(() => fu.focus());
     }).catch((e) => {
       if (e && e.kind === 'cancelled') {
@@ -1236,7 +1251,7 @@ function detail(t, m, back, inPanel = false) {
 }
 function revert(t, m) {
   if (t.locked) { C.showLocked(); return; }
-  if (editedSince(t, m)) { C.toast(tr('ai.marks.editedToast'), 'warn'); return; }
+  if (editedSince(t, m)) { C.toast(tr('ai.marks.editedToast'), 'warn', { sub: tr('ai.marks.editedToastHint') }); return; }
   const view = getView(t.crepe);
   const { tr: tx } = replaceRange(t, { from: m.from, to: m.to, inline: m.inline }, m.beforeMd || m.beforeText);
   closeHistory(tx);
@@ -1634,7 +1649,7 @@ async function toNewDoc(t, ids, rv) {
   const md = docWith(t, ids);
   rejectItems(t, ids);
   const n = await C.newTabBeside(t, { content: md, title: `${rv.cmd}: ${docTitle(t)}` });
-  if (n) C.toast(tr('ai.review.openedNewDoc'), 'ok');
+  if (n) C.toast(tr('ai.review.openedNewDoc'), 'ok', { sub: tr('ai.review.openedNewDocHint') });
   return n;
 }
 
@@ -1790,7 +1805,7 @@ async function runReview(t, action, presetMd = null) {
         if (e && e.kind === 'cancelled') break;
         rv.busy = false; rv.paint();
         const [title, text] = errorText(e, () => {});
-        C.toast(`${title}. ${text}`, 'err');
+        C.toast(title, 'err', { sub: text });
         break;
       }
     }
@@ -1859,7 +1874,7 @@ async function runDocFree(t, anchor, q) {
   if (!(await noticeOk())) return;
   const view = getView(t.crepe);
   const md = t.crepe.getMarkdown();
-  if (md.length > 60000) { C.toast(tr('ai.doc.tooLongFree'), 'warn'); return; }
+  if (md.length > 60000) { C.toast(tr('ai.doc.tooLongFree'), 'warn', { sub: tr('ai.doc.tooLongFreeHint') }); return; }
   const range = { from: 0, to: view.state.doc.content.size, doc: true, anchor };
   const c = card('fd-diff', aiName(), t, range);
   const short = q.length > 30 ? q.slice(0, 30) + '…' : q;
@@ -1949,9 +1964,11 @@ async function runOutput(src, kind, o) {
       } })].filter(Boolean));
     if (s.err) {
       const [et, ex] = errorText(s.err, () => {});
-      bar.before(el('div', { class: 'fd-srcerr', role: 'alert' }, el('span', { class: 'ic', html: ICON.warn }), el('span', { class: 'tx' }, el('b', {}, et), ' ', s.partial ? tr('ai.out.partialDone', { done: fa(s.done), total: fa(s.total) }) : ex),
-        s.partial ? el('button', { class: 'fd-btn sm', onclick: (ev) => { ev.currentTarget.parentNode.remove(); } }, tr('ai.out.keepPartial')) : null,
-        el('button', { class: 'fd-btn primary sm', onclick: (ev) => { ev.currentTarget.parentNode.remove(); s.resume(); } }, s.partial ? tr('ai.out.resumeFrom', { part: fa(s.done + 1) }) : tr('common.tryAgain'))));
+      const note: HTMLElement = notice({ kind: errKind(s.err), title: et, text: s.partial ? tr('ai.out.partialDone', { done: fa(s.done), total: fa(s.total) }) : ex, className: 'fd-srcerr', actions: [
+        ...(s.partial ? [{ label: tr('ai.out.keepPartial'), run: () => { note.remove(); } }] : []),
+        { label: s.partial ? tr('ai.out.resumeFrom', { part: fa(s.done + 1) }) : tr('common.tryAgain'), run: () => { note.remove(); s.resume(); }, tone: 'primary' },
+      ] });
+      bar.before(note);
     }
   };
   let shown = ''; let timer = 0;
@@ -1974,7 +1991,7 @@ async function runOutput(src, kind, o) {
         const r = await job.promise;
         show(cleanReply(r.text), true);
         s.working = false; paintBar(s); end();
-        if (r.fallback) C.toast(tr('ai.toast.fallbackUsed', { model: r.model }), 'info');
+        if (r.fallback) C.toast(tr('ai.toast.fallbackUsed'), 'info', { sub: tr('ai.toast.fallbackHint', { model: r.model }) });
       } catch (e) {
         s.working = false;
         if (!(e && e.kind === 'cancelled')) { s.err = e; s.resume = runOutputInto; }
@@ -2142,7 +2159,7 @@ export async function runSlot(t, i) {
  *        openHistoryAt(t, id), renderTabs(), marksChanged(t), refreshViews() }
  */
 export function initFedora(ctx) {
-  C = { ...ctx, toast: (m, k, a) => ctx.toast(m, k === 'info' || k === 'ok' || k === 'warn' || k === 'err' ? 3200 : 2200, a || null, k) };
+  C = ctx;
   document.addEventListener('mousedown', onSugClick, true);
   setTimeout(paintBrand, 0); // the top button was drawn before the settings were known
   // test hook (only in the browser test harness)

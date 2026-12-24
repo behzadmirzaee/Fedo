@@ -255,11 +255,6 @@ html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; 
 .milkdown .milkdown-table-block :is(.cell-handle, .add-button) > .milkdown-icon svg { display: block; }
 
 /* app icon picker */
-.logo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-.logo-opt { border: 2px solid transparent; background: var(--panel); border-radius: 14px; padding: 8px; cursor: pointer; display: grid; place-items: center; }
-.logo-opt:hover { background: var(--hover); }
-.logo-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.logo-opt img { width: 64px; height: 64px; display: block; }
 
 /* safe mode: hide every editing control the editor would show on hover */
 .pane.locked .milkdown-block-handle,
@@ -301,7 +296,6 @@ html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; 
 
 
 /* ---------- save window ---------- */
-.np-edit { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--fg); font: inherit; line-height: 1.8; resize: vertical; margin-bottom: 12px; }
 
 /* ---------- v2.3 ---------- */
 /* numbered lists in Persian: «۱.» with the dot after (left of) the number */

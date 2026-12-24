@@ -2,7 +2,9 @@
 import { t as tr } from './i18n.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
-import { ICON, basename, el, toast } from './ui.js';
+import { noticeParts } from './notice.js';
+import { toast } from './toast.js';
+import { ICON, basename, el } from './ui.js';
 import { PLANE_ICON, telegramConnected, telegramState } from './telegram.js';
 import type { SavePlace } from './save-memory.js';
 
@@ -41,7 +43,7 @@ export function createPlaces({ folder: startFolder, desktop, documents, place, n
   const boxIcon = el('span', { class: 'ic' });
   const boxText = el('span', { class: 'sv-path' });
   const row = el('div', { class: 'sv-quick', dir: 'ltr' });
-  const note = el('div', { class: 'sv-warn', role: 'status', hidden: true });
+  const note = el('div', { class: 'notice k-warn sv-notice', role: 'status', hidden: true });
 
   const known = [
     { name: 'Desktop', path: desktop, icon: DESKTOP_ICON },
@@ -90,7 +92,7 @@ export function createPlaces({ folder: startFolder, desktop, documents, place, n
     if (next instanceof HTMLElement) next.focus();
     const away = toTelegram && (telegramState().offline || !navigator.onLine);
     note.hidden = !away;
-    if (away) note.replaceChildren(el('span', { class: 'ic', html: ICON.clock }), el('span', {}, tr('save.telegramAway')));
+    if (away) note.replaceChildren(...noticeParts({ kind: 'warn', title: tr('save.telegramAway'), icon: ICON.clock }));
   }
   paint();
 

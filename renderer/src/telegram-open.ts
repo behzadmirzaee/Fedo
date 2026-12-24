@@ -1,6 +1,7 @@
 // «Open from Telegram»: the documents that have a message in the person's own chat, to open again from there.
 import * as z from 'zod/mini';
 import { langDir, t as tr } from './i18n.js';
+import { notice } from './notice.js';
 import { ICON, el, fa, faClock, faDayRel, kbd } from './ui.js';
 import { fuzzyScore } from './fuzzy.js';
 import { markedName } from './marked-text.js';
@@ -128,9 +129,8 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
     return node;
   }
   function offlineNote(doc: TelegramDoc): HTMLElement {
-    return el('div', { class: 'telegram-off', role: 'status' }, icon(ICON.clock),
-      el('span', {}, el('b', {}, `${tr('telegram.offline')}.`), ' ', tr('telegram.open.offlineText')),
-      el('button', { class: 'btn', onclick: () => { void fetchDoc(doc); } }, tr('common.retry')));
+    return notice({ kind: 'warn', title: tr('telegram.offline'), text: tr('telegram.open.offlineText'), icon: ICON.clock, className: 'telegram-off',
+      actions: [{ label: tr('common.retry'), icon: ICON.refresh, run: () => { void fetchDoc(doc); } }] });
   }
   function nothing(): HTMLElement {
     if (docs.length) return el('div', { class: 'qo-empty' }, tr('telegram.open.notFound'));
@@ -164,4 +164,5 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
 
 /** the line over a document that was opened from Telegram and has no file on this computer yet */
 export const fetchedNote = (save: () => void, lightImages: boolean): HTMLElement =>
-  el('div', { class: 'doc-note telegram-from', dir: langDir(), role: 'status' }, icon(CLOUD_ICON), el('span', {}, tr(lightImages ? 'telegram.open.bannerLight' : 'telegram.open.banner')), el('button', { class: 'btn', onclick: save }, tr('telegram.open.saveHere')));
+  notice({ kind: 'info', icon: CLOUD_ICON, className: 'doc-note', actions: [{ label: tr('telegram.open.saveHere'), icon: ICON.save, run: save }],
+    title: tr(lightImages ? 'telegram.open.bannerLight' : 'telegram.open.banner'), text: lightImages ? tr('telegram.open.notHere') : undefined });

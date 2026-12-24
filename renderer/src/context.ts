@@ -13,7 +13,10 @@ import {
   isInTable, selectedRect, addRowBefore, addRowAfter, addColumnBefore, addColumnAfter,
   CellSelection, deleteRow, deleteColumn, deleteTable, moveTableRow, moveTableColumn,
 } from '@milkdown/kit/prose/tables';
-import { showMenu, closeMenu, menuOpen, modal, toast, ICON, el, fa } from './ui.js';
+import { askColors } from './color-dialog.js';
+import { modal } from './dialog.js';
+import { toast } from './toast.js';
+import { showMenu, closeMenu, menuOpen, ICON, fa } from './ui.js';
 import { emojiPanel, SMILE_ICON } from './emoji.js';
 import { TEXT_COLORS, BG_COLORS, setTextColorCommand, colorAt, styleOf } from './textcolor.js';
 import { t as tr } from './i18n.js';
@@ -95,7 +98,7 @@ export function tableCommands(crepe) {
     moveRowDown: moveRow(1),
     moveColPrev: moveCol(-1),
     moveColNext: moveCol(1),
-    deleteRow: () => { const t = info(); if (t && t.row > 0) pm(crepe, deleteRow)(); else toast(tr('context.table.cantDeleteHeader')); },
+    deleteRow: () => { const t = info(); if (t && t.row > 0) pm(crepe, deleteRow)(); else toast(tr('context.table.cantDeleteHeader'), 'info'); },
     deleteCol: () => { const t = info(); if (t && t.cols > 1 && !wholeCells(v().state).rows) pm(crepe, deleteColumn)(); else pm(crepe, deleteTable)(); },
     deleteTable: pm(crepe, deleteTable),
     // every selected cell at once: with the whole table selected, all of its columns (#70)
@@ -148,7 +151,7 @@ export function handleTableKey(crepe, e) {
 }
 
 async function askLink(crepe) {
-  const href = await modal({ title: tr('context.link.title'), text: tr('context.link.url'), input: 'https://', buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.add'), primary: true }] });
+  const href = await modal({ title: tr('context.link.title'), input: { label: tr('context.link.url'), value: 'https://', dir: 'ltr' }, buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.add'), primary: true }] });
   if (!href) return;
   const v = view(crepe);
   if (v.state.selection.empty) {
@@ -183,17 +186,8 @@ export function applyColor(crepe, attrs) {
   view(crepe).focus();
 }
 async function askCustomColor(crepe, cur, remember) {
-  const row = (label, value) => {
-    const on = el('input', { type: 'checkbox', checked: !!value });
-    const pick = el('input', { type: 'color', value: value || '#D93A3A' });
-    pick.addEventListener('input', () => { on.checked = true; });
-    return { on, pick, node: el('label', { class: 'cc-row' }, on, el('span', {}, label), pick) };
-  };
-  const tc = row(tr('color.text'), cur.color), bg = row(tr('color.bg'), cur.bg);
-  const ok = await modal({ title: tr('color.customTitle'), body: el('div', { class: 'cc-body' }, tc.node, bg.node),
-    buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('common.apply'), value: true, primary: true }] });
-  if (!ok) return;
-  const attrs = { color: tc.on.checked ? tc.pick.value.toUpperCase() : null, bg: bg.on.checked ? bg.pick.value.toUpperCase() : null };
+  const attrs = await askColors(cur);
+  if (!attrs) return;
   applyColor(crepe, attrs);
   remember(attrs);
 }

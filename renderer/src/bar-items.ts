@@ -6,7 +6,8 @@ import { aiOn } from './fedora.js';
 import { t as tr } from './i18n.js';
 import { onTelegramChange, telegramConnected, telegramState } from './telegram.js';
 import type { Settings } from './types.js';
-import { ICON, el, fa, showMenu, toast } from './ui.js';
+import { toast, undoAction } from './toast.js';
+import { ICON, el, fa, showMenu } from './ui.js';
 
 interface BarHost {
   settings: () => Settings;
@@ -15,8 +16,6 @@ interface BarHost {
   edit: (bar: BarId) => void;
 }
 let host: BarHost;
-
-const TOAST_MS = 6000;
 
 // ---------- what is shown ----------
 /** why a button cannot be shown at all, whatever was chosen for it */
@@ -41,7 +40,7 @@ export function showWholeBar(bar: BarId): void {
 function hideWithUndo(item: BarItem): void {
   const before = host.settings().hiddenItems;
   showItem(item.id, false);
-  toast(tr('bars.hiddenToast', { name: item.name() }), TOAST_MS, { label: tr('common.restore'), run: () => { choose(before); } });
+  toast(tr('bars.hiddenToast', { name: item.name() }), 'neutral', { icon: ICON.eyeOff, actions: [undoAction(() => { choose(before); })] });
 }
 
 export interface BarCount {
