@@ -1,11 +1,11 @@
 // The mouse selection of mouse-selection.ts, for the source view and the text blocks (CodeMirror).
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { Annotation, EditorSelection, EditorState, Prec } from '@codemirror/state';
 import type { Extension, Transaction, TransactionSpec } from '@codemirror/state';
 import { Direction, EditorView } from '@codemirror/view';
-import { phrasesAround, phrasesBeside, wholePhraseEnd, wholePhraseOut } from './bidi-phrases.js';
-import type { BidiLine } from './bidi-phrases.js';
+import { joinPieces, phrasesAround, phrasesBeside, piecesOf, rowWithin } from './bidi-phrases.js';
+import type { BidiLine, OpenEnd, RowOf } from './bidi-phrases.js';
 import type { TextRange } from './ltr-phrases.js';
-import { anchorAt, headAt, isOverPhrase, phraseOfEdge, spanOf } from './phrase-press.js';
+import { anchorAt, anchorBeside, headAt, isOverPhrase, phraseOfEdge, spanOf } from './phrase-press.js';
 import type { BidiEdge, PhrasePress } from './phrase-press.js';
 
 interface Point { x: number; y: number }
@@ -43,25 +43,82 @@ function edgeAt(view: EditorView, pos: number, { x, y }: Point): { edge: BidiEdg
   return { edge, phrase: phraseOfEdge(edge, phrasesAround(line, spanOf(edge)[0] - start + 1).map(inDoc(start))) };
 }
 
-function wholeEnd(view: EditorView, pos: number, other: number): number {
-  const { line, start } = placeOf(view, pos);
-  const at = pos - start;
-  if (other >= start && other <= start + line.text.length) return start + wholePhraseEnd(line, at, other - start);
-  return start + wholePhraseOut(line, at, pos < other ? 'forward' : 'back');
+/** one end of the selection, and the phrase it is beside, if any */
+interface End { pos: number; beside: TextRange | null }
+
+function piecesIn(view: EditorView, from: End, to: End, open: OpenEnd): TextRange[] {
+  const { line, start } = placeOf(view, open === 'start' ? to.pos : from.pos);
+  const topOf = (at: number): number | undefined => view.coordsAtPos(at + start, 1)?.top;
+  const rowOf: RowOf = (phrase, pos) => {
+    const top = topOf(pos);
+    return rowWithin(phrase, pos, (at) => topOf(at) === top);
+  };
+  const end = ({ pos, beside }: End) => ({ at: pos - start, beside: beside && ([beside[0] - start, beside[1] - start] satisfies TextRange) });
+  return piecesOf(line, end(from), end(to), rowOf, open).map(inDoc(start));
 }
+
+/** the stretches of text that the mouse passed over between two places */
+function piecesFrom(view: EditorView, from: End, to: End): TextRange[] {
+  const { doc } = view.state;
+  const first = doc.lineAt(from.pos), last = doc.lineAt(to.pos);
+  if (first.number === last.number) return joinPieces(piecesIn(view, from, to, 'none'));
+  return joinPieces([...piecesIn(view, from, to, 'end'), [first.to, last.from], ...piecesIn(view, from, to, 'start')]);
+}
+
+const inPieces = Annotation.define<boolean>();
 
 function corrected(tr: Transaction): TransactionSpec | null {
   if (!press?.moved || !tr.selection || !tr.isUserEvent('select.pointer') || tr.startState !== press.view.state) return null;
-  const { main, ranges } = tr.selection;
-  if (ranges.length > 1) return null;
+  const { anchor: pressed, head: under } = tr.selection.main;
   const { view, point } = press;
-  const found = edgeAt(view, main.head, point);
-  press.overPhrase = isOverPhrase(press, main.head, found?.phrase ?? null);
-  const anchor = anchorAt(press, main.anchor);
-  const head = found ? headAt(found.edge, found.phrase, press) : main.head;
-  const range = anchor === head ? EditorSelection.cursor(head)
-    : EditorSelection.range(wholeEnd(view, anchor, head), wholeEnd(view, head, anchor));
-  return range.eq(main) ? null : { selection: EditorSelection.create([range]) };
+  const found = edgeAt(view, under, point);
+  press.overPhrase = isOverPhrase(press, under, found?.phrase ?? null);
+  const anchor = anchorAt(press, pressed);
+  const head = found ? headAt(found.edge, found.phrase, press) : under;
+  if (anchor === head) return { selection: EditorSelection.cursor(head) };
+  const ends = [
+    { pos: anchor, beside: anchorBeside(press, pressed) },
+    { pos: head, beside: found && head === found.edge.outer ? found.phrase : null },
+  ] as const;
+  const pieces = anchor < head ? piecesFrom(view, ends[0], ends[1]) : piecesFrom(view, ends[1], ends[0]);
+  if (!pieces.length) return null;
+  // the caret is drawn where the mouse is: at the end of the piece that touches it
+  const ranges = pieces.map(([from, to]) => (from === head ? EditorSelection.range(to, from) : EditorSelection.range(from, to)));
+  const main = Math.max(0, ranges.findIndex((range) => range.head === head));
+  return { selection: EditorSelection.create(ranges, main), annotations: inPieces.of(true) };
+}
+
+const hasPieces = (state: EditorState): boolean => state.selection.ranges.length > 1;
+/** The selected text of a source view; pieces follow each other in the order of the text. */
+export const sourceSelectionText = (state: EditorState): string => state.selection.ranges.map(({ from, to }) => state.sliceDoc(from, to)).join('');
+
+/** What is typed or pasted over the pieces takes the place of the first one; the others just go. */
+const overPieces = (state: EditorState, insert: string, userEvent: string): TransactionSpec => {
+  const changes = state.changes(state.selection.ranges.map(({ from, to }, i) => ({ from, to, insert: i ? '' : insert })));
+  const [first] = state.selection.ranges;
+  return { changes, selection: { anchor: (first?.from ?? 0) + state.toText(insert).length }, userEvent, scrollIntoView: true };
+};
+
+function copyPieces(e: ClipboardEvent, view: EditorView): boolean {
+  if (!hasPieces(view.state) || !e.clipboardData) return false;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', sourceSelectionText(view.state));
+  if (e.type === 'cut' && !view.state.readOnly) view.dispatch(overPieces(view.state, '', 'delete.cut'));
+  return true;
+}
+
+function pasteOverPieces(e: ClipboardEvent, view: EditorView): boolean {
+  if (!hasPieces(view.state) || view.state.readOnly || !e.clipboardData) return false;
+  e.preventDefault();
+  view.dispatch(overPieces(view.state, e.clipboardData.getData('text/plain'), 'input.paste'));
+  return true;
+}
+
+function keyOverPieces(e: KeyboardEvent, view: EditorView): boolean {
+  if (!hasPieces(view.state) || view.state.readOnly || !['Enter', 'Backspace', 'Delete'].includes(e.key)) return false;
+  e.preventDefault();
+  view.dispatch(e.key === 'Enter' ? overPieces(view.state, '\n', 'input') : overPieces(view.state, '', 'delete.selection'));
+  return true;
 }
 
 const pointOf = (e: MouseEvent): Point => ({ x: e.clientX, y: e.clientY });
@@ -89,9 +146,25 @@ function begin(e: MouseEvent, view: EditorView): void {
 
 /** CodeMirror extension: the selection holds the letters the mouse passed over, also where the direction changes. */
 export const sourceMouseSelection: Extension = [
-  EditorView.domEventHandlers({ mousedown: (e, view) => { begin(e, view); return false; } }),
+  EditorView.domEventHandlers({
+    mousedown: (e, view) => { begin(e, view); return false; },
+    copy: copyPieces,
+    cut: copyPieces,
+    paste: pasteOverPieces,
+  }),
+  // before the editor's own keys, which would act once for every piece
+  Prec.highest(EditorView.domEventHandlers({ keydown: keyOverPieces })),
+  EditorView.inputHandler.of((view, _from, _to, text) => {
+    if (!hasPieces(view.state)) return false;
+    view.dispatch(overPieces(view.state, text, 'input.type'));
+    return true;
+  }),
+  // pieces need several ranges; several carets stay off, as before
+  EditorState.allowMultipleSelections.of(true),
+  EditorView.clickAddsSelectionRange.of(() => false),
   EditorState.transactionFilter.of((tr) => {
     const fix = corrected(tr);
-    return fix ? [tr, fix] : tr;
+    if (fix) return [tr, fix];
+    return tr.selection && tr.selection.ranges.length > 1 && !tr.annotation(inPieces) ? [tr, { selection: tr.selection.asSingle() }] : tr;
   }),
 ];

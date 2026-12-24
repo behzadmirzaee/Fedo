@@ -9,6 +9,9 @@ body {
 }
 button { font: inherit; color: inherit; }
 ::selection { background: var(--selection); }
+/* a selection in pieces (pieces-selection.ts) */
+::highlight(nv-pieces) { background-color: var(--selection); }
+.milkdown .ProseMirror.ProseMirror-hideselection *::selection { background: transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }

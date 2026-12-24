@@ -43,6 +43,10 @@ export function anchorAt(press: PhrasePress, anchor: number): number {
   return press.overPhrase ? press.edge.inner : press.edge.outer;
 }
 
+/** The phrase the selection starts beside: the pointer went away from it, so none of its letters are selected. */
+export const anchorBeside = (press: PhrasePress, anchor: number): TextRange | null =>
+  press.edge && press.phrase && isEnd(anchor, press.edge) && !press.overPhrase ? press.phrase : null;
+
 /** Where the selection ends when the pointer is on an edge of `phrase`. */
 export function headAt(edge: BidiEdge, phrase: TextRange, press: PhrasePress): number {
   if (isInside(press.anchor, phrase) || (press.phrase && holds(phrase, press.phrase))) return edge.inner;
