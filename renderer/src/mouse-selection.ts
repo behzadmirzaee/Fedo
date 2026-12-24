@@ -1,36 +1,41 @@
-// Selecting with the mouse where Persian and English meet. The browser moves the start of a selection to the right end
-// of a phrase once it sees which way the mouse goes; ProseMirror selects by itself and keeps the first guess.
+// Selecting with the mouse where Persian and English meet: the letters the mouse passes over stay selected.
+// ProseMirror selects by itself and keeps its first guess of the starting place, which is wrong on the edge of a phrase
+// (bidi-edge.ts); and a selection that leaves a phrase takes the whole of it (bidi-phrases.ts).
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import type { ResolvedPos } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
-import { bidiEdgeAt } from './bidi-edge.js';
-import type { BidiEdge, Point } from './bidi-edge.js';
+import { bidiEdgeAt, lineOf } from './bidi-edge.js';
+import type { Point } from './bidi-edge.js';
+import { phrasesAround, wholePhraseEnd, wholePhraseOut } from './bidi-phrases.js';
+import type { TextRange } from './ltr-phrases.js';
+import { anchorAt, headAt, isEnd, isOverPhrase, phraseOfEdge, spanOf } from './phrase-press.js';
+import type { BidiEdge, PhrasePress } from './phrase-press.js';
 
-interface Press {
-  /** where the selection starts, and its two meanings when that is the edge of a phrase */
-  anchor: number;
-  edge: BidiEdge | null;
+interface Press extends PhrasePress {
   /** double click: words, not letters */
   byWord: boolean;
-  extending: boolean;
   moved: boolean;
-  /** the pointer is over the phrase the selection started on */
-  overPhrase: boolean;
 }
 
 type Hit = NonNullable<ReturnType<EditorView['posAtCoords']>>;
 
 const pointOf = (e: MouseEvent): Point => ({ left: e.clientX, top: e.clientY });
-const isInside = (pos: number, { inner, outer }: BidiEdge): boolean => pos > Math.min(inner, outer) && pos < Math.max(inner, outer);
-const isEnd = (pos: number, { inner, outer }: BidiEdge): boolean => pos === inner || pos === outer;
-const isSamePhrase = (a: BidiEdge, b: BidiEdge): boolean => isEnd(a.inner, b) && isEnd(a.outer, b);
+const isProse = ({ parent }: ResolvedPos): boolean => parent.isTextblock && !parent.type.spec.code;
 
-/** where the selection ends when the pointer is on the edge of a phrase */
-function headAt(edge: BidiEdge, press: Press): number {
-  if (press.overPhrase || isInside(press.anchor, edge)) return edge.inner;
-  if (press.extending && !press.edge && press.anchor === edge.outer) return edge.inner;
-  return edge.outer;
+function phraseOf(view: EditorView, edge: BidiEdge): TextRange {
+  const $pos = view.state.doc.resolve(spanOf(edge)[0]);
+  const start = $pos.start();
+  return phraseOfEdge(edge, phrasesAround(lineOf(view, $pos), $pos.parentOffset + 1).map(([from, to]) => [from + start, to + start]));
+}
+
+/** `$pos`, moved to the end of a phrase that the selection only touches a part of */
+function wholeEnd(view: EditorView, $pos: ResolvedPos, $other: ResolvedPos): number {
+  if (!isProse($pos)) return $pos.pos;
+  const line = lineOf(view, $pos);
+  const start = $pos.start();
+  if ($pos.sameParent($other)) return start + wholePhraseEnd(line, $pos.parentOffset, $other.parentOffset);
+  return start + wholePhraseOut(line, $pos.parentOffset, $pos.pos < $other.pos ? 'forward' : 'back');
 }
 
 class MouseSelection {
@@ -56,35 +61,38 @@ class MouseSelection {
   }
 
   selectionBetween($anchor: ResolvedPos, $head: ResolvedPos): TextSelection | null {
-    const { press } = this;
-    if (!press?.edge || !press.moved || !isEnd($anchor.pos, press.edge)) return null;
-    const anchor = press.overPhrase ? press.edge.inner : press.edge.outer;
-    if ($anchor.pos === anchor || !$head.parent.inlineContent) return null;
-    return TextSelection.create($anchor.doc, anchor, $head.pos);
+    const { press, view } = this;
+    if (!press?.moved || !$anchor.parent.inlineContent || !$head.parent.inlineContent) return null;
+    const { doc } = $anchor;
+    const $from = press.byWord ? $anchor : doc.resolve(anchorAt(press, $anchor.pos));
+    if ($from.pos === $head.pos) return null;
+    return TextSelection.create(doc, wholeEnd(view, $from, $head), wholeEnd(view, $head, $from));
   }
 
   private readonly posAtCoords = (point: Point): Hit | null => {
     const hit = this.hitAt(point);
-    const { press } = this;
+    const { press, view } = this;
     // a plain click keeps the browser's answer: only there is the caret drawn under the pointer
     if (!hit || !press || !(press.moved || press.byWord)) return hit;
-    const edge = bidiEdgeAt(this.view, hit.pos, point);
-    if (press.edge) press.overPhrase = edge ? isSamePhrase(edge, press.edge) : isInside(hit.pos, press.edge);
-    if (!edge) return hit;
-    return { ...hit, pos: press.byWord ? edge.inner : headAt(edge, press) };
+    const edge = bidiEdgeAt(view, hit.pos, point);
+    const phrase = edge && phraseOf(view, edge);
+    press.overPhrase = isOverPhrase(press, hit.pos, phrase);
+    if (!edge || !phrase) return hit;
+    return { ...hit, pos: press.byWord ? edge.inner : headAt(edge, phrase, press) };
   };
 
   private readonly start = (e: MouseEvent): void => {
     this.stop();
     const { view } = this;
-    if (e.button !== 0 || !view.editable) return;
+    if (e.button !== 0) return;
     const point = pointOf(e);
     const hit = this.hitAt(point);
     if (!hit) return;
     const anchor = e.shiftKey ? view.state.selection.anchor : hit.pos;
     if (!e.shiftKey) this.lastEdge = bidiEdgeAt(view, hit.pos, point);
     const edge = this.lastEdge && isEnd(anchor, this.lastEdge) ? this.lastEdge : null;
-    this.press = { anchor, edge, byWord: e.detail > 1, extending: e.shiftKey, moved: e.shiftKey, overPhrase: false };
+    const phrase = edge && phraseOf(view, edge);
+    this.press = { anchor, edge, phrase, byWord: e.detail > 1, extending: e.shiftKey, moved: e.shiftKey, overPhrase: false };
     window.addEventListener('mousemove', this.noteMove, true);
     window.addEventListener('mousemove', this.finishMove);
     window.addEventListener('mouseup', this.stop);
@@ -113,7 +121,7 @@ class MouseSelection {
   };
 }
 
-/** Milkdown plugin: a selection starts and ends at the letter under the mouse, also where the direction changes */
+/** Milkdown plugin: the selection holds the letters the mouse passed over, also where the direction changes */
 export const mouseSelection = $prose(() => {
   let current: MouseSelection | null = null;
   return new Plugin({

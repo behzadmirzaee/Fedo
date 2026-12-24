@@ -6,6 +6,7 @@ import { ltrIslands } from './ltr-islands.js';
 import { captionSide } from './caption-side.js';
 import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { sourceIsolates } from './source-isolates.js';
+import { sourceMouseSelection } from './source-mouse-selection.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
@@ -684,7 +685,7 @@ const codeLineDirs = ViewPlugin.fromClass(class {
     return CMDecoration.set(out);
   }
 }, { decorations: (v) => v.decorations });
-export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs, sourceIsolates];
+export const codeBlockExtras = [codeBlockTheme, errorMark, EditorView.perLineTextDirection.of(true), codeLineDirs, sourceIsolates, sourceMouseSelection];
 
 export function createSource(parent, md, onChange, onSelect) {
   const view = new EditorView({
@@ -720,6 +721,7 @@ export function createSource(parent, md, onChange, onSelect) {
         EditorView.contentAttributes.of({ spellcheck: 'true' }),
         lineDirs,
         sourceIsolates,
+        sourceMouseSelection,
         cmSearchExtension,
         readOnlyComp.of(EditorState.readOnly.of(false)),
       ],

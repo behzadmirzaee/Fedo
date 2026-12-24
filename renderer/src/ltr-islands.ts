@@ -4,14 +4,16 @@ import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
+import type { Isolate } from './bidi-phrases.js';
 import { changedBlocks } from './changed-blocks.js';
 import { persianInCode } from './code-text.js';
 import { isolateMark } from './ltr-isolate.js';
 import { HOLE, ltrRanges } from './ltr-phrases.js';
 import type { TextRange } from './ltr-phrases.js';
 import { dirOfCode } from './text-direction.js';
+import type { TextDir } from './text-direction.js';
 
-interface Islands { ltr: TextRange[]; persianCode: TextRange[]; persianInCode: TextRange[] }
+interface Islands { ltr: TextRange[]; persianCode: TextRange[]; code: TextRange[]; persianInCode: TextRange[]; plain: string }
 
 const cache = new WeakMap<ProseNode, Islands>();
 
@@ -42,12 +44,21 @@ function islandsOf(block: ProseNode): Islands {
   const isPersian = ([from, to]: TextRange): boolean => dirOfCode(plain.slice(from, to)) === 'rtl';
   const found = {
     ltr: ltrRanges(text, { links }),
+    plain,
     persianCode: codes.filter(isPersian),
+    code: codes.filter((code) => !isPersian(code)),
     persianInCode: codes.filter((code) => !isPersian(code))
       .flatMap(([from, to]) => persianInCode(plain.slice(from, to)).map(([a, b]): TextRange => [from + a, from + b])),
   };
   cache.set(block, found);
   return found;
+}
+
+/** The text of a block, and the pieces of it that keep a direction of their own. */
+export function isolatesOf(block: ProseNode): { text: string; isolates: Isolate[] } {
+  const { plain, ltr, code, persianCode, persianInCode: words } = islandsOf(block);
+  const as = (dir: TextDir) => (range: TextRange): Isolate => ({ range, dir });
+  return { text: plain, isolates: [...[...ltr, ...code].map(as('ltr')), ...[...persianCode, ...words].map(as('rtl'))] };
 }
 
 // One pair of invisible marks goes around a phrase. An inline decoration would be cut wherever the style

@@ -37,6 +37,7 @@
     "@milkdown/kit": "^7.23.0",
     "@types/mdast": "^4.0.4",
     "@types/node": "^22.20.5",
+    "bidi-js": "^1.1.0",
     "diff": "^9.0.0",
     "electron": "^38.8.6",
     "electron-builder": "^26.18.0",

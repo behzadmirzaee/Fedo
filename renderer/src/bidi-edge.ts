@@ -1,15 +1,12 @@
-// The edge of an English phrase or a number in a Persian line (or of Persian in an English one) means two places at once:
-// the start of the phrase, and the end of it where the line goes on. The browser answers with the far one.
+// Finds the edges of phrases under the mouse, from where the letters are on the screen (see phrase-press.ts).
 import type { EditorView } from '@milkdown/kit/prose/view';
+import type { ResolvedPos } from '@milkdown/kit/prose/model';
+import { bidiLine, phrasesBeside } from './bidi-phrases.js';
+import type { BidiLine } from './bidi-phrases.js';
+import { isolatesOf } from './ltr-islands.js';
+import type { BidiEdge } from './phrase-press.js';
 
 export interface Point { left: number; top: number }
-
-export interface BidiEdge {
-  /** the place beside the letter under the pointer */
-  inner: number;
-  /** the place the browser gives, at the other end of the phrase */
-  outer: number;
-}
 
 interface Letter { node: Text; at: number }
 
@@ -59,16 +56,21 @@ function rectBeside(view: EditorView, pos: number, point: Point): DOMRect | null
   return null;
 }
 
-function textsUnder(root: Element, point: Point): Text[] {
+/** the editable text of a block; in a locked document everything is uneditable, so only what is inside the block counts */
+function textNodes(root: Element): Text[] {
   const texts: Text[] = [];
   const walker = textWalker(root);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!(node instanceof Text) || node.parentElement?.closest('[contenteditable="false"]')) continue;
-    range.selectNodeContents(node);
-    if (Array.from(range.getClientRects()).some((rect) => covers(rect, point, SLACK))) texts.push(node);
+    const fixed = node.parentElement?.closest('[contenteditable="false"]');
+    if (node instanceof Text && !(fixed && fixed !== root && root.contains(fixed))) texts.push(node);
   }
   return texts;
 }
+
+const textsUnder = (root: Element, point: Point): Text[] => textNodes(root).filter((node) => {
+  range.selectNodeContents(node);
+  return Array.from(range.getClientRects()).some((rect) => covers(rect, point, SLACK));
+});
 
 function letterUnder(block: Element, point: Point): Letter | null {
   const code = document.elementFromPoint(point.left, point.top)?.closest('code');
@@ -89,31 +91,62 @@ function sidesOf({ node, at }: Letter): [start: number, end: number] {
   return [start, end];
 }
 
-/** the place beside the letter at `point` when that letter is not next to `pos` in the text, only on the screen */
-function farPlace(view: EditorView, pos: number, point: Point): number | null {
-  const { doc } = view.state;
-  const $pos = doc.resolve(pos);
+/** the directions of a block of text, as the browser draws it */
+export function lineOf(view: EditorView, $pos: ResolvedPos): BidiLine {
+  const { text, isolates } = isolatesOf($pos.parent);
   const block = view.nodeDOM($pos.before());
-  const letter = block instanceof Element ? letterUnder(block, point) : null;
+  return bidiLine(text, isolates, block instanceof Element && getComputedStyle(block).direction === 'rtl' ? 'rtl' : 'ltr');
+}
+
+/** the edge between `pos` and the letter at `point`, when the two are neighbours only on the screen and not in the text */
+function edgeBetween(view: EditorView, $pos: ResolvedPos, block: Element, point: Point): BidiEdge | null {
+  const { doc } = view.state;
+  const { pos } = $pos;
+  const letter = letterUnder(block, point);
   if (!letter) return null;
   const [start, end] = sidesOf(letter).map((at) => view.posAtDOM(letter.node, at));
   if (start === undefined || end === undefined || start < $pos.start() || end > $pos.end()) return null;
-  const between = pos >= end ? doc.textBetween(end, pos) : doc.textBetween(pos, start);
-  if (!LETTER_BETWEEN.test(between)) return null;
-  return pos >= end ? start : end;
+  const [near, far] = pos >= end ? [end, start] : [start, end];
+  if (!LETTER_BETWEEN.test(doc.textBetween(Math.min(pos, near), Math.max(pos, near)))) return null;
+  // the browser may also answer with the place inside the phrase while the pointer is on the letter outside it
+  const isOutside = phrasesBeside(lineOf(view, $pos), $pos.parentOffset)
+    .some((ends) => ends.includes(near - $pos.start()));
+  return isOutside ? { inner: pos, outer: near } : { inner: far, outer: pos };
 }
 
 /** the point just past the nearer side of a letter */
 const pastSide = (rect: DOMRect, { left, top }: Point): Point =>
   ({ left: left < (rect.left + rect.right) / 2 ? rect.left - STEP : rect.right + STEP, top });
 
+/** The point moved onto the text of its line: beside the line the mouse still means its first or last letter. */
+function onLine(block: Element, point: Point): Point | null {
+  const box = block.getBoundingClientRect();
+  if (point.top < box.top || point.top > box.bottom) return null;
+  const over = document.elementFromPoint(point.left, point.top);
+  const fixed = over?.closest('[contenteditable="false"]');
+  if (fixed && fixed !== block && block.contains(fixed)) return null;
+  const rects = textNodes(block).flatMap((node) => {
+    range.selectNodeContents(node);
+    return Array.from(range.getClientRects());
+  }).filter((rect) => rect.width > 0);
+  const away = (rect: DOMRect): number => Math.max(rect.top - point.top, point.top - rect.bottom, 0);
+  const nearest = rects.reduce<DOMRect | null>((best, rect) => (!best || away(rect) < away(best) ? rect : best), null);
+  if (!nearest) return null;
+  const top = (nearest.top + nearest.bottom) / 2;
+  const line = rects.filter((rect) => rect.top < top && rect.bottom > top);
+  const left = Math.min(...line.map((rect) => rect.left)), right = Math.max(...line.map((rect) => rect.right));
+  return { top, left: Math.min(Math.max(point.left, left + 1), right - 1) };
+}
+
 /** Both meanings of a point on the edge of a phrase, on either side of it; null anywhere else. `pos` is what the browser made of the point. */
-export function bidiEdgeAt(view: EditorView, pos: number, point: Point): BidiEdge | null {
-  const { parent } = view.state.doc.resolve(pos);
-  if (!parent.isTextblock || parent.type.spec.code) return null;
+export function bidiEdgeAt(view: EditorView, pos: number, pointer: Point): BidiEdge | null {
+  const $pos = view.state.doc.resolve(pos);
+  if (!$pos.parent.isTextblock || $pos.parent.type.spec.code) return null;
+  const block = view.nodeDOM($pos.before());
+  const point = block instanceof Element ? onLine(block, pointer) : null;
+  if (!(block instanceof Element) || !point) return null;
   const beside = rectBeside(view, pos, point);
   const across = beside ? pastSide(beside, point) : point;
   if (beside && rectBeside(view, pos, across)) return null;
-  const inner = farPlace(view, pos, across);
-  return inner === null ? null : { inner, outer: pos };
+  return edgeBetween(view, $pos, block, across);
 }
