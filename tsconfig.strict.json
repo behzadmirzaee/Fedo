@@ -87,6 +87,12 @@
     "renderer/src/telegram-ink.ts",
     "renderer/src/telegram-state.ts",
     "renderer/src/drafts.ts",
-    "renderer/src/qr-code.ts"
+    "renderer/src/qr-code.ts",
+    "renderer/src/settings-search.ts",
+    "renderer/src/settings-ink.ts",
+    "renderer/src/theme-eye.ts",
+    "renderer/src/theme-swatch.ts",
+    "renderer/src/fedora-prompts.ts",
+    "renderer/src/creator-photo.ts"
   ]
 }

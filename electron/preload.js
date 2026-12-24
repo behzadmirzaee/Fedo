@@ -124,6 +124,8 @@ contextBridge.exposeInMainWorld('api', {
   exportHTML: inv('export:html'),
   exportPDF: inv('export:pdf'),
   info: inv('app:info'),
+  creatorPhotoSaved: inv('about:photo-saved'),
+  creatorPhotoLatest: inv('about:photo-latest'),
   setSpellcheck: inv('app:set-spellcheck'),
   setLogo: inv('app:set-logo'),
 

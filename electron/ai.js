@@ -374,8 +374,9 @@ function setup({ ipcMain, net, safeStorage, app }) {
 
   const plainErr = (e) => (e && e.ai) || { kind: 'offline', message: String(e && e.message || e) };
 
+  // opts.key: a key that was typed but is not kept until the service accepts it
   ipcMain.handle('ai:models', async (_e, cfg, opts = {}) => {
-    const key = getKey(cfg);
+    const key = opts.key || getKey(cfg);
     if (!key) return { ok: false, error: { kind: 'nokey' } };
     let r;
     try { r = await client.listModels(cfg, key); } catch (e) { return { ok: false, error: plainErr(e) }; }

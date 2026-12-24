@@ -79,7 +79,7 @@ export function installShim() {
     onOpenPath: on('open-path'), onRequestClose: on('request-close'), onFileChanged: on('file-changed'),
     // AI: a fake service. window.__ai = { key, reply(job) → text | { error }, delay } steers it in tests
     aiKeyInfo: async () => { const k = (window.__ai || {}).key; return { has: !!k, mask: k ? k.slice(0, 4) + '••••••••' + k.slice(-4) : '' }; },
-    aiKeySet: async (_p, k) => { window.__ai = { ...(window.__ai || {}), key: k }; return window.api.aiKeyInfo(); },
+    aiKeySet: async (_p, k) => { window.__ai = { ...(window.__ai || {}), key: k }; return window.api.aiKeyInfo(_p); },
     aiModels: async () => ((window.__ai || {}).key ? { ok: true, models: [{ id: 'gemini-flash-latest' }, { id: 'gemini-flash-lite-latest' }], noList: false } : { ok: false, error: { kind: 'nokey' } }),
     aiRun: async (id, cfg, job) => {
       const ai = window.__ai || {};

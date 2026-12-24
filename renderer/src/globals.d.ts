@@ -36,6 +36,19 @@ interface FedoVersion {
   hash?: number | string;
   content?: string;
 }
+interface FedoAiService {
+  provider: string;
+  baseUrl: string;
+}
+interface FedoAiKeyInfo {
+  has: boolean;
+  mask: string;
+  /** a server on this computer: it needs no key */
+  local?: boolean;
+}
+type FedoAiModels =
+  | { ok: true; models: import('./fedora-types.js').ModelInfo[]; noList?: boolean; probed?: number }
+  | { ok: false; error: { kind: string; message?: string } };
 interface FedoAppInfo {
   version: string;
   documents: string;
@@ -109,9 +122,11 @@ interface FedoApi {
   translate(text: string, from: string, to: string): Promise<{ ok: boolean; text?: string; src?: string | null; alts?: string[]; error?: string; offline?: boolean }>;
   /** MP3 bytes of `text` read aloud in `lang`, or null when Google's voice can't be reached */
   speech(text: string, lang: string): Promise<Uint8Array | null>;
-  aiKeyInfo(provider?: string): Promise<{ has: boolean; mask: string }>;
-  aiKeySet(provider: string, key: string): Promise<{ has: boolean; mask: string }>;
-  aiModels(config: unknown): Promise<unknown>;
+  aiKeyInfo(service: FedoAiService): Promise<FedoAiKeyInfo>;
+  /** an empty key removes the saved one */
+  aiKeySet(service: FedoAiService, key: string): Promise<FedoAiKeyInfo>;
+  /** the models of a service; `probe` also asks each one whether it answers, `key` tries a key that is not saved */
+  aiModels(service: FedoAiService, options?: { probe?: boolean; only?: string[]; key?: string }): Promise<FedoAiModels>;
   aiRun(id: FedoAiRunId, config: { model?: string; [key: string]: unknown }, job: unknown): Promise<unknown>;
   aiCancel(id: FedoAiRunId): Promise<void>;
   onAiChunk: FedoListener<[id: FedoAiRunId, chunk: unknown]>;
@@ -184,6 +199,9 @@ interface FedoApi {
   exportHTML(html: string, suggested: string, directPath?: string): Promise<string | null>;
   exportPDF(html: string, suggested: string, baseDir: string | null, layout: string, directPath?: string): Promise<string | null>;
   info(): Promise<FedoAppInfo>;
+  /** the creator's photo: the last one fetched, and the one on GitHub now (null when there is none) */
+  creatorPhotoSaved(): Promise<Uint8Array<ArrayBuffer> | null>;
+  creatorPhotoLatest(): Promise<Uint8Array<ArrayBuffer> | null>;
   setSpellcheck(on: boolean): Promise<unknown>;
   setLogo(id: string): Promise<unknown>;
 

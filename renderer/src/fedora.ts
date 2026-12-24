@@ -20,11 +20,9 @@ import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
 import { docKey } from './drafts.js';
-import type { AnswerRequest, Card, Character, CharacterPatch, Job, JobResult, MenuElement, MenuOptions, ModelInfo, OutputProgress, PopElement, Review, SettingsElement } from './fedora-types.js';
-import { t as tr, getLang, langDir, langLocale } from './i18n.js';
-import GEMINI_LOGO from './ai-logos/gemini-color.svg?raw';
-import CLAUDE_LOGO from './ai-logos/claude-color.svg?raw';
-import OPENAI_LOGO from './ai-logos/openai.svg?raw';
+import type { AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
+import { MAX_BAR, descOf, isSkill, promptIcon } from './fedora-prompts.js';
+import { t as tr, getLang, langDir } from './i18n.js';
 import FEDORA_FACE from './chars/fedora-face.webp?url';
 import FEDORA_FULL from './chars/fedora-full.webp?url';
 
@@ -53,7 +51,7 @@ function wordDiff(a, b) {
 const PERSONAL = import.meta.glob('./chars/personal/*.webp', { eager: true, query: '?url', import: 'default' });
 
 // ---------- name and icon ----------
-const S = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+export const S = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 export const AI_ICONS = [
   ['ai.icon.magicStar', 'M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z'],
   ['ai.icon.star', 'M12 3.5l2.6 5.3l5.9.9l-4.25 4.1l1 5.8L12 16.9l-5.25 2.7l1-5.8L3.5 9.7l5.9-.9z'],
@@ -81,6 +79,8 @@ const I = {
 
 let C = null; // the app's context, set by initFedora
 const set = () => C.settings();
+/** for the assistant's settings pages */
+export const assistantHost = (): AssistantHost => C;
 // ---------- the assistant's character: a face for small places, a full figure for big moments ----------
 const pc = (n) => PERSONAL['./chars/personal/' + n + '.webp'];
 export const CHARS: Character[] = [
@@ -101,7 +101,7 @@ export function charOf(st = set()): Character {
   return CHARS.find((c) => c.id === id) || CHARS[0];
 }
 export const aiName = (st = set()) => String(st.aiName || '').trim() || charOf(st).name || (charOf(st).own ? tr('ai.assistantGeneric') : tr('ai.defaultName'));
-const imgHTML = (src, cls) => `<img class="${cls}" src="${src}" alt="" draggable="false">`;
+export const imgHTML = (src: string, cls: string) => `<img class="${cls}" src="${src}" alt="" draggable="false">`;
 /** the full figure (or the face when there is none, or the plain icon) */
 export function fullHTML(st = set(), cls = '') {
   const c = charOf(st);
@@ -173,7 +173,7 @@ function charHead(sub, onSwitched) {
         onclick: () => { pickChar(c.id); menu.remove(); onSwitched && onSwitched(); } },
         el('span', { class: 'fc', html: imgHTML(c.face, 'fd-face') }), el('span', { class: 't' }, c.name), c.id === curId ? el('span', { class: 'ck', html: ICON.check }) : null)),
       el('div', { class: 'sep' }),
-      el('div', { class: 'ft' }, el('span', {}, tr('ai.char.onlyLookChanges')), el('button', { class: 'fd-link', onclick: () => { closeFedora(); openCharSettings(); } }, tr('ai.char.manage'))));
+      el('div', { class: 'ft' }, el('span', {}, tr('ai.char.onlyLookChanges')), el('button', { class: 'fd-link', onclick: () => { closeFedora(); C.openSettings('ai.character'); } }, tr('ai.char.manage'))));
     b.after(menu);
     b.setAttribute('aria-expanded', 'true');
     const off = (ev) => { if (!menu.contains(ev.target) && ev.target !== b) { menu.remove(); b.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', off, true); } };
@@ -192,12 +192,6 @@ export function pickChar(id) {
   C.updateSettings(patch);
   paintBrand();
 }
-function openCharSettings() {
-  wantSub = 'id';
-  C.openSettings('ai');
-  setTimeout(() => { const w = document.querySelector<SettingsElement>('.fd-set'); if (w && w._show && wantSub) w._show('id'); wantSub = null; }, 30);
-}
-
 // ---------- service config ----------
 const OPENAI_URL = 'https://api.openai.com/v1';
 export const GEMINI_DEFAULT = { model: 'gemini-flash-latest', fallback: 'gemini-flash-lite-latest' };
@@ -263,12 +257,12 @@ export function runJob(job, onDelta?): Job {
 }
 
 /** localized text for an error; actions: [{ label, run }] */
-function errorText(e, retry): [title: string, text: string, actions: { label: string; run: () => unknown }[]] {
+export function errorText(e, retry): [title: string, text: string, actions: { label: string; run: () => unknown }[]] {
   const st = set();
   const gem = cfgOf(st).provider === 'gemini';
-  const goSet = { label: tr('settings.title'), run: () => C.openSettings('ai') };
+  const goSet = { label: tr('settings.title'), run: () => C.openSettings('ai.service') };
   const retryAct = { label: tr('common.tryAgain'), run: retry };
-  const changeProv = { label: tr('ai.err.changeProvider'), run: () => C.openSettings('ai') };
+  const changeProv = { label: tr('ai.err.changeProvider'), run: () => C.openSettings('ai.service') };
   switch (e && e.kind) {
     case 'nokey': return [tr('ai.err.nokeyTitle'), tr('ai.err.nokeyText'), [goSet]];
     case 'badkey': return [tr('ai.err.badkeyTitle'), gem ? tr('ai.err.badkeyGemini') : tr('ai.err.badkeyOther'), [goSet]];
@@ -692,7 +686,7 @@ export async function openFedora(t, anchor = null, opts: MenuOptions = {}) {
       el('p', {}, tr('ai.nokey.body')),
       el('div', { class: 'fd-foot end' },
         gem ? el('button', { class: 'fd-btn', onclick: () => C.api.openUrl('https://aistudio.google.com/apikey') }, tr('ai.getFreeKey')) : null,
-        el('button', { class: 'fd-btn primary', onclick: () => { closeFedora(); C.openSettings('ai'); } }, tr('ai.goToSettings'))));
+        el('button', { class: 'fd-btn primary', onclick: () => { closeFedora(); C.openSettings('ai.service'); } }, tr('ai.goToSettings'))));
     c.place();
     return;
   }
@@ -781,7 +775,7 @@ export async function openFedora(t, anchor = null, opts: MenuOptions = {}) {
     mine.length ? el('div', { class: 'fd-mh' }, tr('ai.myPrompts')) : null,
     ...mine.map((p) => promptItem(p, () => { closeFedora(); runPrompt(t, range, p); }, closeSub, () => clearTimeout(hoverT))),
     el('div', { class: 'fd-foot' }, el('span', { class: 'fd-k' }, kb('Ctrl', 'J'), tr('ai.onSelection')),
-      el('button', { class: 'fd-link', onclick: () => { closeFedora(); openPromptSettings(); } }, tr('ai.managePrompts'))),
+      el('button', { class: 'fd-link', onclick: () => { closeFedora(); C.openSettings('ai.prompts'); } }, tr('ai.managePrompts'))),
   ].filter(Boolean));
   const free = () => {
     const q = input.value.trim();
@@ -1294,9 +1288,6 @@ export function noteDocChange(t) {
   if (n !== t._fdCount) { t._fdCount = n; persistMarks(t); C.marksChanged(t); }
 }
 
-/** after «Custom» in the AI settings: focus the service address, not the key field (until this time) */
-let baseFocusUntil = 0;
-
 // ---------- tab name suggestions: only when asked, from the rename field ----------
 export const RENAME_AI_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5h4l9-9-4-4-9 9z"/><path d="M11 9l4 4"/><path d="M18.5 2.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
 export const aiRenameOn = () => aiOn() && set().aiTabNames !== false;
@@ -1398,412 +1389,6 @@ export function nameChips(t, input, pick) {
   return () => { alive = false; input.removeEventListener('keydown', onKey, true); box.remove(); };
 }
 
-// ---------- model picker: a searchable list in the app's own style ----------
-const MODEL_TAG = { ok: ['ai.model.tag.ok', 'ok'], minute: ['ai.model.tag.minute', 'warn'], busy: ['ai.model.tag.busy', 'warn'], day: ['ai.model.tag.day', 'bad'], gone: ['ai.model.tag.gone', 'bad'] };
-function modelPicker({ label, value, list, none, onPick }) {
-  const tested = list.some((m) => m.status);
-  const cur = list.find((m) => m.id === value);
-  // in the list every tested model gets its tag, «فعال» too; on the button only a problem is worth showing
-  const tagOf = (m, all?) => (m && m.status && MODEL_TAG[m.status] && (all || m.status !== 'ok') ? el('span', { class: 'fd-mt ' + MODEL_TAG[m.status][1] }, tr(MODEL_TAG[m.status][0])) : null);
-  const btn = el('button', { class: 'fd-mp', 'aria-haspopup': 'listbox', 'aria-label': label },
-    el('span', { class: 'nm', dir: value ? 'ltr' : langDir() }, value || none || tr('ai.model.choose')), tagOf(cur), el('span', { class: 'cv', html: ICON.chevDown }));
-  btn.addEventListener('click', () => {
-    if (document.querySelector('.fd-mpop')) { document.querySelector<MenuElement>('.fd-mpop')._close(); return; }
-    const q = el('input', { type: 'text', placeholder: tr('ai.model.searchPh', { count: fa(list.length) }), 'aria-label': tr('ai.model.searchLabel'), spellcheck: 'false' });
-    const rows = el('div', { class: 'fd-mlist', role: 'listbox', 'aria-label': label });
-    const manual = el('button', { class: 'fd-mman' }, el('span', { class: 'ic', html: ICON.edit }), tr('ai.model.manualBtn'));
-    const box: MenuElement = el('div', { class: 'fd-mpop', dir: langDir() }, el('label', { class: 'fd-ms' }, el('span', { class: 'ic', html: ICON.search }), q), rows, manual);
-    document.body.append(box);
-    let items = []; let focus = -1;
-    const pick = (v) => { close(); onPick(v); };
-    const row = (m) => {
-      const on = m.id === value;
-      // tags sit on the right in both languages: in Persian before the model id (which takes the left), in English after it
-      const tags = [tagOf(m, true), m.free ? el('span', { class: 'fd-mt ok' }, tr('ai.model.free')) : null];
-      const id = el('span', { class: 'id', dir: 'ltr' }, m.id);
-      const b = el('button', { class: 'fd-mr' + (on ? ' on' : ''), role: 'option', 'aria-selected': String(on) },
-        el('span', { class: 'ck', html: ICON.check }), ...(langDir() === 'rtl' ? [...tags, id] : [id, ...tags]));
-      b.addEventListener('click', () => pick(m.id));
-      b.addEventListener('mousemove', () => setFocus(items.indexOf(b)));
-      items.push(b);
-      return b;
-    };
-    const setFocus = (i) => { if (!items.length) return; focus = (i + items.length) % items.length; items.forEach((x, k) => x.classList.toggle('focus', k === focus)); items[focus].scrollIntoView({ block: 'nearest' }); };
-    const paint = () => {
-      const f = q.value.trim().toLowerCase();
-      items = []; rows.replaceChildren();
-      const hit = list.filter((m) => !f || m.id.toLowerCase().includes(f));
-      if (none && !f) {
-        const b = el('button', { class: 'fd-mr' + (!value ? ' on' : ''), role: 'option' }, el('span', { class: 'ck', html: ICON.check }), el('span', { class: 'id' }, none));
-        b.addEventListener('click', () => pick(''));
-        items.push(b); rows.append(b);
-      }
-      const group = (title, arr) => { if (!arr.length) return; rows.append(el('div', { class: 'fd-mh' }, title)); arr.forEach((m) => rows.append(row(m))); };
-      if (tested) {
-        group(tr('ai.model.groupActive'), hit.filter((m) => m.status === 'ok' || m.status === 'minute'));
-        group(tr('ai.model.groupInactive'), hit.filter((m) => !(m.status === 'ok' || m.status === 'minute')));
-      } else group(list.length ? tr('ai.model.groupAll') : '', hit);
-      if (!hit.length) rows.append(el('div', { class: 'fd-mempty' }, f ? tr('ai.model.notFound', { query: q.value.trim() }) : tr('ai.model.noList')));
-      focus = -1;
-    };
-    const toManual = () => {
-      const inp = el('input', { type: 'text', class: 'ltr', value: value || '', placeholder: tr('ai.model.manualPh'), 'aria-label': tr('ai.model.manualLabel'), spellcheck: 'false' });
-      const ok = el('button', { class: 'fd-btn primary sm' }, tr('common.confirm'));
-      const done = () => { const v = inp.value.trim(); if (v) pick(v); };
-      ok.addEventListener('click', done);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
-      manual.replaceWith(el('div', { class: 'fd-mmi' }, inp, ok));
-      inp.focus();
-    };
-    manual.addEventListener('click', toManual);
-    q.addEventListener('input', paint);
-    q.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setFocus(focus + 1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); setFocus(focus - 1); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (focus >= 0) items[focus].click(); else if (q.value.trim() && !items.length) pick(q.value.trim()); }
-    });
-    const onDown = (e) => { if (!box.contains(e.target) && !btn.contains(e.target)) close(); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
-    const close = () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey, true); box.remove(); btn.classList.remove('open'); };
-    box._close = close;
-    document.addEventListener('mousedown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
-    btn.classList.add('open');
-    paint();
-    // under the button, its left edges lined up (the button sits at the row's left end)
-    const r = btn.getBoundingClientRect();
-    const w = Math.max(320, r.width);
-    box.style.width = w + 'px';
-    box.style.left = Math.max(10, Math.min(r.left, innerWidth - w - 10)) + 'px';
-    const below = innerHeight - r.bottom - 12;
-    if (below < 260 && r.top > below) { box.style.bottom = innerHeight - r.top + 6 + 'px'; box.style.maxHeight = Math.min(420, r.top - 16) + 'px'; }
-    else { box.style.top = r.bottom + 6 + 'px'; box.style.maxHeight = Math.min(420, below) + 'px'; }
-    const i = items.findIndex((x) => x.classList.contains('on'));
-    if (i >= 0) items[i].scrollIntoView({ block: 'nearest' });
-    q.focus();
-  });
-  return btn;
-}
-
-// ---------- settings section ----------
-export function settingsSection(h) {
-  const { row, group, label, sw, seg } = h;
-  const wrap: SettingsElement = el('div', { class: 'fd-set' });
-  let sub = 'conn';
-  const tabs = el('div', { class: 'fd-subtabs', role: 'tablist', 'aria-label': tr('settings.ai.tabsLabel') });
-  const pane = el('div', {});
-  const SUBS = [['conn', tr('settings.ai.tab.conn')], ['id', tr('settings.ai.tab.char')], ['rules', tr('settings.ai.tab.rules')], ['prompts', tr('settings.ai.tab.prompts')]];
-  const show = (k) => {
-    sub = k;
-    tabs.replaceChildren(...SUBS.map(([v, l]) => el('button', { class: v === sub ? 'on' : '', role: 'tab', 'aria-selected': String(v === sub), onclick: () => show(v) }, l)));
-    pane.replaceChildren(...(k === 'conn' ? conn() : k === 'id' ? ident() : k === 'prompts' ? promptsPane(pane, h) : rules()).filter(Boolean));
-  };
-
-  // --- connection ---
-  function conn() {
-    const s = set();
-    const oai = s.aiProvider === 'oai';
-    const claude = s.aiProvider === 'anthropic';
-    const openai = s.aiProvider === 'openai';
-    const gem = !oai && !claude && !openai;
-    const prov = (v, title, hint, icon, ltr?) => {
-      const on = (s.aiProvider || 'gemini') === v;
-      const b = el('button', { class: 'fd-pc' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on) },
-        el('span', { class: 'pic', html: icon }), el('span', { class: 'pt' }, el('b', ltr ? { dir: 'ltr' } : {}, title), el('small', {}, hint)), el('span', { class: 'rd' }));
-      b.addEventListener('click', () => { C.updateSettings({ aiProvider: v }); show('conn'); });
-      return b;
-    };
-    const GEM = GEMINI_LOGO;
-    const OPN = OPENAI_LOGO;
-    const OAI = S('M8 7.5L3.5 12L8 16.5M16 7.5L20.5 12L16 16.5M13.5 5l-3 14');
-    const CLA = CLAUDE_LOGO;
-    const provider = cfgOf().provider;
-    // ready-made addresses of well-known OpenAI-compatible services (the address field stays editable)
-    const PRESETS = [
-      ['OpenRouter', 'https://openrouter.ai/api/v1', 'https://openrouter.ai/keys'],
-      ['DeepSeek', 'https://api.deepseek.com/v1', 'https://platform.deepseek.com/api_keys'],
-      ['Groq', 'https://api.groq.com/openai/v1', 'https://console.groq.com/keys'],
-      ['Mistral', 'https://api.mistral.ai/v1', 'https://console.mistral.ai/api-keys'],
-      ['xAI', 'https://api.x.ai/v1', 'https://console.x.ai'],
-      ['Together', 'https://api.together.xyz/v1', 'https://api.together.ai/settings/api-keys'],
-      ['AvalAI', 'https://api.avalai.ir/v1', 'https://avalai.ir'],
-      ['Ollama', 'http://localhost:11434/v1', null],
-    ];
-    const preset = oai ? PRESETS.find((x) => x[1] === String(s.aiBaseUrl || '').replace(/\/+$/, '')) : null;
-    const keyUrl = gem ? 'https://aistudio.google.com/apikey' : claude ? 'https://console.anthropic.com/settings/keys' : openai ? 'https://platform.openai.com/api-keys' : preset ? preset[2] : null;
-    const isLocal = oai && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(String(s.aiBaseUrl || ''));
-    // key
-    const status = el('span', { class: 'fd-stt' });
-    const setStatus = (tone, text) => { status.className = 'fd-stt ' + tone; status.replaceChildren(el('i'), el('span', {}, text)); };
-    const keyBox = el('div', { class: 'fd-keybox' });
-    const checkBtn = el('button', { class: 'set-select as-btn' }, tr('settings.ai.checkConn'));
-    const modelWrap = el('span', { class: 'fd-mwrap' });
-    const fbWrap = el('span', { class: 'fd-mwrap' });
-    const testBtn = el('button', { class: 'sv-link' }, tr('settings.ai.testModels'));
-    const modelNote = el('div', { class: 'fd-mnote', hidden: true });
-    let models = (s.aiModelCache && s.aiModelCache[provider + '|' + cfgOf(s).baseUrl]) || null;
-    const keyMain = oai ? 'aiOaiModel' : claude ? 'aiClaudeModel' : openai ? 'aiOpenaiModel' : 'aiModel';
-    const keyFb = oai ? 'aiOaiFallback' : claude ? 'aiClaudeFallback' : openai ? 'aiOpenaiFallback' : 'aiFallback';
-    const curMain = () => cfgOf().model;
-    const curFb = () => cfgOf().fallback;
-    const listNow = () => (models && models.length ? models : (!gem ? [] : [{ id: 'gemini-flash-latest' }, { id: 'gemini-flash-lite-latest' }, { id: 'gemini-3.5-flash-lite' }]));
-    const claudeHint = el('div', { class: 'lbl plain set-free', hidden: !!curMain() }, tr('settings.ai.claudeHint'));
-    const paintModels = () => {
-      claudeHint.hidden = !!curMain();
-      const list = listNow();
-      modelWrap.replaceChildren(modelPicker({ label: tr('settings.ai.mainModel'), value: curMain(), list, none: null, onPick: (v) => { C.updateSettings({ [keyMain]: v }); paintModels(); } }));
-      fbWrap.replaceChildren(modelPicker({ label: tr('settings.ai.fallbackModel'), value: curFb(), list, none: tr('settings.ai.noFallback'), onPick: (v) => { C.updateSettings({ [keyFb]: v }); paintModels(); } }));
-      paintNote(list);
-    };
-    // the chosen model does not answer now: say so, and offer one that does
-    const paintNote = (list) => {
-      const st = (id) => (list.find((m) => m.id === id) || {}).status;
-      const bad = ['day', 'busy', 'gone'].includes(st(curMain())) ? curMain() : null;
-      const good = list.find((m) => m.status === 'ok');
-      modelNote.hidden = !bad;
-      if (!bad) return;
-      const why = { day: tr('settings.ai.modelWhy.day'), busy: tr('settings.ai.modelWhy.busy'), gone: tr('settings.ai.modelWhy.gone') }[st(bad)];
-      modelNote.replaceChildren(el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('settings.ai.modelBad', { why })),
-        good ? el('button', { class: 'sv-link', onclick: () => { C.updateSettings({ [keyMain]: good.id }); paintModels(); } }, tr('settings.ai.useModel') + ' ', el('span', { dir: 'ltr' }, good.id)) : null);
-    };
-    const check = async (probe = false) => {
-      setStatus('wait', probe ? tr('settings.ai.status.testing') : tr('settings.ai.status.checking'));
-      checkBtn.disabled = true; testBtn.disabled = true;
-      const cfg = cfgOf();
-      const r = await C.api.aiModels(cfg, { probe, only: [cfg.model, cfg.fallback].filter(Boolean) }).catch((e) => ({ ok: false, error: { kind: 'offline', message: String(e) } }));
-      checkBtn.disabled = false; testBtn.disabled = false;
-      checkBtn.textContent = tr('settings.ai.checkAgain');
-      if (r.ok) {
-        // a plain refresh keeps the last test's results (and leaves out what that test found missing)
-        const prev = !probe && models && models.some((m) => m.status) ? new Map<string, ModelInfo>(models.map((m) => [m.id, m])) : null;
-        if (prev && !oai) { r.models = r.models.filter((m) => prev.has(m.id)).map((m) => ({ ...m, status: prev.get(m.id).status })); r.probed = set().aiProbedAt; }
-        models = r.models;
-        const cache = { ...(set().aiModelCache || {}) };
-        cache[provider + '|' + cfgOf().baseUrl] = models;
-        C.updateSettings({ aiModelCache: cache });
-        if (r.probed && probe) C.updateSettings({ aiProbedAt: r.probed });
-        if (oai && !cfgOf().model && models.length) C.updateSettings({ aiOaiModel: (models.find((m) => /flash|mini|free/i.test(m.id)) || models[0]).id });
-        if (claude && !cfgOf().model && models.length) C.updateSettings({ aiClaudeModel: (models.find((m) => /haiku/i.test(m.id)) || models[0]).id });
-        if (openai && !cfgOf().model && models.length) C.updateSettings({ aiOpenaiModel: (models.find((m) => /mini/i.test(m.id) && !/nano/i.test(m.id)) || models[0]).id });
-        const live = models.filter((m) => m.status === 'ok' || m.status === 'minute').length;
-        setStatus('ok', r.noList ? tr('settings.ai.status.connectedNoList') : r.probed && gem ? tr('settings.ai.status.connectedActive', { live: fa(live), total: fa(models.length) }) : tr('settings.ai.status.connectedModels', { count: fa(models.length) }));
-        paintModels();
-      } else {
-        const [title] = errorText(r.error, check);
-        setStatus('err', title);
-      }
-    };
-    checkBtn.addEventListener('click', () => check(false));
-    testBtn.addEventListener('click', () => check(true));
-    const paintKey = async () => {
-      const info = await C.api.aiKeyInfo(cfgOf()).catch(() => ({ has: false }));
-      keyBox.replaceChildren();
-      if (info.has && info.local) {
-        keyBox.append(el('span', { class: 'fd-mask' }, tr('settings.ai.localNoKey')));
-        if (!status.textContent) { setStatus('', tr('settings.ai.status.noKeyNeeded')); check(false); }
-      } else if (info.has) {
-        keyBox.append(el('span', { class: 'fd-mask', dir: 'ltr' }, info.mask),
-          el('button', { class: 'fd-link', onclick: () => editKey() }, tr('settings.ai.changeKey')),
-          el('button', { class: 'fd-link danger', onclick: async () => { await C.api.aiKeySet(cfgOf(), ''); setStatus('', tr('settings.ai.status.noKey')); paintKey(); } }, tr('common.delete')));
-        if (!status.textContent) {
-          setStatus('', tr('settings.ai.status.keySaved'));
-          // a fresh test at most twice a day (each tested model costs one tiny request of its quota)
-          const cached = models && models.length && models.some((m) => m.status);
-          const old = !(set().aiProbedAt && Date.now() - set().aiProbedAt < 12 * 3600e3);
-          if (!oai || s.aiBaseUrl) check(gem && (!cached || old));
-        }
-      } else {
-        editKey();
-        setStatus('', tr('settings.ai.status.noKey'));
-      }
-    };
-    const editKey = () => {
-      const inp = el('input', { type: 'password', class: 'fd-in ltr', placeholder: tr('settings.ai.pasteKey'), 'aria-label': tr('settings.ai.apiKey'), spellcheck: 'false', autocomplete: 'off' });
-      const save = el('button', { class: 'set-select as-btn primary' }, tr('common.save'));
-      const doSave = async () => {
-        const v = inp.value.trim();
-        if (!v) return;
-        await C.api.aiKeySet(cfgOf(), v);
-        await paintKey();
-        check();
-      };
-      save.addEventListener('click', doSave);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
-      keyBox.replaceChildren(inp, save);
-      requestAnimationFrame(() => { if (Date.now() > baseFocusUntil) inp.focus(); }); // «Custom» wants the address first
-    };
-    paintKey();
-    paintModels();
-    const base = el('input', { type: 'text', class: 'fd-in ltr wide', value: s.aiBaseUrl || '', placeholder: tr('settings.ai.baseUrlPh'), 'aria-label': tr('settings.ai.baseUrl'), spellcheck: 'false' });
-    // another address is another service: its own key and models
-    const setBase = (u) => { C.updateSettings({ aiBaseUrl: u, aiOaiModel: '', aiOaiFallback: '' }); show('conn'); };
-    base.addEventListener('change', () => {
-      const u = base.value.trim().replace(/\/+$/, '');
-      // an address of the user's own is remembered, so «Custom» brings it back after trying a preset
-      if (u && !PRESETS.some((x) => x[1] === u)) C.updateSettings({ aiCustomBaseUrl: u });
-      setBase(u);
-    });
-    // «Custom»: a service that is not in the list; the address field is emptied (or gets the last own address) and focused
-    const custom = () => { baseFocusUntil = Date.now() + 1500; setBase(s.aiCustomBaseUrl || ''); };
-    if (Date.now() < baseFocusUntil) requestAnimationFrame(() => base.focus());
-    const chip = (label, on, run, dir) => el('button', { class: 'fd-preset' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on), dir, onclick: run }, label);
-    const chips = el('div', { class: 'fd-presets', role: 'radiogroup', 'aria-label': tr('settings.ai.presets') },
-      PRESETS.map(([n, u]) => chip(n, !!preset && preset[1] === u, () => setBase(u), 'ltr')),
-      chip(tr('settings.ai.presetCustom'), !preset, custom, 'auto'));
-    return [
-      label(tr('settings.ai.provider')),
-      el('div', { class: 'fd-pv set-free', role: 'radiogroup', 'aria-label': tr('settings.ai.provider') },
-        prov('gemini', 'Gemini', tr('settings.ai.provider.geminiHint'), GEM, true),
-        prov('anthropic', 'Claude', tr('settings.ai.provider.claudeHint'), CLA, true),
-        prov('openai', 'OpenAI', tr('settings.ai.provider.openaiHint'), OPN, true),
-        prov('oai', tr('settings.ai.provider.other'), tr('settings.ai.provider.otherHint'), OAI)),
-      oai ? el('div', { class: 'lbl' }, tr('settings.ai.presets')) : null,
-      oai ? el('div', { class: 'set-free fd-presetw' }, chips) : null,
-      label(tr('settings.ai.tab.conn')),
-      group(
-        oai ? row(tr('settings.ai.baseUrl'), tr('settings.ai.baseUrlHint'), base) : null,
-        row(tr('settings.ai.apiKey'), isLocal ? tr('settings.ai.apiKeyLocalHint') : tr('settings.ai.apiKeyHint'), keyBox),
-        el('div', { class: 'row', 'data-s': tr('settings.ai.checkConn') }, status, el('span', { class: 'row-end' },
-          keyUrl ? el('button', { class: 'sv-link', onclick: () => C.api.openUrl(keyUrl) }, gem ? tr('ai.noKey.getFree') : tr('settings.ai.getKey')) : null,
-          checkBtn))),
-      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.ai.model')), testBtn),
-      claude ? claudeHint : null,
-      group(
-        row(tr('settings.ai.mainModel'), null, modelWrap),
-        row(tr('settings.ai.fallbackModel'), tr('settings.ai.fallbackHint'), fbWrap),
-        modelNote),
-      el('div', { class: 'lbl plain set-free' }, isLocal ? tr('settings.ai.privacy.local') : oai
-        ? tr('settings.ai.privacy.oai')
-        : claude ? tr('settings.ai.privacy.claude', { name: aiName() })
-        : openai ? tr('settings.ai.privacy.openai', { name: aiName() })
-        : tr('settings.ai.privacy.gemini', { name: aiName() })),
-    ];
-  }
-
-  // --- name and icon ---
-  function ident() {
-    const s = set();
-    const cur = charOf(s).id;
-    const isOwn = (s.aiChar || '') === 'own' || (cur === 'own');
-    const again = () => show('id');
-    // tiles: the characters, the plain icons, and the user's own
-    const tile = (id, name, pic, extra = '') => {
-      const on = id === (isOwn ? 'own' : cur);
-      return el('button', { class: 'fd-ch' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on), onclick: () => { pickChar(id); again(); } },
-        el('span', { class: 'pic' + extra, html: pic }, on ? el('span', { class: 'ok', html: ICON.check }) : null), el('b', {}, name));
-    };
-    const ownFace = s.aiCharFace || s.aiIconCustom;
-    const tiles = el('div', { class: 'fd-chg', role: 'radiogroup', 'aria-label': tr('settings.ai.char.label') },
-      CHARS.map((c) => tile(c.id, c.name, imgHTML(c.full, ''))),
-      tile('plain', tr('settings.ai.char.none'), S((AI_ICONS[s.aiIcon | 0] || AI_ICONS[0])[1])),
-      tile('own', tr('settings.ai.char.own'), ownFace ? imgHTML(s.aiCharFull || ownFace, '') : S('M12 5v14M5 12h14'), ownFace ? '' : ' up'));
-    // the user's own character: a face (needed) and a full figure (optional), made small on the way in
-    const shrink = (file, size) => new Promise<string>((res, rej) => {
-      if (file.size > 10 * 1024 * 1024) { rej(new Error('big')); return; }
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        const w0 = img.naturalWidth || size; const h0 = img.naturalHeight || size;
-        const k = Math.min(1, size / Math.max(w0, h0));
-        const cv = document.createElement('canvas');
-        cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
-        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        URL.revokeObjectURL(url);
-        res(cv.toDataURL('image/webp', 0.88));
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad')); };
-      img.src = url;
-    });
-    const slot = (key: string, title, hint, size, optional) => {
-      const file = el('input', { type: 'file', accept: 'image/png,image/webp,image/svg+xml,image/jpeg', hidden: true });
-      file.addEventListener('change', async () => {
-        const f = file.files && file.files[0];
-        if (!f) return;
-        try {
-          const data = await shrink(f, size);
-          const patch: CharacterPatch = { [key]: data, aiChar: 'own' };
-          if (key === 'aiCharFace' && s.aiIconCustom) patch.aiIconCustom = null;
-          C.updateSettings(patch); paintBrand(); again();
-        } catch (e) { C.toast(e.message === 'big' ? tr('settings.ai.char.imgTooBig') : tr('settings.ai.char.imgBad'), 'warn'); }
-      });
-      const has = !!set()[key] || (key === 'aiCharFace' && !!s.aiIconCustom);
-      const src = set()[key] || (key === 'aiCharFace' ? s.aiIconCustom : null);
-      return el('div', { class: 'fd-slot' },
-        el('span', { class: 'drop' + (has ? ' has' : ''), html: has ? imgHTML(src, '') : S('M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14') }),
-        el('span', { class: 'tx' }, el('b', {}, title), el('small', {}, hint)),
-        has && optional ? el('button', { class: 'sv-link danger', onclick: () => { C.updateSettings({ [key]: null }); paintBrand(); again(); } }, tr('common.delete')) : null,
-        el('button', { class: 'set-select as-btn', onclick: () => file.click() }, has ? tr('settings.ai.char.replace') : tr('settings.ai.char.chooseFile')), file);
-    };
-    const nameIn = el('input', { type: 'text', class: 'fd-in', value: s.aiName || '', placeholder: isOwn ? tr('settings.ai.char.nameOwnPh') : tr('settings.ai.char.namePh'), 'aria-label': tr('settings.ai.char.nameLabel'), maxlength: '24', spellcheck: 'false' });
-    const prev = el('div', { class: 'fd-prv2' });
-    const paintPrev = () => {
-      const ic = aiIconHTML(); const nm = aiName();
-      prev.replaceChildren(
-        el('span', { class: 'fd-pv-tb', title: tr('settings.ai.char.prevToolbar'), html: ic }),
-        el('span', { class: 'fd-pv-pill', title: tr('settings.ai.char.prevTopBtn') }, el('span', {}, nm), el('span', { class: 'fc', html: ic })),
-        el('span', { class: 'fd-pv-bub', title: tr('settings.ai.char.prevChat') }, el('span', { class: 't' }, tr('settings.ai.char.prevSample')), el('span', { class: 'fc', html: ic })),
-        el('span', { class: 'fd-pv-wk', title: tr('settings.ai.char.prevWorking') }, workFig(32), el('span', { class: 'fd-work-tx', 'data-kind': 'rewrite' }, workText('rewrite')), dots()));
-    };
-    nameIn.addEventListener('input', () => {
-      const v = nameIn.value.trim();
-      C.updateSettings(isOwn ? { aiName: v, aiCharName: v } : { aiName: v });
-      paintBrand(); paintPrev();
-    });
-    paintPrev();
-    const plainGrid = cur === 'plain' && !isOwn ? el('div', { class: 'grp set-free' }, el('div', { class: 'fd-icg', role: 'radiogroup', 'aria-label': tr('settings.ai.char.iconLabel') },
-      AI_ICONS.map(([n, d], i) => {
-        const on = (s.aiIcon | 0) === i;
-        return el('button', { class: 'fd-icp' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on), 'aria-label': tr(n), title: tr(n), html: S(d), onclick: () => { C.updateSettings({ aiIcon: i, aiChar: 'plain' }); paintBrand(); again(); } });
-      }))) : null;
-    return [
-      label(tr('settings.ai.char.label')),
-      el('div', { class: 'grp set-free fd-chg-box' }, tiles),
-      isOwn ? el('div', { class: 'grp set-free fd-slots' },
-        slot('aiCharFace', tr('settings.ai.char.face'), tr('settings.ai.char.faceHint'), 256, false),
-        slot('aiCharFull', tr('settings.ai.char.full'), tr('settings.ai.char.fullHint'), 384, true)) : null,
-      plainGrid ? label(tr('settings.ai.char.icon')) : null,
-      plainGrid,
-      label(tr('settings.ai.char.nameSec')),
-      group(row(tr('settings.ai.char.nameLabel'), tr('settings.ai.char.nameHint'), nameIn),
-        row(tr('settings.ai.char.showName'), tr('settings.ai.char.showNameHint'), h.sw(() => set().aiShowName !== false, () => { C.updateSettings({ aiShowName: set().aiShowName === false }); paintBrand(); }, tr('settings.ai.char.showName')))),
-      label(tr('settings.ai.char.preview')),
-      el('div', { class: 'grp set-free' }, prev),
-      isOwn ? el('div', { class: 'lbl plain set-free' }, tr('settings.ai.char.ownNote'))
-        : el('div', { class: 'lbl plain set-free' }, tr('settings.ai.char.note')),
-    ].filter(Boolean);
-  }
-
-
-  // --- behaviour ---
-  function rules() {
-    return [
-      label(tr('settings.ai.rules.editSec')),
-      group(
-        row(tr('settings.ai.rules.preview'), tr('settings.ai.rules.previewHint'), sw(() => set().aiPreview !== false, () => C.updateSettings({ aiPreview: set().aiPreview === false }), tr('settings.ai.rules.preview'))),
-        row(tr('settings.ai.rules.marks'), tr('settings.ai.rules.marksHint'), sw(() => set().aiMarks !== false, () => { C.updateSettings({ aiMarks: set().aiMarks === false }); C.refreshViews(); }, tr('settings.ai.rules.marks')))),
-      label(tr('settings.ai.rules.replySec')),
-      group(row(tr('settings.ai.rules.lang'), null, seg([['same', tr('settings.ai.rules.langSame')], ['fa', 'فارسی'], ['en', 'English']], () => set().aiLang || 'same', (v) => C.updateSettings({ aiLang: v })))),
-      label(tr('settings.ai.rules.tabsSec')),
-      group(
-        row(tr('settings.ai.rules.tabNames'), tr('settings.ai.rules.tabNamesHint'), sw(() => set().aiTabNames !== false, () => C.updateSettings({ aiTabNames: set().aiTabNames === false }), tr('settings.ai.rules.tabNames'))),
-        row(tr('settings.ai.rules.openName', { name: aiName() }), tr('settings.ai.rules.onSelection'), kb('Ctrl', 'J'))),
-    ];
-  }
-
-  const body = el('div', { class: 'fd-setbody', hidden: !aiOn() }, tabs, pane);
-  const master = group(row(tr('settings.section.ai'), tr('settings.ai.masterHint'), sw(() => aiOn(), () => {
-    C.updateSettings({ aiEnabled: !aiOn() });
-    if (!aiOn()) closeFedora();
-    paintBrand();
-    body.hidden = !aiOn();
-  }, tr('settings.section.ai'))));
-  wrap.append(master, body);
-  wrap._show = show;
-  show(wantSub || 'conn');
-  wantSub = null;
-  return [wrap];
-}
-
 // =====================================================================
 // Phase 2: the whole document (button in the top bar, Ctrl+Shift+J)
 // =====================================================================
@@ -1837,7 +1422,7 @@ export async function openDocFedora(t, anchor, opts: MenuOptions = {}) {
       el('p', {}, tr('ai.noKey.body')),
       el('div', { class: 'fd-foot end' },
         gem ? el('button', { class: 'fd-btn', onclick: () => C.api.openUrl('https://aistudio.google.com/apikey') }, tr('ai.noKey.getFree')) : null,
-        el('button', { class: 'fd-btn primary', onclick: () => { closeFedora(); C.openSettings('ai'); } }, tr('ai.noKey.openSettings'))));
+        el('button', { class: 'fd-btn primary', onclick: () => { closeFedora(); C.openSettings('ai.service'); } }, tr('ai.noKey.openSettings'))));
     c.place();
     return;
   }
@@ -1948,7 +1533,7 @@ export async function openDocFedora(t, anchor, opts: MenuOptions = {}) {
     el('label', { class: 'fd-ask' }, el('span', { class: 'ic', html: aiIconHTML() }), input, send),
     ...blocks.flatMap((b, i) => (i ? [el('div', { class: 'fd-sep' }), ...b] : b)),
     el('div', { class: 'fd-foot' }, el('span', { class: 'fd-k' }, kb('Ctrl', 'Shift', 'J'), tr('ai.doc.shortcut')),
-      el('button', { class: 'fd-link', onclick: () => { closeFedora(); openPromptSettings(); } }, tr('ai.managePrompts'))));
+      el('button', { class: 'fd-link', onclick: () => { closeFedora(); C.openSettings('ai.prompts'); } }, tr('ai.managePrompts'))));
   const free = () => { const q = input.value.trim(); if (!q) return; closeFedora(); runDocFree(t, anchor, q); };
   send.addEventListener('click', (e) => { e.preventDefault(); free(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); free(); } });
@@ -2307,7 +1892,7 @@ const OUT_ICON = {
   dev: 'M8 7.5L3.5 12L8 16.5M16 7.5L20.5 12L16 16.5M13.5 5l-3 14',
   translate: 'M3 5.5h9M7.5 3.5v2M5 5.5c.9 3.2 3.2 5.8 6.5 7.3M10 5.5c-.9 3.2-3.2 5.8-6.5 7.3M12.5 20.5l4-9l4 9M13.8 17.5h5.4',
 };
-export const outIcon = (kind, icon) => S(kind === 'prompt' ? pIcon(icon) : OUT_ICON[kind] || OUT_ICON.summary);
+export const outIcon = (kind, icon) => S(kind === 'prompt' ? promptIcon(icon) : OUT_ICON[kind] || OUT_ICON.summary);
 const langName = (code) => { const l = LANGS.find((x) => x[0] === code); return l ? (getLang() === 'en' ? l[2] : l[1]) : code; };
 const langEn = (code) => { const l = LANGS.find((x) => x[0] === code); return l ? l[2] : code; };
 const MAX_DOC = 120000;
@@ -2438,48 +2023,19 @@ function chunksOf(t, md) {
 // Phase 3: my prompts and skills
 // A prompt is a saved instruction; with examples or reference files it becomes a skill.
 // =====================================================================
-const P_ICONS = {
-  spark: 'M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z',
-  mail: 'M17.9 8.85L13.46 12.46C12.62 13.12 11.44 13.12 10.6 12.46L6.12 8.85M16.91 21C19.95 21.01 22 18.51 22 15.44V8.57C22 5.5 19.95 3 16.91 3H7.09C4.05 3 2 5.5 2 8.57V15.44C2 18.51 4.05 21.01 7.09 21H16.91Z',
-  doc: 'M14.74 2.76H8.08C6.02 2.75 4.33 4.39 4.28 6.45V17.2C4.24 19.31 5.92 21.06 8.03 21.1H16.04C18.12 21.02 19.77 19.29 19.76 17.2V8.04L14.74 2.76ZM14.47 2.75V5.66C14.47 7.08 15.62 8.23 17.04 8.24H19.79M14.29 15.36H8.89M12.24 11.61H8.89',
-  list: 'M8.5 7h11M8.5 12h11M8.5 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01',
-  seo: 'M20.76 11.77a8.99 8.99 0 1 1-17.98 0a8.99 8.99 0 0 1 17.98 0zM18.02 18.49L21.54 22',
-  chat: 'M8 10.5h.01M12 10.5h.01M16 10.5h.01M4 7.5C4 5 5.5 4 8 4h8c2.5 0 4 1 4 3.5v5C20 15 18.5 16 16 16h-2.5L9 20v-4H8c-2.5 0-4-1-4-3.5z',
-  code: 'M8 7.5L3.5 12L8 16.5M16 7.5L20.5 12L16 16.5M13.5 5l-3 14',
-  pen: 'M5 19L15.5 8.5M19.5 4.5C13 4.5 7 9 7 17h4c5.5 0 8.5-6 8.5-12.5zM8.5 15.5h5',
-  bulb: 'M9.5 18.5h5M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2v.5h5V16c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z',
-};
-const pIcon = (k) => P_ICONS[k] || P_ICONS.spark;
-const TOKENS = [['selection', 'ai.token.selection'], ['document', 'ai.token.document'], ['filename', 'ai.token.filename']];
-const BUILT = [['translate', 'ai.built.translate'], ['explain', 'ai.built.explain'], ['clean', 'ai.built.clean'], ['tone', 'ai.built.tone'], ['length', 'ai.built.length'], ['summary', 'ai.built.summary'], ['dev', 'ai.built.dev']];
-const OUTPUTS = [['replace', 'ai.output.replace'], ['below', 'ai.output.below'], ['tab', 'ai.output.tab']];
-const MAX_FILE = 200 * 1024;
-const MAX_BAR = 3;
-const builtOn = (k) => !(set().aiBuiltOff || {})[k];
-const prompts = () => (Array.isArray(set().aiPrompts) ? set().aiPrompts : []);
-const isSkill = (p) => !!((p.examples && p.examples.length) || (p.files && p.files.length));
+export const BUILT = [['translate', 'ai.built.translate'], ['explain', 'ai.built.explain'], ['clean', 'ai.built.clean'], ['tone', 'ai.built.tone'], ['length', 'ai.built.length'], ['summary', 'ai.built.summary'], ['dev', 'ai.built.dev']];
+export const builtOn = (k) => !(set().aiBuiltOff || {})[k];
+export const prompts = () => (Array.isArray(set().aiPrompts) ? set().aiPrompts : []);
 const usesSel = (p) => /\{\{selection\}\}/.test(p.text || '');
 const usesDoc = (p) => /\{\{document\}\}/.test(p.text || '');
 /** on selected text: prompts that use the selection, or name neither the selection nor the document */
 const forSel = (p) => p.on !== false && (usesSel(p) || !usesDoc(p));
 /** on the whole document: prompts that do not need a selection */
 const forDoc = (p) => p.on !== false && !usesSel(p);
-const tokenLabel = (k) => { const f = TOKENS.find((x) => x[0] === k); return f ? tr(f[1]) : k; };
-const descOf = (p) => p.desc || String(p.text || '').replace(/\{\{(\w+)\}\}/g, (_m, k) => tokenLabel(k)).replace(/\s+/g, ' ').trim().slice(0, 70);
-const words = (s) => fa(String(s || '').trim().split(/\s+/).filter(Boolean).length);
-const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-const savePrompts = (list) => { C.updateSettings({ aiPrompts: list }); paintSlots(); };
-
-let wantSub = null;
-function openPromptSettings() {
-  wantSub = 'prompts';
-  C.openSettings('ai');
-  // the section may already be built: switch its tab
-  setTimeout(() => { const w = document.querySelector<SettingsElement>('.fd-set'); if (w && w._show && wantSub) { w._show('prompts'); } wantSub = null; }, 30);
-}
+export const savePrompts = (list) => { C.updateSettings({ aiPrompts: list }); paintSlots(); };
 
 function promptItem(p, run, closeSub, keep) {
-  const b = el('button', { class: 'fd-mi', role: 'menuitem', title: descOf(p) }, el('span', { class: 'ic', html: S(pIcon(p.icon)) }), el('span', { class: 't' }, p.name), isSkill(p) ? el('span', { class: 'fd-tag sk' }, tr('ai.skill')) : null);
+  const b = el('button', { class: 'fd-mi', role: 'menuitem', title: descOf(p) }, el('span', { class: 'ic', html: S(promptIcon(p.icon)) }), el('span', { class: 't' }, p.name), isSkill(p) ? el('span', { class: 'fd-tag sk' }, tr('ai.skill')) : null);
   b.addEventListener('click', run);
   b.addEventListener('mouseenter', () => { keep(); setTimeout(closeSub, 120); });
   return b;
@@ -2549,13 +2105,13 @@ async function runDocPrompt(t, range, p, system, user) {
 
 // ---------- prompts in the selection toolbar (up to three slots, filled from the settings) ----------
 const slotItems = []; // [index] -> [toolbar item data of every editor]
-const barPrompts = () => prompts().filter((p) => p.inBar && forSel(p)).slice(0, MAX_BAR);
+export const barPrompts = () => prompts().filter((p) => p.inBar && forSel(p)).slice(0, MAX_BAR);
 export function registerSlot(i, data) { (slotItems[i] = slotItems[i] || []).push(data); paintSlots(); }
 export function paintSlots() {
   const list = barPrompts();
   slotItems.forEach((arr, i) => {
     const p = list[i];
-    for (const d of arr || []) { d.icon = `<span class="fd-tbi pr">${S(pIcon(p ? p.icon : 'spark'))}</span>`; d.label = p ? p.name : ''; }
+    for (const d of arr || []) { d.icon = `<span class="fd-tbi pr">${S(promptIcon(p ? p.icon : 'spark'))}</span>`; d.label = p ? p.name : ''; }
   });
   let st = document.getElementById('fd-slots');
   if (!st) { st = document.createElement('style'); st.id = 'fd-slots'; document.head.append(st); }
@@ -2573,275 +2129,6 @@ export async function runSlot(t, i) {
   const info = await C.api.aiKeyInfo(cfgOf()).catch(() => ({ has: false }));
   if (!info.has) { openFedora(t); return; }
   runPrompt(t, range, p);
-}
-
-// ---------- skill files: export and import ----------
-const FENCE = '````';
-function skillToMd(p) {
-  const head = ['---', `name: ${p.name}`, p.desc ? `description: ${p.desc}` : null, `icon: ${p.icon || 'spark'}`, `output: ${p.output || 'replace'}`, `toolbar: ${p.inBar ? 'true' : 'false'}`, 'fedo-skill: 1', '---', ''].filter((x) => x !== null);
-  const body = [String(p.text || '').trim(), ''];
-  for (const x of p.examples || []) body.push(`## Example: ${x.title || ''}`.trim(), '### Input', x.input.trim(), '### Output', x.output.trim(), '');
-  for (const f of p.files || []) body.push(`## Reference: ${f.name}`, FENCE, f.text.replace(/\n$/, ''), FENCE, '');
-  return head.join('\n') + body.join('\n');
-}
-function skillFromMd(md, fileName) {
-  const text = String(md).replace(/\r\n/g, '\n');
-  const p = { id: newId(), name: '', desc: '', icon: 'spark', output: 'replace', inBar: false, on: true, text: '', examples: [], files: [] };
-  let rest = text;
-  const fm = /^---\n([\s\S]*?)\n---\n?/.exec(text);
-  if (fm) {
-    rest = text.slice(fm[0].length);
-    for (const line of fm[1].split('\n')) {
-      const m = /^([\w-]+):\s*(.*)$/.exec(line);
-      if (!m) continue;
-      const v = m[2].trim().replace(/^["']|["']$/g, '');
-      if (m[1] === 'name') p.name = v;
-      else if (m[1] === 'description') p.desc = v;
-      else if (m[1] === 'icon' && P_ICONS[v]) p.icon = v;
-      else if (m[1] === 'output' && OUTPUTS.some((o) => o[0] === v)) p.output = v;
-      else if (m[1] === 'toolbar') p.inBar = v === 'true';
-    }
-  }
-  // sections: «## Example: …» and «## Reference: …»; everything before them is the instruction
-  const re = /^## (Example|Reference):[^\S\n]*(.*)$/gm;
-  const cuts = [];
-  let m;
-  while ((m = re.exec(rest))) cuts.push({ kind: m[1], title: m[2].trim(), at: m.index, body: m.index + m[0].length });
-  p.text = (cuts.length ? rest.slice(0, cuts[0].at) : rest).trim();
-  cuts.forEach((c, i) => {
-    const chunk = rest.slice(c.body, i + 1 < cuts.length ? cuts[i + 1].at : rest.length).replace(/^\n+|\n+$/g, '');
-    if (c.kind === 'Example') {
-      const ex = /^### Input\n([\s\S]*?)\n### Output\n([\s\S]*)$/.exec(chunk);
-      if (ex) p.examples.push({ title: c.title, input: ex[1].trim(), output: ex[2].trim() });
-    } else {
-      const f = /^(`{3,})[^\n]*\n([\s\S]*?)\n\1\s*$/.exec(chunk);
-      p.files.push({ name: c.title || 'reference.md', text: f ? f[2] : chunk });
-    }
-  });
-  if (!p.name) p.name = String(fileName || tr('ai.skill')).replace(/^.*[\\/]/, '').replace(/\.(md|markdown|txt)$/i, '');
-  return p;
-}
-
-// ---------- settings: prompts & skills ----------
-function promptsPane(pane, h) {
-  const { row, group, label, sw } = h;
-  const back = () => pane.replaceChildren(...promptsPane(pane, h));
-  const list = () => {
-    const ps = prompts();
-    const rows = ps.map((p) => {
-      const edit = el('button', { class: 'fd-ib', title: tr('ai.prompt.edit'), 'aria-label': tr('ai.prompt.editName', { name: p.name }), html: ICON.edit || S('M13.5 6.5l4 4M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z'), onclick: () => pane.replaceChildren(...promptForm(pane, h, p)) });
-      return el('div', { class: 'row fd-prow' + (p.on === false ? ' off' : ''), 'data-s': p.name + ' ' + descOf(p) + ' ' + tr('ai.prompt') + ' ' + tr('ai.skill') },
-        el('span', { class: 'fd-pic', html: S(pIcon(p.icon)) }),
-        el('span', { class: 'fd-pt' }, el('span', { class: 'n' }, el('b', {}, p.name), el('span', { class: 'fd-tag' + (isSkill(p) ? ' sk' : '') }, isSkill(p) ? tr('ai.skill') : tr('ai.prompt'))), el('small', {}, descOf(p))),
-        edit,
-        sw(() => p.on !== false, () => { savePrompts(prompts().map((x) => (x.id === p.id ? { ...x, on: x.on === false } : x))); back(); }, p.name));
-    });
-    return rows.length ? group(...rows) : el('div', { class: 'grp set-free fd-pempty' },
-      el('span', { class: 'ic', html: S(P_ICONS.spark) }),
-      el('b', {}, tr('ai.prompts.emptyTitle')),
-      el('small', {}, tr('ai.prompts.emptyBody', { name: aiName() })));
-  };
-  const importBtn = el('button', { class: 'set-select as-btn' }, tr('ai.prompts.importSkill'));
-  importBtn.addEventListener('click', async () => {
-    const files = await C.api.openDialog().catch(() => []);
-    if (!files || !files.length) return;
-    try {
-      const r = await C.api.readFile(files[0]);
-      pane.replaceChildren(...importView(pane, h, skillFromMd(r.content, files[0])));
-    } catch { C.toast(tr('ai.prompts.readErr'), 'err'); }
-  });
-  return [
-    el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('ai.prompts.myList')),
-      el('span', { class: 'row-end' }, el('button', { class: 'set-select as-btn primary', onclick: () => pane.replaceChildren(...promptForm(pane, h, null)) }, tr('ai.prompts.new')), importBtn)),
-    list(),
-    label(tr('ai.prompts.quickActions')),
-    group(...BUILT.map(([k, nk]) => { const n = tr(nk); return row(n, null, sw(() => builtOn(k), () => C.updateSettings({ aiBuiltOff: { ...(set().aiBuiltOff || {}), [k]: builtOn(k) } }), n)); })),
-    el('div', { class: 'lbl plain set-free' }, tr('ai.prompts.footerNote', { name: aiName() })),
-  ];
-}
-
-/** the instruction box: text with chips for selection, document, and filename */
-function instrBox(text) {
-  const box = el('div', { class: 'fd-instr', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': tr('ai.prompt.instruction'), dir: 'auto', spellcheck: 'false', 'data-ph': tr('ai.prompt.instrPh') });
-  const chip = (k) => el('span', { class: 'fd-tok', contenteditable: 'false', 'data-tok': k }, tokenLabel(k));
-  const fill = (s) => {
-    box.replaceChildren();
-    String(s || '').split(/(\{\{\w+\}\})/).forEach((part) => {
-      const m = /^\{\{(\w+)\}\}$/.exec(part);
-      if (m && TOKENS.some((x) => x[0] === m[1])) box.append(chip(m[1]));
-      else if (part) part.split('\n').forEach((ln, i) => { if (i) box.append(el('br')); if (ln) box.append(document.createTextNode(ln)); });
-    });
-    paintEmpty();
-  };
-  const read = () => {
-    let out = '';
-    const walk = (n) => n.childNodes.forEach((c) => {
-      if (c.nodeType === 3) out += c.nodeValue;
-      else if (c.dataset && c.dataset.tok) out += `{{${c.dataset.tok}}}`;
-      else if (c.nodeName === 'BR') out += '\n';
-      else { if (c.nodeName === 'DIV' && out && !out.endsWith('\n')) out += '\n'; walk(c); }
-    });
-    walk(box);
-    return out.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  };
-  const paintEmpty = () => box.classList.toggle('empty', !box.textContent.trim() && !box.querySelector('.fd-tok'));
-  const insert = (k) => {
-    box.focus();
-    const sel = getSelection();
-    let r = sel.rangeCount && box.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0) : null;
-    if (!r) { r = document.createRange(); r.selectNodeContents(box); r.collapse(false); }
-    r.deleteContents();
-    const c = chip(k); const sp = document.createTextNode(' ');
-    r.insertNode(sp); r.insertNode(c);
-    r.setStartAfter(sp); r.collapse(true);
-    sel.removeAllRanges(); sel.addRange(r);
-    paintEmpty();
-  };
-  box.addEventListener('input', paintEmpty);
-  box.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); document.execCommand('insertLineBreak'); } e.stopPropagation(); });
-  fill(text);
-  return { box, read, insert };
-}
-
-function promptForm(pane, h, orig) {
-  const { row, group, sw, seg } = h;
-  const p = orig ? JSON.parse(JSON.stringify(orig)) : { id: newId(), name: '', desc: '', icon: 'spark', output: 'replace', inBar: false, on: true, text: '', examples: [], files: [] };
-  const back = () => pane.replaceChildren(...promptsPane(pane, h));
-  const again = () => { p.text = ib.read(); p.name = nameIn.value.trim(); p.desc = descIn.value.trim(); pane.replaceChildren(...promptForm(pane, h, p)); };
-  const nameIn = el('input', { type: 'text', class: 'fd-in wide', value: p.name, placeholder: tr('ai.prompt.namePh'), 'aria-label': tr('ai.prompt.name'), maxlength: '40', spellcheck: 'false' });
-  const descIn = el('input', { type: 'text', class: 'fd-in wide', value: p.desc || '', placeholder: tr('ai.prompt.optional'), 'aria-label': tr('ai.prompt.desc'), maxlength: '90', spellcheck: 'false' });
-  const icons = el('div', { class: 'fd-picons', role: 'radiogroup', 'aria-label': tr('settings.ai.char.icon') });
-  const paintIcons = () => icons.replaceChildren(...Object.keys(P_ICONS).map((k) => el('button', { class: 'fd-icp sm' + (p.icon === k ? ' on' : ''), role: 'radio', 'aria-checked': String(p.icon === k), 'aria-label': k, html: S(P_ICONS[k]), onclick: () => { p.icon = k; paintIcons(); } })));
-  paintIcons();
-  const ib = instrBox(p.text);
-  const skillOpen = isSkill(p) || p._skill;
-  // examples and reference files
-  const exRows = (p.examples || []).map((x, i) => el('div', { class: 'row fd-xrow' },
-    el('span', { class: 'fd-pt' }, el('b', {}, tr('ai.example.num', { n: fa(i + 1) }) + (x.title ? ' · ' + x.title : '')), el('small', {}, tr('ai.example.counts', { input: words(x.input), output: words(x.output) }))),
-    el('button', { class: 'fd-ib', title: tr('ai.prompt.edit'), 'aria-label': tr('ai.example.edit'), html: S('M13.5 6.5l4 4M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z'), onclick: () => { p.text = ib.read(); p.name = nameIn.value; p.desc = descIn.value; pane.replaceChildren(...exampleForm(pane, h, p, i)); } }),
-    el('button', { class: 'fd-ib danger', title: tr('common.delete'), 'aria-label': tr('ai.example.delete'), html: ICON.trash || ICON.x, onclick: () => { p.examples.splice(i, 1); again(); } })));
-  const fileRows = (p.files || []).map((f, i) => el('div', { class: 'row fd-xrow' },
-    el('span', { class: 'fd-pic', html: S(P_ICONS.doc) }),
-    el('span', { class: 'fd-pt' }, el('b', { dir: 'ltr' }, f.name), el('small', {}, tr('ai.refFile.meta', { kb: (f.text.length / 1024).toLocaleString(langLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))),
-    el('button', { class: 'fd-ib danger', title: tr('common.delete'), 'aria-label': tr('ai.refFile.delete'), html: ICON.trash || ICON.x, onclick: () => { p.files.splice(i, 1); again(); } })));
-  const addFile = async () => {
-    const files = await C.api.openDialog().catch(() => []);
-    if (!files || !files.length) return;
-    for (const path of files) {
-      try {
-        const r = await C.api.readFile(path);
-        if (r.content.length > MAX_FILE) { C.toast(tr('ai.refFile.tooBig'), 'warn'); continue; }
-        p.files.push({ name: path.replace(/^.*[\\/]/, ''), text: r.content });
-      } catch { C.toast(tr('ai.prompts.readErr'), 'err'); }
-    }
-    again();
-  };
-  const skillPart = skillOpen ? [
-    el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('ai.example.section')), el('button', { class: 'sv-link', onclick: () => { p.text = ib.read(); p.name = nameIn.value; p.desc = descIn.value; pane.replaceChildren(...exampleForm(pane, h, p, -1)); } }, tr('ai.example.new'))),
-    exRows.length ? group(...exRows) : el('div', { class: 'lbl plain set-free' }, tr('ai.example.emptyHint', { name: aiName() })),
-    el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('ai.refFile.section')), el('button', { class: 'sv-link', onclick: () => { p.text = ib.read(); p.name = nameIn.value; p.desc = descIn.value; addFile(); } }, tr('ai.refFile.add'))),
-    fileRows.length ? group(...fileRows) : el('div', { class: 'lbl plain set-free' }, tr('ai.refFile.emptyHint')),
-    el('div', { class: 'lbl plain set-free' }, tr('ai.skill.sentNote')),
-  ] : [];
-  const save = () => {
-    p.name = nameIn.value.trim(); p.desc = descIn.value.trim(); p.text = ib.read();
-    if (!p.name) { C.toast(tr('ai.prompt.errNoName'), 'warn'); nameIn.focus(); return; }
-    if (!p.text) { C.toast(tr('ai.prompt.errNoText'), 'warn'); ib.box.focus(); return; }
-    delete p._skill;
-    const list = prompts();
-    const i = list.findIndex((x) => x.id === p.id);
-    if (p.inBar && barPrompts().filter((x) => x.id !== p.id).length >= MAX_BAR) { C.toast(tr('ai.prompt.errMaxBar', { max: fa(MAX_BAR) }), 'warn'); return; }
-    savePrompts(i >= 0 ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]);
-    back();
-  };
-  const del = async () => {
-    const ok = await modal({ title: tr('ai.prompt.delTitle', { name: orig.name }), text: tr('ai.prompt.delBody'), buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('common.delete'), value: true, primary: true, danger: true }] });
-    if (!ok) return;
-    savePrompts(prompts().filter((x) => x.id !== orig.id));
-    back();
-  };
-  const exportMd = async () => {
-    p.name = nameIn.value.trim() || tr('ai.skill'); p.desc = descIn.value.trim(); p.text = ib.read();
-    const path = await C.api.saveDialog(p.name + '.md').catch(() => null);
-    if (!path) return;
-    await C.api.writeFile(path, skillToMd(p));
-    C.toast(tr('ai.skill.exported'), 'ok');
-  };
-  const out = seg(OUTPUTS.map(([k, lk]) => [k, tr(lk)]), () => p.output || 'replace', (v) => { p.output = v; });
-  return [
-    el('div', { class: 'fd-fhead' }, el('button', { class: 'fd-ib', title: tr('ai.back'), 'aria-label': tr('ai.back'), html: S('M9 5l7 7l-7 7'), onclick: back }), el('b', {}, orig ? orig.name || tr('ai.prompt') : tr('ai.prompts.new')), isSkill(p) ? el('span', { class: 'fd-tag sk' }, tr('ai.skill')) : null),
-    group(row(tr('ai.prompt.name'), null, nameIn), row(tr('ai.prompt.desc'), tr('ai.prompt.descHint'), descIn), row(tr('settings.ai.char.icon'), null, icons)),
-    el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('ai.prompt.instruction')), el('span', { class: 'fd-ins' }, tr('ai.prompt.insert'), ...TOKENS.map(([k, nk]) => el('button', { class: 'fd-tok btn', onmousedown: (e) => e.preventDefault(), onclick: () => ib.insert(k) }, tr(nk))))),
-    el('div', { class: 'grp set-free fd-instrw' }, ib.box),
-    group(
-      row(tr('ai.prompt.output'), tr('ai.prompt.outputHint'), out),
-      skillOpen ? null : row(tr('ai.prompt.addSkillRow'), tr('ai.prompt.addSkillHint'), el('button', { class: 'set-select as-btn', onclick: () => { p.text = ib.read(); p.name = nameIn.value; p.desc = descIn.value; p._skill = true; pane.replaceChildren(...promptForm(pane, h, p)); } }, tr('ai.prompt.addBtn'))),
-      row(tr('ai.prompt.inBar'), tr('ai.prompt.inBarHint', { max: fa(MAX_BAR), name: aiName() }), sw(() => !!p.inBar, () => { p.inBar = !p.inBar; }, tr('ai.prompt.inBar')))),
-    ...skillPart,
-    el('div', { class: 'fd-factions' },
-      orig && prompts().some((x) => x.id === orig.id) ? el('button', { class: 'sv-link danger', onclick: del }, tr('common.delete')) : null,
-      el('button', { class: 'sv-link', onclick: exportMd }, tr('ai.skill.exportBtn')),
-      el('span', { class: 'sp' }),
-      el('button', { class: 'set-select as-btn', onclick: back }, tr('common.cancel')),
-      el('button', { class: 'set-select as-btn primary', onclick: save }, tr('common.save'))),
-  ];
-}
-
-function exampleForm(pane, h, p, i) {
-  const { row, label, group } = h;
-  const x = i >= 0 ? p.examples[i] : { title: '', input: '', output: '' };
-  const title = el('input', { type: 'text', class: 'fd-in wide', value: x.title || '', placeholder: tr('ai.example.titlePh'), 'aria-label': tr('ai.example.titleLabel'), maxlength: '40', spellcheck: 'false' });
-  const ta = (v, ph, al) => el('textarea', { class: 'fd-ta', dir: 'auto', placeholder: ph, 'aria-label': al, spellcheck: 'false' }, v || '');
-  const inp = ta(x.input, tr('ai.example.inputPh', { name: aiName() }), tr('ai.example.input'));
-  const outp = ta(x.output, tr('ai.example.outputPh'), tr('ai.example.output'));
-  const back = () => pane.replaceChildren(...promptForm(pane, h, p));
-  const save = () => {
-    if (!inp.value.trim() || !outp.value.trim()) { C.toast(tr('ai.example.errBoth'), 'warn'); return; }
-    const nx = { title: title.value.trim(), input: inp.value.trim(), output: outp.value.trim() };
-    if (i >= 0) p.examples[i] = nx; else p.examples.push(nx);
-    back();
-  };
-  return [
-    el('div', { class: 'fd-fhead' }, el('button', { class: 'fd-ib', title: tr('ai.back'), 'aria-label': tr('ai.back'), html: S('M9 5l7 7l-7 7'), onclick: back }), el('b', {}, i >= 0 ? tr('ai.example.num', { n: fa(i + 1) }) : tr('ai.example.new')), el('span', { class: 'fd-tag' }, p.name || tr('ai.prompt'))),
-    group(row(tr('ai.example.title'), null, title)),
-    label(tr('ai.example.input')), el('div', { class: 'grp set-free' }, inp),
-    label(tr('ai.example.output')), el('div', { class: 'grp set-free' }, outp),
-    el('div', { class: 'fd-factions' }, el('span', { class: 'sp' }),
-      el('button', { class: 'set-select as-btn', onclick: back }, tr('common.cancel')),
-      el('button', { class: 'set-select as-btn primary', onclick: save }, tr('ai.example.save'))),
-  ];
-}
-
-function importView(pane, h, p) {
-  const back = () => pane.replaceChildren(...promptsPane(pane, h));
-  const outKey = (OUTPUTS.find((o) => o[0] === p.output) || OUTPUTS[0])[1];
-  const chips = [tr('ai.import.outputChip', { output: tr(outKey) }),
-    p.examples.length ? tr('ai.import.examplesChip', { count: fa(p.examples.length) }) : null, p.files.length ? tr('ai.import.filesChip', { count: fa(p.files.length) }) : null, p.inBar ? tr('ai.import.inBarChip') : null].filter(Boolean);
-  const big = p.files.some((f) => f.text.length > MAX_FILE);
-  const add = () => {
-    if (!p.text) { C.toast(tr('ai.import.errNoInstr'), 'warn'); return; }
-    if (p.inBar && barPrompts().length >= MAX_BAR) p.inBar = false;
-    savePrompts([...prompts(), p]);
-    C.toast(tr('ai.import.added', { name: p.name }), 'ok');
-    back();
-  };
-  const preview = String(p.text).replace(/\{\{(\w+)\}\}/g, (_m, k) => `«${tokenLabel(k)}»`);
-  return [
-    el('div', { class: 'fd-fhead' }, el('button', { class: 'fd-ib', title: tr('ai.back'), 'aria-label': tr('ai.back'), html: S('M9 5l7 7l-7 7'), onclick: back }), el('b', {}, tr('ai.prompts.importSkill'))),
-    el('div', { class: 'grp set-free fd-imp' },
-      el('div', { class: 'fd-imph' }, el('span', { class: 'fd-pic', html: S(pIcon(p.icon)) }), el('span', { class: 'fd-pt' }, el('b', {}, p.name), p.desc ? el('small', {}, p.desc) : null)),
-      el('div', { class: 'fd-chips' }, chips.map((c) => el('span', { class: 'fd-ichip' }, c))),
-      el('pre', { class: 'fd-src', dir: 'auto' }, preview),
-      // everything that is sent with the instruction is shown in full, so nothing hidden comes in with it
-      ...p.examples.map((x, i) => el('pre', { class: 'fd-src', dir: 'auto' }, tr('ai.import.exampleBlock', { n: fa(i + 1), title: x.title ? ': ' + x.title : '', input: x.input, output: x.output }))),
-      ...p.files.map((f) => el('pre', { class: 'fd-src', dir: 'auto' }, tr('ai.import.fileBlock', { name: f.name || '', text: f.text }))),
-      el('div', { class: 'fd-warn' }, el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('ai.import.warn')))),
-    big ? el('div', { class: 'lbl plain set-free' }, tr('ai.import.bigFileNote')) : null,
-    el('div', { class: 'fd-factions' }, el('span', { class: 'sp' }),
-      el('button', { class: 'set-select as-btn', onclick: back }, tr('common.cancel')),
-      el('button', { class: 'set-select as-btn primary', onclick: add }, tr('ai.import.addBtn'))),
-  ].filter(Boolean);
 }
 
 // ---------- setup ----------

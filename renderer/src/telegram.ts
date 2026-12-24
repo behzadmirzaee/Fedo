@@ -1,4 +1,5 @@
 // The page's side of «Save to Telegram»: keeps the last state main sent and passes the person's choices on.
+import { whileOnPage } from './dom.js';
 import { t as tr } from './i18n.js';
 import { dirname, toast } from './ui.js';
 import { TELEGRAM_OFF, fileOf, isConnected, isSynced, parseTelegramState, syncMarkOf } from './telegram-state.js';
@@ -26,14 +27,7 @@ export function onTelegramChange(run: () => void): void {
   listeners.add(run);
 }
 /** runs `paint` on every change until `node`, once shown, has left the page */
-export function whileShown(node: HTMLElement, paint: () => void): void {
-  let shown = false;
-  const run = (): void => {
-    shown ||= node.isConnected;
-    if (shown && !node.isConnected) listeners.delete(run); else paint();
-  };
-  listeners.add(run);
-}
+export const whileShown = (node: HTMLElement, paint: () => void): void => whileOnPage(listeners, node, paint);
 
 function receive(raw: unknown): void {
   state = parseTelegramState(raw);
