@@ -13,6 +13,7 @@ import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
 import { caretAfterTableDelete } from './table-selection.js';
+import { tableDelete } from './table-delete.js';
 import { tableSelection } from './table-select-all.js';
 import { tableToolsConfig } from './table-tools.js';
 import { tableColumns } from './table-columns.js';
@@ -232,7 +233,7 @@ export function setForcedDir(crepe, align) {
 /** direction decorations for the blocks between from and to (top-level block boundaries) */
 function dirDecos(doc, from, to, force) {
   const decos = [];
-  doc.nodesBetween(from, to, (node, pos) => {
+  doc.nodesBetween(from, to, (node, pos, parent) => {
     const t = node.type.name;
     if (LTR_ONLY.has(t)) {
       // plain-text blocks (no language) wrap and follow their text; real code keeps LTR + scrolling
@@ -245,7 +246,8 @@ function dirDecos(doc, from, to, force) {
       const d = side && !node.isTextblock ? side : dirOfNode(node);
       const attrs: { dir?: string; class?: string } = d ? { dir: d } : {};
       // a short paragraph that is entirely bold works as a sub-heading: give it heading spacing
-      if (t === 'paragraph' && node.childCount && node.textContent.trim().length && node.textContent.length < 140) {
+      // (not in a table cell or list item, where that room pushes the text off its row or bullet, #115)
+      if (t === 'paragraph' && parent === doc && node.childCount && node.textContent.trim().length && node.textContent.length < 140) {
         let allBold = true;
         node.forEach((ch) => { if (!ch.isText || !ch.marks.some((m) => m.type.name === 'strong')) { if (!(ch.isText && !ch.text.trim())) allBold = false; } });
         if (allBold) attrs.class = 'nv-pseudo-h';
@@ -548,7 +550,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableDelete).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
