@@ -1049,4 +1049,5 @@ ipcMain.handle('export:pdf', async (e, html, suggested, baseDir, layout, directP
   return r.filePath;
 });
 
+require('./creator-photo').setupCreatorPhoto({ ipcMain, net, folder: userDir });
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), userData: userDir(), platform: process.platform, documents: app.getPath('documents'), desktop: app.getPath('desktop') }));

@@ -22,6 +22,7 @@
     "renderer/src/mermaid-plots.ts",
     "renderer/src/svg-tools.ts",
     "renderer/src/mermaid-theme.ts",
+    "renderer/src/recent-days.ts",
     "renderer/src/recent-languages.ts",
     "renderer/src/side-fade.ts",
     "renderer/src/default-settings.ts",
@@ -38,6 +39,7 @@
     "renderer/src/ids.ts",
     "renderer/src/imgedit-types.ts",
     "renderer/src/kbdlang.ts",
+    "renderer/src/label-ink.ts",
     "renderer/src/list-order.ts",
     "renderer/src/scroll-anchor.ts",
     "renderer/src/scroll-fade.ts",
@@ -86,6 +88,12 @@
     "renderer/src/telegram-ink.ts",
     "renderer/src/telegram-state.ts",
     "renderer/src/drafts.ts",
-    "renderer/src/qr-code.ts"
+    "renderer/src/qr-code.ts",
+    "renderer/src/settings-search.ts",
+    "renderer/src/settings-ink.ts",
+    "renderer/src/theme-eye.ts",
+    "renderer/src/theme-swatch.ts",
+    "renderer/src/fedora-prompts.ts",
+    "renderer/src/creator-photo.ts"
   ]
 }

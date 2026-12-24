@@ -1,4 +1,5 @@
 // small UI helpers: icons, menus, modals, toasts
+import { isInside } from './dom.js';
 import { t, langDir, langLocale } from './i18n.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
@@ -75,6 +76,13 @@ export const ICON = {
   fullscreen: p('M9 3.5H7.5C5.3 3.5 3.5 5.3 3.5 7.5V9M15 3.5h1.5c2.2 0 4 1.8 4 4V9M9 20.5H7.5c-2.2 0-4-1.8-4-4V15M15 20.5h1.5c2.2 0 4-1.8 4-4V15'),
   image: s('<rect x="2.75" y="2.75" width="18.5" height="18.5" rx="5"/><circle cx="8.6" cy="8.8" r="1.8"/><path d="M3.2 16.6l3.4-3.3c.8-.8 2-.8 2.8 0l1.5 1.5 3.5-3.6c.8-.8 2.1-.8 2.9 0l3.5 3.6"/>'),
   edit: s('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  split: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M12 4.5v15"/></svg>',
+  spark: p('M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z'),
+  words: p('M4 7V5h16v2M12 5v14M9 19h6'),
+  zoomIn: p('M20.76 11.77a8.99 8.99 0 1 1-17.98 0a8.99 8.99 0 0 1 17.98 0zM18.02 18.49L21.54 22M11.77 8.6v6.4M8.6 11.77h6.4'),
+  dirRtl: p('M4 6h16M9 10h11M4 14h16M11 18h9'),
+  dirAuto: p('M4 6h9M11 10h9M4 14h9M11 18h9'),
+  dirLtr: p('M4 6h16M4 10h11M4 14h16M4 18h9'),
   info: s('<circle cx="12" cy="12" r="9.25"/><path d="M12 11v5.5M12 7.6h.01"/>'),
   warn: s('<path d="M12 3.6L2.9 19.4h18.2z"/><path d="M12 10v4.4M12 17h.01"/>'),
 };
@@ -150,8 +158,10 @@ function headingToSub(level) {
   const slope = (y1 - y0) / mv;
   return towardX && slope >= slopeTop - 0.1 && slope <= slopeBottom + 0.1;
 }
-function aim(level, fn, item) {
+function aim(level, fn, item, e?: MouseEvent) {
   clearTimeout(aimTimer);
+  if (rowMenu?.isConnected) return;
+  if (e && openedUnder(e)) { item.addEventListener('mousemove', (moved) => aim(level, fn, item, moved), { once: true }); return; }
   if (headingToSub(level)) {
     // only act if the pointer actually stayed on this item
     const stillHere = () => !item || item.matches(':hover');
@@ -161,6 +171,11 @@ function aim(level, fn, item) {
     }, 250);
   } else fn();
 }
+/** a right-click menu over a row: until it is closed, the rows under it neither open nor close anything */
+let rowMenu: HTMLElement | null = null;
+/** where the pointer was when the menu opened: a row that appears under a still pointer was not chosen */
+let openedAt: readonly number[] | undefined;
+const openedUnder = (e: MouseEvent) => !!openedAt && e.clientX === openedAt[0] && e.clientY === openedAt[1];
 let outsideHandler = null;
 let onMenuClose = null;
 export const menuOpen = () => openMenus.length > 0;
@@ -176,7 +191,40 @@ export function kbd(key) {
   const parts = String(key).split(/\s*\+\s*(?=\S)/).filter(Boolean);
   return el('span', { class: 'kb', dir: 'ltr' }, parts.map((k) => el('kbd', {}, k)));
 }
+function onRowMenu(row: HTMLElement, items: (() => unknown[]) | undefined, level: number): void {
+  if (!items) return;
+  row.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    clearTimeout(aimTimer);
+    closeFrom(level + 1);
+    openMenus[level].querySelectorAll('.open').forEach((n) => n.classList.remove('open'));
+    row.classList.add('open');
+    rowMenu = buildMenu(items(), level + 1);
+    place(rowMenu, e.clientX, e.clientY, undefined);
+  });
+}
+function closeRowMenu(): void {
+  const at = openMenus.indexOf(rowMenu);
+  if (at < 0) return;
+  closeFrom(at);
+  openMenus[at - 1]?.querySelectorAll('.open').forEach((n: Element) => n.classList.remove('open'));
+}
+/** the press that closes a right-click menu must not also run the row it lands on */
+let closingPress = false;
+document.addEventListener('mousedown', (e) => {
+  closingPress = false;
+  if (!rowMenu?.isConnected || isInside(rowMenu, e.target)) return;
+  closeRowMenu();
+  closingPress = openMenus.some((menu) => isInside(menu, e.target));
+}, true);
+document.addEventListener('click', (e) => {
+  if (!closingPress) return;
+  closingPress = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 /**
+ * any row can have `context: () => items`, a menu of its own for the right-click
  * items: 'sep' | {header} | {label, icon, key, run, checked, disabled, danger, badge, sub:[...], style}
  *   | {label, icon, key, switch: () => bool, run}        a switch row: toggles in place, the menu stays open
  *   | {label, icon, stepper: {value: () => text, up, down}}  inline + value − (plus on the right)
@@ -199,6 +247,7 @@ function buildMenu(items, level, detached = false) {
         const btn = el('button', { class: 'mt', title: b.title || null, disabled: !!b.disabled }, el('span', { class: 'ic', html: b.icon }), el('span', {}, b.label));
         btn.addEventListener('mousedown', (e) => e.preventDefault());
         btn.addEventListener('click', () => { closeMenu(); b.run(); });
+        onRowMenu(btn, b.context, level);
         g.append(btn);
       }
       g.addEventListener('mouseenter', () => closeSubs(g));
@@ -272,6 +321,7 @@ function buildMenu(items, level, detached = false) {
       it.checked ? el('span', { class: 'tick', html: ICON.check }) : null,
       it.sub ? el('span', { class: 'arrow', html: ICON.chevron }) : null);
     mi.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor selection
+    onRowMenu(mi, it.context, level);
     if (it.dim) mi.classList.add('dim');
     if (it.disabled) mi.classList.add('disabled');
     else if (it.segment) {
@@ -326,7 +376,7 @@ function buildMenu(items, level, detached = false) {
         if (langDir() === 'rtl') place(sub, r.left - 6, r.top - 9, r.right + 6);
         else place(sub, r.right + 6, r.top - 9, r.left - 6);
       };
-      mi.addEventListener('mouseenter', () => aim(level, open, mi));
+      mi.addEventListener('mouseenter', (e) => aim(level, open, mi, e));
       mi.addEventListener('click', open);
     } else {
       mi.addEventListener('mouseenter', () => closeSubs(mi));
@@ -362,6 +412,7 @@ function place(m, x, y, altX, end = false) {
 }
 export function showMenu(items, x, y, onClose = null, end = false) {
   closeMenu();
+  openedAt = lastPts.at(-1);
   onMenuClose = onClose;
   const m = buildMenu(items, 0);
   place(m, x, y, undefined, end);
@@ -371,7 +422,7 @@ export function showMenu(items, x, y, onClose = null, end = false) {
   }, 0);
   return m;
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openMenus.length) { e.stopPropagation(); closeMenu(); } }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openMenus.length) { e.stopPropagation(); if (rowMenu?.isConnected) closeRowMenu(); else closeMenu(); } }, true);
 
 /** buttons: [{label, value, primary, danger}] → resolves with value (Escape → null) */
 export function modal(options: ModalOptions<unknown> & { input: string }): Promise<string | null>;

@@ -14,7 +14,9 @@ import './style.css';
 import './chrome.css';
 import './blocks.css';
 import './shelf.css';
+import './recent-list.css';
 import './telegram.css';
+import './settings.css';
 
 import vazAr400 from '@fontsource/vazirmatn/files/vazirmatn-arabic-400-normal.woff2?url';
 import vazAr700 from '@fontsource/vazirmatn/files/vazirmatn-arabic-700-normal.woff2?url';

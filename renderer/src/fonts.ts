@@ -30,6 +30,9 @@ export function loadSystemFonts(): Promise<string[]> {
 }
 export const fontStack = (id: string, fallback: string): string => `'${id.replace(/'/g, '')}', ${fallback}`;
 export const DEFAULT_EN_FONT = 'Inter';
+const quoted = (family: string): string => `'${family.replace(/'/g, '')}'`;
+/** a document's font: Persian letters in the first one, everything else (Latin, digits) in the second */
+export const docFontStack = (persian: string, english: string): string => `${quoted(faOnly(persian))}, ${quoted(english)}, ${quoted(persian)}, 'Segoe UI', system-ui, sans-serif`;
 /** a copy of a Persian font limited to Persian letters ("NvFa-…"), so an English font with its own Persian
  *  letters (Segoe UI, Arial…) never draws the Persian text; bundled fonts have one already (main.js) */
 export function faOnly(family: string): string {

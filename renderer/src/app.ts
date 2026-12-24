@@ -15,11 +15,10 @@ import { redrawDiagrams } from './code-block.js';
 import { remeasureTables, tableSizings } from './table-columns.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { typingOpts } from './typing.js';
-import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
 import { DEFAULT_PINS } from './emoji.js';
 import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
-import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
+import { DEFAULT_EN_FONT, FONTS, docFontStack, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
@@ -29,10 +28,10 @@ import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installKeyboardLang } from './kbdlang.js';
-import { openTranslate, closeTranslate, googleSearch, LANGS, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
+import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
-import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
-  markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot, settingsSection as fedoraSettings } from './fedora.js';
+import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
+  markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
@@ -42,9 +41,11 @@ import { EXPORT_LAYOUTS, EXPORT_THEMES } from './export-options.js';
 import type { ExportLook } from './export-options.js';
 import { offeredFormats, readSaveMemory, withDocument } from './save-memory.js';
 import type { SaveMemory, SavePlace } from './save-memory.js';
+import { drawRecent, installRecentKeys, markRecentCurrent } from './recent-list.js';
+import type { RecentActions, RecentRow, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
-import { closestFrom, isInside } from './dom.js';
+import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
@@ -57,14 +58,18 @@ import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
-import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
+import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
-import { CLOUD_ICON, SEND_ICON, formerFolder, keepInTelegram, keptInTelegram, livesInTelegram, onTelegramChange, reportDraft, reportSaved, setTabSync, setTelegramEnabled, startTelegram, tabSynced, telegramConnected, telegramState, whenSettled, whileShown } from './telegram.js';
+import { CLOUD_ICON, SEND_ICON, formerFolder, keepInTelegram, keptInTelegram, livesInTelegram, onTelegramChange, reportDraft, reportSaved, setTabSync, startTelegram, tabSynced, telegramConnected, telegramState, whenSettled } from './telegram.js';
 import { fitTelegramInk } from './telegram-ink.js';
 import { createPlaces } from './save-places.js';
+import { createSettings } from './settings.js';
+import type { SettingsPageId } from './settings.js';
+import { updateWaits, versionText } from './settings-about.js';
+import { openExtensionSheet } from './settings-ext.js';
+import type { FontChoice } from './settings-host.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
-import { telegramCardFoot, telegramSheet } from './telegram-sheet.js';
 import { fetchedNote, openTelegramList } from './telegram-open.js';
 import type { TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, fingerprint, needsDraft, parseDraftAbout } from './drafts.js';
@@ -73,6 +78,8 @@ import type { ClosedTab } from './closed-tabs.js';
 import { backNote, dropButton, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
+import { fitLatinLabels, inkOf } from './label-ink.js';
+import { bottomBarShown, editCommand, markHiddenItems, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
@@ -107,31 +114,41 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-newtab', title: tr('menu.file.newTab'), html: ICON.plus, onclick: () => newTab() })),
     el('div', { class: 'grow' }),
     el('div', { class: 'cap', id: 'cap-actions' },
-      el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON_SPLIT, onclick: () => toggleSplit() }),
+      el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON.split, onclick: () => toggleSplit() }),
       el('button', { class: 'icon-btn', id: 'btn-pin', title: tr('toolbar.pin'), 'aria-label': tr('toolbar.pin'), 'aria-pressed': 'false', html: ICON.pin, onclick: () => togglePin() }),
       el('button', { class: 'icon-btn', id: 'btn-history', title: tr('toolbar.history'), html: ICON.history, onclick: () => historyPanel.toggle() }),
       el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind() : closeFind()) }),
       el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
   // the sidebar has two parts, each shown or hidden on its own: the outline on top, files and recent below
+  const eyeButton = (label: string, key: string) => el('button', { class: 'icon-btn side-hide', title: label, 'aria-label': label, html: ICON.eyeOff, onclick: () => setSidePart(key, false) });
   const sideHead = (label, hideLabel, key, extra = null) => el('div', { class: 'side-hd' }, el('span', {}, label),
     el('span', { class: 'side-hd-tools' }, extra,
-      el('button', { class: 'icon-btn side-hide', title: hideLabel, 'aria-label': hideLabel, html: ICON.eyeOff, onclick: () => setSidePart(key, false) })));
-  const olOpts = el('button', { class: 'icon-btn side-hide', title: tr('sidebar.outlineOptions'), 'aria-label': tr('sidebar.outlineOptions'), 'aria-haspopup': 'menu',
-    html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>' });
-  olOpts.addEventListener('click', () => outlineOptions(olOpts));
+      eyeButton(hideLabel, key)));
+  const moreButton = (label: string, open: (button: HTMLElement) => void) => {
+    const button = el('button', { class: 'icon-btn side-hide', title: label, 'aria-label': label, 'aria-haspopup': 'menu',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>' });
+    button.addEventListener('click', () => { open(button); });
+    return button;
+  };
+  const olOpts = moreButton(tr('sidebar.outlineOptions'), outlineOptions);
+  const recentOpts = moreButton(tr('sidebar.recentOptions'), recentOptions);
+  recentOpts.id = 'recent-opts';
   const sidebar = el('div', { id: 'sidebar' },
     el('section', { class: 'side-part', id: 'side-outline', 'aria-label': tr('sidebar.outline') },
       sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline', olOpts),
       el('div', { class: 'side-body', id: 'outline-body', tabindex: '-1' })),
     el('div', { id: 'side-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': tr('sidebar.splitLabel'), tabindex: '0' }, el('i')),
     el('section', { class: 'side-part', id: 'side-files', 'aria-label': tr('sidebar.filesRecent') },
-      sideHead(tr('sidebar.filesRecent'), tr('sidebar.hideFiles'), 'sideFiles'),
-      el('div', { class: 'side-tabs' },
-        el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
-        el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
+      el('div', { class: 'side-top' },
+        el('div', { class: 'side-tabs' },
+          el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
+          el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
+        recentOpts,
+        eyeButton(tr('sidebar.hideFiles'), 'sideFiles')),
       el('div', { class: 'side-body', id: 'side-body' })));
   setupSideSplit(sidebar);
+  installRecentKeys(sidebar.querySelector('#side-body'));
 
   const findbar = buildFindCard();
 
@@ -172,6 +189,8 @@ function buildLayout() {
     // working in one side makes it the active document
     sh.addEventListener('pointerdown', (e) => {
       if (!document.body.classList.contains('split-on') || !split || closestFrom(e.target, '.split-head')) return;
+      // the full bar would take the quiet one's place, and the menu would be about whatever landed under the pointer
+      if (e.button === 2 && closestFrom(e.target, '.st-mini')) return;
       const id = side === 'a' ? split.a : split.b;
       if (id != null && id !== activeId) activateTab(id, { keepFocus: true });
     }, true);
@@ -199,12 +218,15 @@ function buildLayout() {
   history.addEventListener('toggle', () => { $('#btn-history').classList.toggle('open', !history.hidden); applySplit(); });
   // tabs, group chips and buttons have their own menus; everything else in the bar gets the strip menu
   const onStripMenu = (e) => {
+    if (openItemMenu('top', e)) return;
+    if (e.target.closest('#btn-menu')) { openBarMenu('menu', e); return; }
     if (e.target.closest('.tab, .gchip, .group-chip, button, input, [data-gid]')) return;
     e.preventDefault();
     stripMenu(e.clientX, e.clientY);
   };
   topbar.addEventListener('contextmenu', onStripMenu);
   vtabs.addEventListener('contextmenu', onStripMenu);
+  for (const bar of document.querySelectorAll<HTMLElement>('#statusbar, .st-mini')) bar.addEventListener('contextmenu', (e) => { if (!openItemMenu('bottom', e)) openBarMenu('bottom', e); });
 }
 
 // ======================================================================
@@ -222,12 +244,11 @@ function tabTitle(t) {
   return t.untitledN === 1 ? tr('doc.untitled') : tr('doc.untitledN', { n: fa(t.untitledN) });
 }
 /** each tab can have its own direction; without one it follows the setting */
-const dirIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 // order in the DOM: forced right, automatic, forced left
 const DIR_SEG = [
-  ['rtl', 'dir.rtlShort', 'dir.rtlTip', dirIcon('M4 6h16M9 10h11M4 14h16M11 18h9')],
-  ['auto', 'dir.auto', 'dir.autoTip', dirIcon('M4 6h9M11 10h9M4 14h9M11 18h9')],
-  ['ltr', 'dir.ltrShort', 'dir.ltrTip', dirIcon('M4 6h16M4 10h11M4 14h16M4 18h9')],
+  ['rtl', 'dir.rtlShort', 'dir.rtlTip', ICON.dirRtl],
+  ['auto', 'dir.auto', 'dir.autoTip', ICON.dirAuto],
+  ['ltr', 'dir.ltrShort', 'dir.ltrTip', ICON.dirLtr],
 ];
 function paintDirSeg(t) {
   const a = t ? tabAlign(t) : 'auto';
@@ -744,7 +765,7 @@ function pairMenuItem(list: Tab[]) {
   const [first, second] = list;
   if (list.length !== 2) return null;
   if (inSplit(first) && inSplit(second)) return { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => { tabSel.clear(); endSplit(activeId); } };
-  return { icon: ICON_SPLIT, label: tr('split.openSelectedSideBySide'), run: () => {
+  return { icon: ICON.split, label: tr('split.openSelectedSideBySide'), run: () => {
     if (!roomForTwo()) { noRoom(); return; }
     const { stay, join, side } = placePair(first, second, activeId, split);
     tabSel.clear();
@@ -791,7 +812,7 @@ function tabNode(t, vertical) {
     title: t.path || tabTitle(t), 'data-id': t.id, style: g ? `--g:${colorOf(g)}` : null,
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
-    el('span', { class: 't-title', dir: bidi(tabTitle(t)) }, markedName(tabTitle(t))),
+    el('span', { class: 't-title', dir: bidi(tabTitle(t)), 'data-ink': inkOf(tabTitle(t)) }, markedName(tabTitle(t))),
     t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
@@ -809,6 +830,7 @@ function tabNode(t, vertical) {
   node.addEventListener('dblclick', (e) => { if (!closestFrom(e.target, '.t-close')) startRename(t); });
   node.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); });
   node.addEventListener('contextmenu', (e) => {
+    if (closestFrom(e.target, '.t-tg')) return; // the bar has a menu for its mark
     e.preventDefault();
     if (node.classList.contains('renaming')) return;
     if (tabSel.size > 1 && tabSel.has(t.id)) { multiTabMenu(selectedTabs(), e.clientX, e.clientY); return; }
@@ -1065,7 +1087,7 @@ function showDropGhost(slot, names) {
     dropGhost = el('div', { class: 'tab active drop-ghost', 'aria-hidden': 'true' }, el('span', { class: 't-title' }, ''));
   }
   const tt = dropGhost.querySelector('.t-title');
-  tt.textContent = markedName(label); tt.dir = bidi(label);
+  tt.textContent = markedName(label); tt.dir = bidi(label); tt.dataset.ink = inkOf(label) ?? '';
   const ref = slot && slot.node ? (slot.after ? slot.node.nextSibling : slot.node) : null;
   if (dropGhost.parentNode !== box || dropGhost.nextSibling !== ref) box.insertBefore(dropGhost, ref);
 }
@@ -1148,6 +1170,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   updateStatus();
   renderOutline();
   highlightTreeCurrent();
+  markRecentCurrent($('#side-body'), isActivePath);
   if (historyPanel.visible()) historyPanel.refresh();
   applyPendingScroll(t);
   showSelectionCount('');
@@ -1175,7 +1198,6 @@ function cycleTab(dir) {
 // ======================================================================
 // split view: two documents side by side
 // ======================================================================
-const ICON_SPLIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M12 4.5v15"/></svg>';
 const SEPARATE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="7.5" height="14" rx="2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2"/></svg>';
 const SWAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>';
 const SPLIT_MIN = 360, SPLIT_MIN_H = 240;
@@ -1207,7 +1229,7 @@ function pairNode(vertical) {
   const a = tabById(split.a), b = tabById(split.b);
   const on = activeId === a.id || activeId === b.id;
   return el('div', { class: 'tab-pair' + (on ? ' on' : '') + (vertical ? ' v' : ''), title: tr('toolbar.split') },
-    el('span', { class: 'tp-ic', html: ICON_SPLIT }), tabNode(a, vertical), tabNode(b, vertical));
+    el('span', { class: 'tp-ic', html: ICON.split }), tabNode(a, vertical), tabNode(b, vertical));
 }
 /** open b beside a; side: where b goes ('left' by default, so the current document stays on the right) */
 function openSplit(a, b, side = 'left') {
@@ -1319,7 +1341,7 @@ function splitHead(side) {
       { icon: ICON.window, label: tr('split.openInNewWindow'), run: () => detachTabs([t], false) },
       { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => endSplit(t.id) },
       { icon: SWAP_ICON, label: v ? tr('split.swapVert') : tr('split.swapHoriz'), run: swapSides },
-      { icon: v ? ICON_SPLIT : STACK_ICON, label: v ? tr('split.viewSideBySide') : tr('split.viewTopBottom'), run: () => setSplitVert(!v) },
+      { icon: v ? ICON.split : STACK_ICON, label: v ? tr('split.viewSideBySide') : tr('split.viewTopBottom'), run: () => setSplitVert(!v) },
     ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => dots.classList.remove('on'));
   });
   x.addEventListener('click', () => { const t = tabOf(); if (t) hideSide(t); });
@@ -1443,8 +1465,8 @@ function paintMiniBars() {
     if (!show) continue;
     const { words } = countWords(t.md);
     m.innerHTML = '';
-    m.append(el('span', { class: 'chip' }, tr('status.words', { n: fa(words) })));
-    if (t.locked) m.append(el('span', { class: 'chip', html: ICON.lock + `<span>${tr('safeMode.on')}</span>` }));
+    m.append(el('span', { class: 'chip words' }, tr('status.words', { n: fa(words) })));
+    if (t.locked) m.append(el('span', { class: 'chip safe', html: ICON.lock + `<span>${tr('safeMode.on')}</span>` }));
     if (t.dirty) m.append(el('span', { class: 'chip' }, tr('status.unsaved')));
   }
 }
@@ -1545,7 +1567,7 @@ function showSplitDrop(z) {
   let ov = $('#split-drop');
   if (!z) { if (ov) ov.remove(); return; }
   if (!ov) {
-    ov = el('div', { id: 'split-drop' }, el('span', {}, el('span', { class: 'ic', html: ICON_SPLIT }), el('span', { class: 'sd-t' })));
+    ov = el('div', { id: 'split-drop' }, el('span', {}, el('span', { class: 'ic', html: ICON.split }), el('span', { class: 'sd-t' })));
     document.body.append(ov);
   }
   const r = z.rect, half = r.width / 2;
@@ -1737,8 +1759,8 @@ function tabMenu(t, x, y) {
   const cur = active();
   showMenu([
     inSplit(t) ? { icon: SEPARATE_ICON, label: tr('split.separateDocs'), run: () => endSplit(t.id) }
-      : t !== cur && cur ? { icon: ICON_SPLIT, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
-        : { icon: ICON_SPLIT, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
+      : t !== cur && cur ? { icon: ICON.split, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
+        : { icon: ICON.split, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
     'sep',
     { icon: aiRenameOn() ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
     'sep',
@@ -1782,6 +1804,8 @@ function stripMenu(x, y) {
     reopenMenuItem(),
     'sep',
     vtabsSwitch(),
+    'sep',
+    editCommand('top'),
   ], x, y);
 }
 
@@ -2390,7 +2414,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     const renderChips = () => {
       names.innerHTML = '';
       const list = settings.namePresets || DEFAULT_NAME_PRESETS;
-      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: bidi(n), onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, markedName(n)));
+      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: bidi(n), onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, el('span', { 'data-ink': inkOf(n) }, markedName(n))));
       names.append(...btns);
       if (showAll) return;
       requestAnimationFrame(() => {
@@ -2760,7 +2784,7 @@ async function save(t = active(), as = false, silent = false) {
   addRecent(p);
   renderTabs();
   updateTitle();
-  updateStatus(silent ? tr('settings.files.autosave') : tr('toast.saved'));
+  updateStatus(silent ? tr('settings.files.autosave') : tr('toast.saved'), silent);
   if (t.id === activeId && historyPanel.visible()) historyPanel.refresh();
   saveSession();
   if (extras) {
@@ -2804,7 +2828,7 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
   renderTabs();
   updateTitle();
   saveSessionSoon();
-  if (how === 'automatically') updateStatus(tr('settings.files.autosave')); else void announceTelegram(t, how === 'first');
+  if (how === 'automatically') updateStatus(tr('settings.files.autosave'), true); else void announceTelegram(t, how === 'first');
   return true;
 }
 async function announceTelegram(t: Tab, first: boolean) {
@@ -2887,12 +2911,6 @@ function addRecent(p) {
   persistSettings();
   if (filesShown() && settings.sideView === 'recent') renderRecent();
 }
-interface RecentRow {
-  path: string | null;
-  time: number;
-  /** unsaved work of a closed tab */
-  left?: Shelved;
-}
 /** the files opened lately and the documents closed before they were saved, the latest first */
 async function recentRows(): Promise<RecentRow[]> {
   const shelved = await shelvedDocs();
@@ -2903,36 +2921,63 @@ async function recentRows(): Promise<RecentRow[]> {
 /** where a document without a file is, in the lists */
 const whereKept = (doc: Shelved): string => tr(telegramState().files.some((file) => file.id === doc.telegramId && file.sent) ? 'recent.inBoth' : 'recent.onlyInFedo');
 const openRecent = (r: RecentRow) => (r.path ? openPath(r.path) : unshelve(r.left.id));
+const isActivePath = (path: string): boolean => !!samePath(active()?.path, path);
+function openShown(r: ShownRow): void {
+  if (r.exists) void openRecent(r);
+  // the changes of a file that is gone open as a document of their own
+  else if (r.left) void unshelve(r.left.id);
+  else toast(tr('toast.fileMovedOrDeleted'));
+}
+function setRecent(recent: { path: string; time: number }[]): void {
+  settings.recent = recent;
+  persistSettings();
+  void renderRecent();
+}
+/** puts back what was taken off the list, next to what was opened since */
+function restoreRecent(before: { path: string; time: number }[]): void {
+  const added = settings.recent.filter((x) => !before.some((y) => samePath(x.path, y.path)));
+  setRecent([...added, ...before].sort((a, b) => b.time - a.time).slice(0, RECENT_MAX));
+}
+function removeRecent(path: string): void {
+  const before = settings.recent;
+  setRecent(before.filter((x) => !samePath(x.path, path)));
+  toast(tr('toast.recentRemoved', { name: basename(path) }), 6000, { label: tr('common.restore'), run: () => restoreRecent(before) }, 'info');
+}
+/** empties the list of files; unsaved documents are kept apart and stay */
+async function clearRecent(changed: () => void = () => {}): Promise<void> {
+  const before = settings.recent;
+  setRecent([]);
+  changed();
+  const kept = (await shelvedDocs()).length > 0;
+  toast(tr(kept ? 'toast.recentClearedKept' : 'toast.recentCleared'), 6000, { label: tr('common.restore'), run: () => { restoreRecent(before); changed(); } }, 'info');
+}
+function recentOptions(btn: HTMLElement): void {
+  const r = btn.getBoundingClientRect();
+  btn.classList.add('on');
+  showMenu([
+    { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: () => { void openQuickOpen(); } },
+    'sep',
+    { icon: ICON.trash, label: tr('settings.files.clearList'), disabled: !settings.recent.length, run: () => { void clearRecent(); } },
+  ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => btn.classList.remove('on'));
+}
+const recentActions: RecentActions = {
+  open: openShown,
+  remove: (r) => removeRecent(r.path),
+  drop: (left) => { void dropShelved(left); },
+  whereKept,
+  menu: (r, e) => showMenu([
+    { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => openShown(r) },
+    r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
+    r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
+    r.path ? { label: tr('sidebar.removeFromList'), run: () => removeRecent(r.path) } : null,
+  ], e.clientX, e.clientY),
+};
 async function renderRecent() {
   if (settings.sideView !== 'recent' || !filesShown()) return;
-  const body = $('#side-body');
-  const items = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
+  const rows = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
   if (settings.sideView !== 'recent') return;
-  body.innerHTML = '';
-  body.append(el('div', { class: 'tree-root' }, el('span', {}, tr('sidebar.recentCount', { n: fa(items.length) })),
-    settings.recent.length ? el('button', { class: 'btn', style: 'padding:2px 8px;font-size:11px', onclick: () => { updateSettings({ recent: [] }); } }, tr('common.clear')) : null));
-  if (!items.length) { body.append(el('div', { class: 'side-empty' }, tr('sidebar.recentEmpty'))); return; }
-  const cur = active();
-  for (const r of items) {
-    const name = r.left?.name ?? basename(r.path);
-    const it = el('div', { class: 'recent-item' + (r.exists ? '' : ' missing') + (cur && samePath(cur.path, r.path) ? ' current' : ''), title: r.path ?? name },
-      el('span', { class: 'rn', dir: bidi(name) }, markedName(name)),
-      r.path ? el('span', { class: 'rp' }, markedPath(dirname(r.path))) : el('span', { class: 'rp unsaved-own' }, whereKept(r.left)),
-      el('span', { class: 'rt' }, r.exists ? (r.time ? relTime(r.time) : '') : tr('sidebar.fileMissing')),
-      r.left ? el('span', { class: 'unsaved-side' }, dropButton(r.left, () => { void dropShelved(r.left); }), unsavedChip()) : null);
-    // the changes of a file that is gone open as a document of their own
-    it.addEventListener('click', () => { if (r.exists) void openRecent(r); else if (r.left) void unshelve(r.left.id); else toast(tr('toast.fileMovedOrDeleted')); });
-    it.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      showMenu([
-        { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => (r.exists ? openRecent(r) : unshelve(r.left.id)) },
-        r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
-        r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
-        r.path ? { label: tr('sidebar.removeFromList'), run: () => updateSettings({ recent: settings.recent.filter((x) => !samePath(x.path, r.path)) }) } : null,
-      ], e.clientX, e.clientY);
-    });
-    body.append(it);
-  }
+  drawRecent($('#side-body'), rows, recentActions);
+  markRecentCurrent($('#side-body'), isActivePath);
 }
 
 // auto snapshots while writing
@@ -3084,6 +3129,7 @@ function applySidebar() {
   sb.style.setProperty('--side-split', String(settings.sideSplit || 0.42));
   requestAnimationFrame(() => { applySplit(); checkNarrow(); });
   document.querySelectorAll<HTMLElement>('.side-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.sideView));
+  $('#recent-opts').hidden = settings.sideView !== 'recent';
   if (showF) { if (settings.sideView === 'recent') renderRecent(); else renderTree(); }
   if (showO) renderOutline();
 }
@@ -3113,11 +3159,11 @@ async function renderTree(force = false) {
       el('button', { class: 'icon-btn', title: tr('sidebar.closeFolder'), html: ICON.x, onclick: () => { treeCache = null; updateSettings({ folder: null }); } }))));
   const build = (nodes) => nodes.map((n) => {
     if (n.type === 'dir') {
-      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name) }, markedName(n.name)));
+      const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name), 'data-ink': inkOf(n.name) }, markedName(n.name)));
       head.addEventListener('click', () => head.classList.toggle('collapsed'));
       return [head, el('div', { class: 'tree-children' }, build(n.children).flat())];
     }
-    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name) }, markedName(n.name.replace(/\.(md|markdown|mdown|mkd)$/i, ''))));
+    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name), 'data-ink': inkOf(n.name) }, markedName(n.name.replace(/\.(md|markdown|mdown|mkd)$/i, ''))));
     item.addEventListener('click', () => openPath(n.path));
     return item;
   });
@@ -3386,7 +3432,7 @@ let statusT = null;
 let statusTab = null;
 let savedMsgTimer: number;
 function scheduleStatus() { clearTimeout(statusT); statusT = setTimeout(() => updateStatus(), 250); }
-function updateStatus(savedMsg?) {
+function updateStatus(savedMsg?, quiet = false) {
   const t = active();
   if (!t) return;
   const { words, chars } = countWords(t.md);
@@ -3396,6 +3442,7 @@ function updateStatus(savedMsg?) {
   statusTab = t.id;
   setSteadyText($('#st-words'), wordsText, switched || fewerDigits);
   $('#st-words').title = tr('status.wordsTip', { chars: fa(chars), mins: fa(Math.max(1, Math.round(words / 200))) });
+  if (savedMsg && !quiet && !bottomBarShown()) toast(savedMsg, 'ok');
   if (savedMsg) {
     const sv = $('#st-saved');
     sv.innerHTML = ICON.check;
@@ -3406,7 +3453,7 @@ function updateStatus(savedMsg?) {
   $('#st-mode').hidden = t.mode !== 'source';
   $('#st-lock').innerHTML = (t.locked ? ICON.lock : ICON.unlock) + `<span>${t.locked ? tr('safeMode.on') : tr('safeMode.title')}</span>`;
   $('#st-lock').classList.toggle('on', !!t.locked);
-  $('#st-zoom').textContent = tr('status.percent', { n: fa(Math.round((settings.zoom || 1) * 100)) });
+  $('#st-zoom').replaceChildren(el('span', { 'data-ink': 'latin' }, tr('status.percent', { n: fa(Math.round((settings.zoom || 1) * 100)) })));
   paintDirSeg(t);
   paintMiniBars();
 }
@@ -3420,6 +3467,14 @@ function updateTitle() {
 // ======================================================================
 // themes & settings
 // ======================================================================
+/** the fonts the theme itself asks for */
+let themeFonts = { text: 'Vazirmatn', head: 'Vazirmatn' };
+/** the document's fonts, with `choice` tried on; headings follow the text unless they have fonts of their own */
+function docFonts(choice: FontChoice = {}): { text: string; head: string } {
+  const { textFont, textFontEn, headFont, headFontEn } = { ...settings, ...choice };
+  const english = textFontEn || DEFAULT_EN_FONT;
+  return { text: docFontStack(textFont || themeFonts.text, english), head: docFontStack(headFont || textFont || themeFonts.head, headFontEn || english) };
+}
 function applyTheme() {
   const id = settings.theme;
   let style = $('#custom-theme');
@@ -3444,23 +3499,21 @@ function applyTheme() {
   root.setProperty('--zoom', String(settings.zoom || 1));
   checkNarrow();
   const SANS = "'Vazirmatn', 'Segoe UI', system-ui, sans-serif";
-  // the document: Persian letters in the Persian font, everything else (Latin, digits) in the English font
   for (const v of ['--font-text', '--font-head', '--font-ui']) root.removeProperty(v);
   const cs = getComputedStyle(document.documentElement);
   const firstFamily = (stack) => (String(stack).split(',')[0] || '').replace(/["']/g, '').trim();
   const themeText = firstFamily(cs.getPropertyValue('--font-text')) || 'Vazirmatn';
-  const themeHead = firstFamily(cs.getPropertyValue('--font-head')) || themeText;
-  const en = settings.textFontEn || DEFAULT_EN_FONT;
-  const q = (f) => `'${String(f).replace(/'/g, '')}'`;
-  const docStack = (faFont, enFont) => `${q(faOnly(faFont))}, ${q(enFont)}, ${q(faFont)}, 'Segoe UI', system-ui, sans-serif`;
-  root.setProperty('--font-text', docStack(settings.textFont || themeText, en));
-  // headings: their own Persian and English fonts, each «same as text» unless chosen
-  root.setProperty('--font-head', docStack(settings.headFont || settings.textFont || themeHead, settings.headFontEn || en));
+  themeFonts = { text: themeText, head: firstFamily(cs.getPropertyValue('--font-head')) || themeText };
+  const { text, head } = docFonts();
+  root.setProperty('--font-text', text);
+  root.setProperty('--font-head', head);
   // the interface: the chosen font, else by the interface language (Inter in English, Vazirmatn in Persian)
   if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
   else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
+  void fitLatinLabels();
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
   syncTitleBar();
+  settingsWindow.fitColors();
   redrawDiagrams();
   remeasureTables();
 }
@@ -3491,6 +3544,7 @@ function applyAll() {
   for (const t of tabs) applySpell(t);
   api.setSpellcheck(!!settings.spellcheck);
   api.setLogo(settings.logo);
+  markHiddenItems();
   document.body.classList.toggle('no-ext-color', settings.extColor === false);
   document.body.classList.toggle('no-ext-image', settings.extImage === false);
   document.body.classList.toggle('img-soft', settings.imgFrame !== false);
@@ -3523,8 +3577,6 @@ function fontItems(key) {
 // ---------- updates (GitHub Releases) ----------
 let upd: UpdateState = { status: 'idle', current: '', manual: false };
 const updListeners = new Set<() => void>();
-const faVer = (v) => String(v || '').split('.').map((n) => fa(Number(n) || 0)).join('.');
-const updReady = () => upd.status === 'available' || upd.status === 'downloading' || upd.status === 'downloaded';
 function onUpdateState(next, initial = false) {
   const prev = upd;
   upd = next;
@@ -3532,12 +3584,12 @@ function onUpdateState(next, initial = false) {
   updListeners.forEach((f) => f());
   if (initial || prev.status === next.status) return;
   if (next.status === 'available' && prev.status !== 'downloading') {
-    toast(tr('update.versionReady', { v: faVer(next.version) }), 12000, [
+    toast(tr('update.versionReady', { v: versionText(next.version) }), 12000, [
       { label: next.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), run: () => api.updateDownload() },
       { label: tr('common.later'), run: () => {} },
     ], 'info');
   } else if (next.status === 'downloaded') {
-    toast(tr('update.versionDownloaded', { v: faVer(next.version) }), 15000, [{ label: tr('update.installRestart'), run: installUpdate }], 'ok');
+    toast(tr('update.versionDownloaded', { v: versionText(next.version) }), 15000, [{ label: tr('update.installRestart'), run: installUpdate }], 'ok');
   } else if (next.status === 'error' && prev.status === 'downloading') {
     toast(tr('update.downloadIncomplete'), 6000, [{ label: tr('common.retry'), run: () => api.updateDownload() }], 'err');
   }
@@ -3567,7 +3619,7 @@ function paintUpdatePill() {
   b.hidden = !st;
   if (!st) return;
   b.className = 'upd-pill ' + st;
-  const v = faVer(upd.version);
+  const v = versionText(upd.version);
   if (st === 'avail') {
     b.innerHTML = `<span class="ic">${ICON.download}</span><span class="lb">${tr('settings.sec.update')}</span>`;
     b.title = tr('update.fedoReady', { v });
@@ -3592,7 +3644,7 @@ function openUpdatePop(anchor) {
       if (!root.isConnected && root.dataset.done) { updListeners.delete(paint); return; }
       root.dataset.done = '1';
       root.innerHTML = '';
-      const v = faVer(upd.version);
+      const v = versionText(upd.version);
       const st = updPillState();
       if (st === 'avail') {
         root.append(el('b', {}, tr('update.versionReady', { v })),
@@ -3643,413 +3695,40 @@ async function installUpdate() {
   await persistNow();
   api.updateInstall();
 }
-function updateStatusLine() {
-  // right after a check the time adds nothing; it shows once a minute has passed
-  const ago = upd.checkedAt && Date.now() - upd.checkedAt >= 60000 ? relTime(upd.checkedAt) : '';
-  switch (upd.status) {
-    case 'checking': return ['muted', tr('update.checking')];
-    case 'available': return ['new', tr('update.statusAvail', { v: faVer(upd.version) })];
-    case 'downloading': return ['new', tr('update.statusDownloading', { v: faVer(upd.version), pct: fa(upd.percent || 0) })];
-    case 'downloaded': return ['ok', tr('update.statusDownloaded', { v: faVer(upd.version) })];
-    case 'none': return ['ok', ago ? tr('update.statusLatestAgo', { ago }) : tr('update.statusLatest')];
-    case 'error': return ['err', tr('update.statusError')];
-    default: return ['muted', tr('update.statusNever')];
-  }
-}
-
-// ---------- built-in extensions (switched on and off in Settings) ----------
-const TRANSLATE_SQ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h9M7.5 3.5v2M5 5.5c.9 3.2 3.2 5.8 6.5 7.3M10 5.5c-.9 3.2-3.2 5.8-6.5 7.3M12.5 20.5l4-9l4 9M13.8 17.5h5.4"/></svg>';
-const EXTENSIONS = [
-  { key: 'extColor', get name() { return tr('ext.color.name'); }, builtin: true, icon: ICON.palette, color: '#D6407F',
-    get hint() { return tr('ext.color.hint'); }, details: true },
-  { key: 'extImage', get name() { return tr('ext.image.name'); }, builtin: true, icon: ICON.image, color: '#0E7AE6',
-    get hint() { return tr('ext.image.hint'); } },
-  { key: 'extTranslate', get name() { return tr('ext.translate.name'); }, builtin: true, icon: TRANSLATE_SQ, color: '#2F7BF6',
-    get hint() { return tr('ext.translate.hint'); }, keyHint: 'Alt+T', details: () => translatorDetails() },
-  { key: 'extGoogle', get name() { return tr('ext.google.name'); }, builtin: true, icon: ICON.search, color: '#0E9F8E',
-    get hint() { return tr('ext.google.hint'); } },
-  // off until switched on; its own switch and connection live in the main process (electron/telegram)
-  { key: 'extTelegram', get name() { return tr('telegram.name'); }, builtin: true, icon: SEND_ICON, color: '#1787C2',
-    get hint() { return tr('telegram.hint'); }, details: () => telegramSheet(), foot: telegramCardFoot,
-    isOn: () => telegramState().enabled, toggle: () => setTelegramEnabled(!telegramState().enabled), needsSetup: () => telegramState().enabled && !telegramConnected() },
-  { key: 'spellcheck', get name() { return tr('menu.view.spellcheck'); }, get tag() { return tr('ext.englishOnly'); }, icon: ICON.tickSquare, color: '#2FA84F', get hint() { return tr('ext.spellcheck.hint'); } },
-];
-// Extensions are cards (two per row): icon, name, a switch and one line on what it does. One with settings has
-// a «تنظیمات» link that opens its settings in a panel sliding over the window's edge, so the list stays short.
-function extCard(x, sw) {
-  const on = x.isOn || (() => (x.builtin ? settings[x.key] !== false : !!settings[x.key]));
-  const card = el('div', { class: 'ex-card', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') });
-  const toggleBtn = sw(on, async () => {
-    if (x.toggle) await x.toggle(); else updateSettings({ [x.key]: !on() });
-    card.classList.toggle('off', !on());
-    // switched on but not usable yet: go straight to its setup
-    if (x.needsSetup && x.needsSetup()) openExtSheet(x, sw, toggleBtn);
-  }, x.name);
-  const foot = el('div', { class: 'ex-foot' });
-  const paint = () => {
-    const own = x.foot ? x.foot() : null;
-    card.classList.toggle('off', !on());
-    toggleBtn.classList.toggle('on', on());
-    toggleBtn.setAttribute('aria-checked', String(on()));
-    foot.replaceChildren(own ? el('span', {}, own.text) : x.keyHint ? kbd(x.keyHint) : el('span', {}, [x.builtin ? tr('ext.builtin') : null, x.tag || null].filter(Boolean).join(' · ')));
-    if (x.details && (!x.foot || own)) foot.append(el('button', { class: 'ex-more', onclick: (e) => openExtSheet(x, sw, e.currentTarget) }, own ? own.action : tr('settings.title'), el('span', { class: 'ic', html: ICON.chevron })));
-  };
-  paint();
-  if (x.foot) whileShown(card, paint);
-  card.append(
-    el('div', { class: 'ex-top' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name), toggleBtn),
-    el('p', {}, x.hint), foot);
-  return card;
-}
-function extDetails(x, sw) {
-  if (typeof x.details === 'function') return x.details(sw);
-  const sw2 = (list, text) => el('span', { class: 'ex-sw' }, list.map((c) => el('span', { class: 'sw' + (text ? '' : ' bg'), title: c.name, style: text ? `color:${c.c}` : `background:${c.c}` }, text ? tr('color.glyph') : '')));
-  return [
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('color.text')), sw2(TEXT_COLORS, true)),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('ext.color.bgShort')), sw2(BG_COLORS, false)),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('color.last')), kbd('Alt+H')),
-    el('div', { class: 'xd-r' }, el('span', { class: 'row-mut wrap' }, tr('ext.color.lastHint'))),
-  ];
-}
-function openExtSheet(x, sw, opener) {
-  const box = opener.closest('.set-modal');
-  if (!box) return;
-  box.querySelector('.ex-sheet-wrap')?.remove();
-  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); opener.focus(); };
-  const dialogOnTop = () => [...document.querySelectorAll('.overlay')].pop() !== box.closest('.overlay');
-  const onKey = (e) => { if (e.key === 'Escape' && !dialogOnTop()) { e.preventDefault(); e.stopPropagation(); close(); } };
-  const sheet = el('div', { class: 'ex-sheet', role: 'dialog', 'aria-label': x.name },
-    el('div', { class: 'ex-sheet-hd' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name),
-      el('button', { class: 'icon-btn', title: tr('common.close'), 'aria-label': tr('common.close'), html: ICON.x, onclick: close })),
-    el('div', { class: 'ex-sheet-body' }, extDetails(x, sw)));
-  const wrap = el('div', { class: 'ex-sheet-wrap' }, el('div', { class: 'ex-scrim', onclick: close }), sheet);
-  box.append(wrap);
-  document.addEventListener('keydown', onKey, true);
-  requestAnimationFrame(() => (sheet.querySelector<HTMLElement>('select, button:not(.icon-btn)') || sheet.querySelector<HTMLElement>('.icon-btn')).focus());
-}
-function translatorDetails() {
-  const isEn = getLang() === 'en';
-  const target = el('select', { class: 'set-select', 'aria-label': tr('translate.targetLang') },
-    el('option', { value: 'auto' }, tr('ext.translate.autoPair')),
-    el('optgroup', { label: tr('ext.translate.alwaysTo') }, LANGS.map((l) => el('option', { value: l[0] }, isEn ? l[2] : l[1]))));
-  target.value = settings.trTo || 'auto';
-  target.addEventListener('change', () => updateSettings({ trTo: target.value }));
-  const alts = el('button', { class: 'tg big' + (settings.trAlts !== false ? ' on' : ''), role: 'switch', 'aria-checked': String(settings.trAlts !== false), 'aria-label': tr('ext.translate.alts') });
-  alts.addEventListener('click', () => { const on = settings.trAlts === false; updateSettings({ trAlts: on }); alts.classList.toggle('on', on); alts.setAttribute('aria-checked', String(on)); });
-  const altClick = el('button', { class: 'tg big' + (settings.trAltClick !== false ? ' on' : ''), role: 'switch', 'aria-checked': String(settings.trAltClick !== false), 'aria-label': tr('ext.translate.instant') });
-  altClick.addEventListener('click', () => { const on = settings.trAltClick === false; updateSettings({ trAltClick: on }); altClick.classList.toggle('on', on); altClick.setAttribute('aria-checked', String(on)); });
-  return [
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l w' }, tr('translate.targetLang')), target),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l w' }, ''), el('span', { class: 'row-mut wrap' }, tr('ext.translate.targetHint'))),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l w' }, tr('ext.translate.alts')), alts, el('span', { class: 'row-mut' }, tr('ext.translate.altsHint'))),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l w' }, tr('ext.translate.instant')), altClick, el('span', { class: 'row-mut' }, tr('ext.translate.instantHint'))),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l w' }, tr('ext.translate.shortcut')), kbd('Alt+T')),
-  ];
-}
-
-// ---------- settings window: sections on the right, changes apply at once ----------
-const THEME_SWATCH = { light: ['#ffffff', '#1d1d1f'], dark: ['#1e1f22', '#dcdde1'], sepia: ['#f7f1e3', '#3b2f22'], nord: ['#2e3440', '#e5e9f0'], garden: ['#fbfdf9', '#1d2a20'] };
-const PAGE_WIDTHS: [width: number, labelKey: string][] = [[720, 'settings.font.narrow'], [860, 'settings.font.medium'], [1040, 'settings.font.wide']];
-const AI_SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z"/></svg>';
-const KEY_LIST = [
-  [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
-    ['keys.closeTab', 'Ctrl+W'], ['keys.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
-  [['keys.find', 'Ctrl+F'], ['find.replace', 'Ctrl+H'], ['context.copyPlain', 'Ctrl+Shift+C'], ['context.pastePlain', 'Ctrl+Shift+V'], ['editor.toolbar.strike', 'Alt+Shift+5'], ['keys.slashMenu', '/'], ['keys.openLink', 'Ctrl+Click'], ['status.sourceCode', 'Ctrl+/'], ['sidebar.title', 'Ctrl+Shift+L'],
-    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 2.1'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
-];
-let settingsOpen = null;
-async function openSettings(section = 'look') {
-  if (typeof section !== 'string') section = 'look';
-  if (settingsOpen) { settingsOpen(section); return; }
-  // open at once: the Windows font list (slow the first time) and custom themes fill in when they arrive
-  const sysP = loadSystemFonts();
-  api.customThemes().then((list) => { if (JSON.stringify(list) !== JSON.stringify(customThemes)) { customThemes = list; paintThemes(); } }).catch(() => {});
-
-  // --- small controls ---
-  // a label may carry a small tag after it: 'غلط‌یابی املایی|فقط انگلیسی'
-  const row = (label, hint, control, tall?) => {
-    const [text, tag] = String(label).split('|');
-    return el('div', { class: 'row' + (hint || tall ? ' tw' : ''), 'data-s': text + ' ' + (tag || '') + ' ' + (hint || '') },
-      el('span', {}, text, tag ? el('span', { class: 'pill' }, tag) : null, hint ? el('small', {}, hint) : null), control);
-  };
-  const sw = (get, set, label) => {
-    const b = el('button', { class: 'tg big' + (get() ? ' on' : ''), role: 'switch', 'aria-checked': String(!!get()), 'aria-label': label });
-    b.addEventListener('click', async () => { await set(!get()); const on = !!get(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-    return b;
-  };
-  const toggle = (key, label, hint?, key2?) => { const name = String(label).split('|')[0]; return row(label, hint, key2
-    ? el('span', { class: 'row-end' }, kbd(key2), sw(() => settings[key], () => updateSettings({ [key]: !settings[key] }), name))
-    : sw(() => settings[key] !== false && !!settings[key], () => updateSettings({ [key]: !settings[key] }), name)); };
-  const seg = (opts, get, set) => {
-    const box = el('div', { class: 'sg' });
-    const paint = () => box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(get())));
-    for (const [v, l] of opts) box.append(el('button', { 'data-v': v, onclick: () => { set(v); paint(); } }, l));
-    paint();
-    return box;
-  };
-  const step = (get, change, fmt) => {
-    const val = el('span', {}, fmt(get()));
-    const go = (d) => () => { change(d); val.textContent = fmt(get()); paintPreview(); };
-    return el('div', { class: 'st' }, ...plusValMinus(el('button', { title: tr('common.more'), html: ICON.plus, onclick: go(1) }), val, el('button', { title: tr('common.less'), html: ICON.minus, onclick: go(-1) })));
-  };
-  const clampSet = (key, stepBy, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * stepBy)) * 100) / 100 });
-  const fontSel = (key, first?, list?) => {
-    const own = [first || FONTS[0], ...(list || FONTS.slice(1))];
-    const sel = el('select', { class: 'set-select', 'aria-label': tr('imgedit.font') },
-      el('optgroup', { label: tr('settings.font.appFonts') }, own.map((f) => el('option', { value: f.id, selected: f.id === settings[key] }, f.name))));
-    // a Windows font that is already chosen shows right away; the full list follows
-    if (settings[key] && !own.some((f) => f.id === settings[key])) sel.append(el('option', { value: settings[key], selected: true }, settings[key]));
-    sysP.then((sys) => {
-      if (!sys.length) return;
-      const cur = sel.value;
-      sel.querySelectorAll(':scope > option').forEach((o) => o.remove());
-      sel.append(el('optgroup', { label: tr('settings.font.windowsFonts') }, sys.map((f) => el('option', { value: f }, f))));
-      sel.value = cur;
-    });
-    sel.addEventListener('change', () => { updateSettings({ [key]: sel.value }); paintPreview(); });
-    return sel;
-  };
-  const group = (...rows) => el('div', { class: 'grp' }, rows);
-  // "my defaults": changing one also applies it now; a small note shows Fedo's own value when they differ
-  const defHints = [];
-  const paintDefs = () => {
-    for (const f of defHints) f();
-    resetFedo.hidden = !settings.userDefaults;
-  };
-  const setDefaults = (patch) => {
+// ---------- the settings window ----------
+const settingsWindow = createSettings({
+  settings: () => settings,
+  update: (patch) => updateSettings(patch),
+  customThemes: () => customThemes,
+  reloadThemes: (changed) => {
+    api.customThemes().then((list) => {
+      if (JSON.stringify(list) === JSON.stringify(customThemes)) return;
+      customThemes = list;
+      changed();
+    }).catch(() => {});
+  },
+  openThemeGallery: (changed) => openThemeGallery(changed),
+  changeLanguage: async (uiLang) => {
+    settings.uiLang = uiLang;
+    await persistNow();
+    api.reloadWindows();
+    await startOver();
+  },
+  docFonts,
+  docDefaults,
+  // changing the start value of new documents also shows it now
+  setDocDefaults: (patch) => {
     const next = { ...docDefaults(), ...patch };
     const own = Object.fromEntries(DOC_KEYS.filter((k) => next[k] !== FEDO_DOC[k]).map((k) => [k, next[k]]));
     updateSettings({ ...patch, userDefaults: Object.keys(own).length ? own : null });
-    paintDefs();
-  };
-  const setDef = (key, stepBy, min, max) => (d) => setDefaults({ [key]: Math.round(Math.min(max, Math.max(min, docDefaults()[key] + d * stepBy)) * 100) / 100 });
-  const defRow = (text, control, key, fmt) => {
-    const hint = el('small', {});
-    const r = el('div', { class: 'row tw', 'data-s': text + ' ' + tr('ext.builtin') }, el('span', {}, text, hint), control);
-    defHints.push(() => { const v = docDefaults()[key]; hint.textContent = v !== FEDO_DOC[key] ? tr('settings.font.appDefaultVal', { val: fmt(FEDO_DOC[key]) }) : ''; hint.hidden = v === FEDO_DOC[key]; });
-    return r;
-  };
-  const resetFedo = el('button', { class: 'sv-link', onclick: () => { setDefaults({ ...FEDO_DOC }); built.set('font', secEl(SECTIONS.find((x) => x.id === 'font'))); show('font'); } }, tr('settings.font.resetToApp'));
-  const label = (t) => el('div', { class: 'lbl' }, t);
-
-  // --- sections ---
-  const preview = el('div', { class: 'grp set-preview set-free' },
-    el('div', { class: 'pv-h' }, tr('settings.font.sampleHeading')),
-    el('div', { class: 'pv-t' }, tr('settings.font.sampleText')));
-  function paintPreview() {
-    const cs = getComputedStyle(document.documentElement);
-    preview.querySelector<HTMLElement>('.pv-h').style.fontFamily = cs.getPropertyValue('--font-head');
-    Object.assign(preview.querySelector<HTMLElement>('.pv-t').style, { fontFamily: cs.getPropertyValue('--font-text'), fontSize: settings.fontSize + 'px', lineHeight: settings.lineHeight });
-  }
-  const themeGrid = el('div', { class: 'th-grid set-free' });
-  const paintThemes = () => {
-    themeGrid.innerHTML = '';
-    const tile = (th, sw2) => themeGrid.append(el('button', { class: 'th' + (settings.theme === th.id ? ' on' : ''), onclick: () => { updateSettings({ theme: th.id }); paintThemes(); } },
-      el('span', { class: 'tp', style: sw2 ? `background:${sw2[0]};color:${sw2[1]}` : null }, el('i', { style: 'width:60%;opacity:.75' }), el('i', { style: 'width:90%' }), el('i', { style: 'width:75%' })),
-      el('span', { class: 'th-n' }, th.name)));
-    for (const th of THEMES) tile(th, THEME_SWATCH[th.id]);
-    const more = MORE_THEMES.find((x) => x.id === settings.theme) || MORE_THEMES.find((x) => x.id === settings.lastMoreTheme);
-    if (more) {
-      themeGrid.append(el('button', { class: 'th' + (settings.theme === more.id ? ' on' : ''), title: more.name, onclick: () => { updateSettings({ theme: more.id }); paintThemes(); } },
-        el('span', { class: 'tp', style: `background:${more.bg};color:${more.text}` }, el('i', { style: 'width:60%;opacity:.75' }), el('i', { style: 'width:90%' }), el('i', { style: 'width:75%' })),
-        el('span', { class: 'th-n', dir: 'ltr' }, more.name)));
-    }
-    for (const th of customThemes) tile(th, null);
-    themeGrid.append(el('button', { class: 'th more', title: tr('settings.look.moreThemesTip', { n: fa(MORE_THEMES.length) }), onclick: () => openThemeGallery(paintThemes) },
-      el('span', { class: 'tp' }, ['#bd93f9', '#e2b714', '#ff7a90'].map((c) => el('span', { class: 'sw', style: `background:${c}` }))),
-      el('span', { class: 'th-n' }, tr('gallery.title'))));
-  };
-  paintThemes();
-  // two groups: the official icons and the fun ones
-  const logoGrid = el('div', { class: 'set-free logo-groups' });
-  const paintLogos = () => {
-    logoGrid.innerHTML = '';
-    const sections: [label: string, fun: boolean][] = [[tr('logo.official'), false], [tr('logo.parallelWorld'), true]];
-    for (const [label, fun] of sections) {
-      const grid = el('div', { class: 'ic-grid' });
-      for (const l of LOGOS.filter((x) => x.fun === fun)) {
-        const on = settings.logo === l.id;
-        grid.append(el('button', { class: 'logo-tile' + (on ? ' on' : ''), 'aria-label': l.name, 'aria-pressed': String(on), onclick: () => { updateSettings({ logo: l.id, logoChosen: true }); paintLogos(); } },
-          el('img', { src: l.url, alt: '' }), on ? el('span', { class: 'bd', html: ICON.check }) : null));
-      }
-      if (grid.childNodes.length) logoGrid.append(el('div', { class: 'lbl' }, label), grid);
-    }
-  };
-  paintLogos();
-  const recentInfo = el('span', { class: 'row-mut' });
-  const paintRecent = () => { recentInfo.textContent = settings.recent.length ? tr('settings.files.recentCount', { n: fa(settings.recent.length) }) : tr('settings.files.recentEmpty'); };
-  paintRecent();
-  const lockNow = () => !!(active() && active().locked);
-
-  const SECTIONS = [
-    { id: 'look', name: tr('settings.sec.look'), icon: ICON.palette, color: '#2F7BF6', body: () => [
-      label(tr('settings.look.theme')), themeGrid,
-      label(tr('settings.look.language')), group(
-        row(tr('settings.look.uiLang'), tr('settings.look.uiLangHint'), seg(
-          Object.entries(UI_LANGS).map(([id, info]) => [id, info.name]),
-          () => settings.uiLang || 'fa',
-          async (v) => {
-            if (v === (settings.uiLang || 'fa')) return;
-            settings.uiLang = v;
-            await persistNow();
-            api.reloadWindows();
-            await startOver();
-          },
-        ))),
-      label(tr('settings.look.window')), group(
-        toggle('verticalTabs', tr('settings.look.verticalTabs'), tr('settings.look.verticalTabsHint')),
-        toggle('sidebar', tr('sidebar.title'), null, 'Ctrl+Shift+L')),
-      label(tr('settings.look.document')), group(
-        row(tr('settings.look.imgFrame'), tr('settings.look.imgFrameHint'), el('span', { class: 'row-end' },
-          el('span', { class: 'img-frame-thumb', 'aria-hidden': 'true' }),
-          sw(() => settings.imgFrame !== false, () => updateSettings({ imgFrame: settings.imgFrame === false }), tr('settings.look.imgFrame'))))),
-    ] },
-    { id: 'write', name: tr('settings.sec.write'), icon: ICON.edit, color: '#E8830C', body: () => [
-      label(tr('settings.write.typing')), group(
-        toggle('autoPair', tr('settings.write.autoPair'), tr('settings.write.autoPairHint')),
-        toggle('pasteLink', tr('settings.write.pasteLink'), tr('settings.write.pasteLinkHint')),
-        toggle('plainAfterPaste', tr('settings.write.plainAfterPaste'), tr('settings.write.plainAfterPasteHint')),
-        row(tr('settings.write.defaultDir'), tr('settings.write.defaultDirHint'), seg(rtlFirst([['rtl', tr('dir.rtlShort')], ['auto', tr('dir.auto')], ['ltr', tr('dir.ltrShort')]]), () => settings.dirMode || 'auto', (v) => updateSettings({ dirMode: v })))),
-      label(tr('settings.write.tools')), group(
-        toggle('spellcheck', tr('settings.write.spellcheckTag')),
-        row(tr('safeMode.title'), tr('settings.write.safeModeHint'), el('span', { class: 'row-end' }, kbd('F8'),
-          sw(lockNow, () => { const a = active(); if (a) setLocked(a, !a.locked, true); }, tr('safeMode.title'))))),
-    ] },
-    { id: 'ai', name: tr('settings.sec.ai'), icon: AI_SPARK, color: 'linear-gradient(135deg, #5B6CF0, #C04BD8 55%, #F0557A)', body: () => fedoraSettings({ row, group, label, sw, seg }) },
-    { id: 'font', name: tr('settings.sec.font'), icon: ICON.textSize, color: '#8E5BD9', body: () => (defHints.length = 0, [
-      // three groups: body text and headings each take a Persian and an English font; the interface has its own
-      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.body')), el('span', { class: 'lbl-note' }, tr('settings.font.docFontsHint'))),
-      group(
-        row(tr('settings.font.fa'), tr('settings.font.faHint'), fontSel('textFont')),
-        row(tr('settings.font.en'), tr('settings.font.enHint'), fontSel('textFontEn', { id: '', name: DEFAULT_EN_FONT + ' · ' + tr('common.defaultTag') }, [{ id: 'Vazirmatn', name: 'Vazirmatn' }]))),
-      label(tr('settings.font.headGroup')),
-      group(
-        row(tr('settings.font.fa'), null, fontSel('headFont', { id: '', name: tr('font.sameAsText') })),
-        row(tr('settings.font.en'), null, fontSel('headFontEn', { id: '', name: tr('font.sameAsText') }, [{ id: 'Inter', name: 'Inter' }, { id: 'Vazirmatn', name: 'Vazirmatn' }]))),
-      label(tr('settings.font.interface')),
-      group(
-        row(tr('settings.font.ui'), tr('settings.font.uiHint'), fontSel('uiFont', { id: '', name: tr('font.byLanguage') }))),
-      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.myDefaults')), resetFedo),
-      group(
-        defRow(tr('settings.font.textSize'), step(() => docDefaults().fontSize, setDef('fontSize', 1, 12, 32), (v) => fa(v)), 'fontSize', (v) => fa(v)),
-        defRow(tr('settings.font.lineHeight'), step(() => docDefaults().lineHeight, setDef('lineHeight', 0.05, 1.2, 3), (v) => fa2(v)), 'lineHeight', (v) => fa2(v)),
-        defRow(tr('settings.font.pageWidth'), seg(PAGE_WIDTHS.map(([v, k]) => [String(v), tr(k)]), () => docDefaults().pageWidth, (v) => setDefaults({ pageWidth: Number(v) })), 'pageWidth', (v) => { const w = PAGE_WIDTHS.find(([x]) => x === v); return w ? tr(w[1]) : fa(v); })),
-      el('div', { class: 'lbl plain set-free' }, tr('settings.font.defaultsNote')),
-      label(tr('settings.font.preview')), preview,
-    ]) },
-    { id: 'files', name: tr('settings.sec.files'), icon: ICON.save, color: '#2FA84F', body: () => [
-      label(tr('common.save')), group(
-        toggle('autosave', tr('settings.files.autosave'), tr('settings.files.autosaveHint')),
-        row(tr('settings.files.defaultExt'), null, seg([['md', 'Markdown'], ['txt', tr('save.format.txt')]], () => settings.defaultExt || 'md', (v) => updateSettings({ defaultExt: v })))),
-      label(tr('settings.files.startupHistory')), group(
-        toggle('restoreSession', tr('settings.files.restoreSession')),
-        row(tr('settings.files.autoSnapshot'), tr('settings.files.autoSnapshotHint'), step(() => settings.snapshotMinutes, clampSet('snapshotMinutes', 1, 1, 60), (v) => tr('settings.files.minutes', { n: fa(v) }))),
-        row(tr('menu.file.recent'), null, el('span', { class: 'row-end' }, recentInfo,
-          el('button', { class: 'set-select as-btn', onclick: () => { updateSettings({ recent: [] }); paintRecent(); toast(tr('toast.recentCleared'), 'ok'); } }, tr('settings.files.clearList'))))),
-    ] },
-    { id: 'keys', name: tr('settings.sec.keys'), icon: ICON.keyboard, color: '#6E6E78', body: () => [
-      el('div', { class: 'keys-grid' }, KEY_LIST.map((col) => el('div', { class: 'grp' }, col.map(([l, k]) => el('div', { class: 'kr', 'data-s': tr(l) + ' ' + k }, el('span', {}, tr(l)), kbd(k)))))),
-    ] },
-    { id: 'ext', name: tr('settings.sec.ext'), icon: ICON.group, color: '#5B5BD6', body: () => [
-      el('div', { class: 'lbl set-free plain' }, tr('settings.ext.note')),
-      el('div', { class: 'grp ex-grid' }, EXTENSIONS.map((x) => extCard(x, sw))),
-    ] },
-    { id: 'icon', name: tr('settings.sec.icon'), icon: ICON.image, color: '#E0457B', body: () => [
-      el('div', { class: 'lbl set-free' }, tr('settings.icon.note')), logoGrid,
-    ] },
-    { id: 'update', name: tr('settings.sec.update'), icon: ICON.download, color: '#0E9F8E', body: () => {
-      const card = el('div', { class: 'grp up-card set-free' });
-      const paint = () => {
-        const logo = (LOGOS.find((l) => l.id === settings.logo) || LOGOS[0] || {}).url;
-        const [tone, line] = updateStatusLine();
-        const acts = el('div', { class: 'up-acts' });
-        const b = (label, run, primary?) => acts.append(el('button', { class: 'hb' + (primary ? ' primary' : ''), onclick: run }, label));
-        if (upd.status === 'available') { b(upd.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), () => api.updateDownload(), true); b(tr('update.releaseNotes'), () => api.updateOpenPage('notes')); }
-        else if (upd.status === 'downloaded') { b(tr('update.installRestart'), installUpdate, true); b(tr('update.releaseNotes'), () => api.updateOpenPage('notes')); }
-        else if (upd.status === 'downloading') acts.append(el('span', { class: 'up-bar' }, el('i', { style: `width:${upd.percent || 0}%` })));
-        else acts.append(el('button', { class: 'hb', disabled: upd.status === 'checking', onclick: () => api.updateCheck() }, upd.status === 'checking' ? tr('update.checking') : tr('update.checkAgain')));
-        card.replaceChildren(
-          logo ? el('img', { src: logo, alt: '' }) : null,
-          el('div', { class: 'up-info' },
-            el('b', {}, `Fedo ${faVer(upd.current || (appInfo && appInfo.version) || '')}`),
-            el('span', { class: 'up-line ' + tone }, updReady() ? el('i', { class: 'dot' }) : null, line),
-            upd.manual ? el('small', {}, tr('update.portableHint')) : null),
-          acts);
-      };
-      paint();
-      updListeners.add(paint);
-      const auto = group(
-        toggle('updateAuto', tr('update.autoCheck'), tr('update.autoCheckHint')),
-        upd.manual ? null : toggle('updateDownload', tr('update.bgDownload'), tr('update.bgDownloadHint')),
-        upd.manual ? null : toggle('updateInstallOnQuit', tr('update.installOnQuit'), tr('update.installOnQuitHint')));
-      const link = (label, hint, text, which) => row(label, hint, el('button', { class: 'sv-link', onclick: () => api.updateOpenPage(which) }, text));
-      return [card, label(tr('update.checkAndInstall')), auto, label('GitHub'), group(
-        link(tr('update.allReleases'), null, tr('update.openInBrowser'), 'all'),
-        link(tr('update.manualDownload'), tr('update.manualDownloadHint'), tr('update.downloadPage'), 'all')),
-        el('p', { class: 'set-license set-free', dir: 'ltr' }, 'Licensed under ', el('b', {}, 'Doneshe'), ' technology.')];
-    } },
-  ];
-
-  // --- shell ---
-  const search = el('input', { type: 'text', placeholder: tr('settings.searchPlaceholder'), 'aria-label': tr('settings.searchPlaceholder'), spellcheck: 'false' });
-  const nav = el('div', { class: 'set-nav' }, el('label', { class: 'set-search' }, el('span', { class: 'ic', html: ICON.search }), search));
-  const content = el('div', { class: 'set-content' });
-  const secEl = (sc) => el('section', { class: 'set-sec', 'data-title': sc.name }, el('h2', {}, sc.name), sc.body());
-  const built = new Map(SECTIONS.map((sc) => [sc.id, secEl(sc)]));
-  let current = SECTIONS.find((x) => x.id === section) ? section : 'look';
-  // search hides rows (and whole sections) with a marker, so leaving the search restores only what it hid
-  const unhideSearched = (sec: HTMLElement) => {
-    for (const n of [sec, ...sec.querySelectorAll<HTMLElement>('[data-sh]')]) { n.hidden = false; delete n.dataset.sh; }
-  };
-  const show = (id) => {
-    current = id; search.value = '';
-    nav.querySelectorAll<HTMLElement>('.nv').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
-    const sec = built.get(id);
-    content.replaceChildren(sec);
-    unhideSearched(sec);
-    content.scrollTop = 0;
-    if (id === 'font') { paintPreview(); paintDefs(); }
-  };
-  for (const sc of SECTIONS) {
-    nav.append(el('button', { class: 'nv', 'data-id': sc.id, title: sc.name, onclick: () => show(sc.id) },
-      el('span', { class: 'sq', style: `background:${sc.color}`, html: sc.icon }), el('span', { class: 'nv-n' }, sc.name),
-      sc.id === 'update' && updReady() ? el('span', { class: 'nv-dot', role: 'img', 'aria-label': tr('update.newReady') }) : null));
-  }
-  const hideS = (n, h) => { n.hidden = h; if (h) n.dataset.sh = '1'; else delete n.dataset.sh; };
-  search.addEventListener('input', () => {
-    const q = search.value.trim().toLowerCase();
-    if (!q) { show(current); return; }
-    nav.querySelectorAll('.nv').forEach((b) => b.classList.remove('on'));
-    let any = false;
-    content.replaceChildren(...SECTIONS.map((sc) => {
-      const node = built.get(sc.id);
-      const whole = sc.name.toLowerCase().includes(q);
-      let hit = whole;
-      for (const r of node.querySelectorAll<HTMLElement>('[data-s]')) { const ok = whole || r.dataset.s.toLowerCase().includes(q); hideS(r, !ok); hit = hit || ok; }
-      for (const g of node.querySelectorAll('.grp:not(.set-free)')) hideS(g, !g.querySelector('[data-s]:not([hidden])'));
-      for (const f of node.querySelectorAll<HTMLElement>('.set-free')) hideS(f, !whole);
-      for (const l of node.querySelectorAll<HTMLElement>('.lbl:not(.set-free)')) hideS(l, !l.nextElementSibling || l.nextElementSibling.hasAttribute('hidden'));
-      hideS(node, !hit);
-      any = any || hit;
-      return node;
-    }));
-    if (!any) content.append(el('div', { class: 'set-none' }, tr('settings.noResults')));
-    paintPreview();
-  });
-  const close = () => {
-    ov.remove(); document.removeEventListener('keydown', onEsc, true); settingsOpen = null; updListeners.clear();
-    for (const n of built.values()) unhideSearched(n);
-  };
-  const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .fd-mpop, .ex-sheet-wrap')) { e.preventDefault(); e.stopPropagation(); close(); } };
-  const box = el('div', { class: 'modal set-modal', dir: langDir(), role: 'dialog', 'aria-label': tr('settings.title') }, nav,
-    el('div', { class: 'set-main' }, el('button', { class: 'set-close', title: tr('common.close'), html: ICON.x, onclick: close }), content));
-  const ov = el('div', { class: 'overlay' }, box);
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
-  document.addEventListener('keydown', onEsc, true);
-  document.body.append(ov);
-  settingsOpen = show;
-  show(current);
-}
+  },
+  clearRecent: (changed) => { void clearRecent(changed); },
+  updates: () => upd,
+  onUpdate: (node, paint) => whileOnPage(updListeners, node, paint),
+  installUpdate: () => { void installUpdate(); },
+});
+const openSettings = (page: SettingsPageId = 'look'): void => settingsWindow.open(page);
+setupBarItems({ settings: () => settings, update: (patch) => updateSettings(patch), edit: (bar) => openSettings(`bars.${bar}`) });
 
 // ======================================================================
 // main menu
@@ -4058,26 +3737,27 @@ function openMainMenu(anchor) {
   const r = anchor.getBoundingClientRect();
   const fontNow = (key) => (settings[key] && !FONTS.find((f) => f.id === settings[key]) ? [{ label: settings[key], checked: true, style: `font-family: '${settings[key]}'`, run: () => {} }] : []);
   anchor.classList.add('open');
-  showMenu([
-    { tiles: [
-      { icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: 'Ctrl+T', run: () => newTab() },
-      { icon: ICON.folder, label: tr('common.open'), title: 'Ctrl+O', run: openDialog },
-      { icon: ICON.save, label: tr('common.save'), title: 'Ctrl+S', run: () => save() },
-      { icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
-    ] },
-    { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
-    telegramConnected() ? { icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
-    { icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
-    { icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
-    { icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
-    { icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
+  const again = () => openMainMenu(anchor);
+  const tiles = shownRows([
+    { id: 'menu-new', icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: 'Ctrl+T', run: () => newTab() },
+    { id: 'menu-open', icon: ICON.folder, label: tr('common.open'), title: 'Ctrl+O', run: openDialog },
+    { id: 'menu-save', icon: ICON.save, label: tr('common.save'), title: 'Ctrl+S', run: () => save() },
+    { id: 'menu-export', icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
+  ], again);
+  const rows = shownRows([
+    { id: 'menu-quick', icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
+    telegramConnected() ? { id: 'menu-telegram', icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
+    { id: 'menu-folder', icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
+    { id: 'menu-save-as', icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
+    { id: 'menu-save-all', icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
+    { id: 'menu-window', icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
     'sep',
-    { icon: ICON.sidebar, label: tr('sidebar.outline'), key: 'Ctrl+Shift+1', switch: outlineShown, run: () => setSidePart('sideOutline', !outlineShown()) },
-    { icon: ICON.folder, label: tr('sidebar.filesRecent'), key: 'Ctrl+Shift+3', switch: filesShown, run: () => setSidePart('sideFiles', !filesShown()) },
-    vtabsSwitch(),
-    { icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
+    { id: 'menu-outline', icon: ICON.sidebar, label: tr('sidebar.outline'), key: 'Ctrl+Shift+1', switch: outlineShown, run: () => setSidePart('sideOutline', !outlineShown()) },
+    { id: 'menu-files', icon: ICON.folder, label: tr('sidebar.filesRecent'), key: 'Ctrl+Shift+3', switch: filesShown, run: () => setSidePart('sideFiles', !filesShown()) },
+    { id: 'menu-vtabs', ...vtabsSwitch() },
+    { id: 'menu-source', icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
     'sep',
-    { icon: ICON.palette, label: tr('settings.sec.look'), sub: [
+    { id: 'menu-look', icon: ICON.palette, label: tr('settings.sec.look'), sub: [
       { header: tr('settings.look.theme') },
       ...THEMES.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
       ...customThemes.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
@@ -4091,12 +3771,13 @@ function openMainMenu(anchor) {
       { label: tr('settings.font.ui'), sub: [...fontItems('uiFont'), ...fontNow('uiFont')] },
       'sep',
       { label: tr('menu.look.windowsFonts'), run: () => openSettings('font') },
-      { label: tr('menu.look.appIcon'), run: () => openSettings('icon') },
+      { label: tr('menu.look.appIcon'), run: () => openSettings('logo') },
     ] },
     { icon: ICON.settings, label: tr('settings.title'), key: 'Ctrl+,', run: () => openSettings() },
-    { icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
-    { icon: ICON.download, label: tr('settings.sec.update'), badge: updReady() ? tr('update.versionReadyBadge', { v: faVer(upd.version) }) : null, run: () => openSettings('update') },
-  ], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
+    { id: 'menu-keys', icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
+    { id: 'menu-update', icon: ICON.download, label: tr('settings.sec.update'), badge: updateWaits(upd) ? tr('update.versionReadyBadge', { v: versionText(upd.version) }) : null, run: () => openSettings('about') },
+  ], again);
+  showMenu([tiles.length ? { tiles } : null, ...rows], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
 }
 
 const showShortcuts = () => openSettings('keys');
@@ -4125,7 +3806,7 @@ function buildFindCard() {
     el('span', { class: 'ic', html: ICON.search }),
     el('input', { id: 'find-q', placeholder: tr('find.placeholder'), 'aria-label': tr('find.labelFind'), dir: 'auto', spellcheck: 'false' }),
     el('span', { class: 'count', id: 'find-count', 'aria-live': 'polite' }),
-    el('button', { class: 'fb-opt', id: 'find-case', type: 'button', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, 'Aa'));
+    el('button', { class: 'fb-opt', id: 'find-case', type: 'button', dir: 'ltr', title: tr('find.matchCase'), 'aria-pressed': 'false', onclick: () => toggleFindOpt('matchCase') }, el('span', { 'data-ink': 'latin' }, 'Aa')));
   // «next» sits before «previous», so in Persian it is the one on the right
   const nav = (sfx: string) => [
     btn(`find-next${sfx}`, ICON.chevDown, tr('find.next'), () => findStep(1)),
@@ -4300,7 +3981,7 @@ function paintFindBadges() {
     const n = countOf(t);
     if (!n) continue;
     document.querySelectorAll(`#tabs .tab[data-id="${t.id}"] .t-title, #vtabs-list .tab[data-id="${t.id}"] .t-title`)
-      .forEach((title) => title.after(el('span', { class: 'find-bd' }, fa(n))));
+      .forEach((title) => title.after(el('span', { class: 'find-bd' }, el('span', { 'data-ink': 'latin' }, fa(n)))));
   }
 }
 function runFind() {
@@ -4544,11 +4225,8 @@ function openZoomPanel(anchor) {
 let repaintSyncCard = null;
 function openTelegramSettings() {
   closePopover();
-  void openSettings('ext').then(() => {
-    const x = EXTENSIONS.find((e) => e.key === 'extTelegram');
-    const card = [...document.querySelectorAll<HTMLElement>('.set-modal .ex-card')].find((c) => c.dataset.s.startsWith(x.name));
-    card?.querySelector<HTMLElement>('.ex-more')?.click();
-  });
+  openSettings('ext');
+  openExtensionSheet('telegram');
 }
 function openFromTelegram() {
   closePopover();
@@ -5292,7 +4970,7 @@ function onKey(e) {
   if (e.altKey && !ctrl && !e.shiftKey && code === 'KeyH' && t && t.mode === 'wysiwyg' && settings.extColor !== false) { handled(); applyLastColor(t); return; }
   if (e.altKey && !ctrl && !e.shiftKey && code === 'KeyT' && t && t.mode === 'wysiwyg' && settings.extTranslate !== false) { handled(); translateSelection(t); return; }
   if (ctrl && !e.shiftKey && !e.altKey && code === 'KeyJ' && t && !isTypingField()) { handled(); openFedora(t); return; }
-  if (ctrl && e.shiftKey && !e.altKey && code === 'KeyJ' && t) { handled(); openDocFedora(t, $('#btn-fedora')); return; }
+  if (ctrl && e.shiftKey && !e.altKey && code === 'KeyJ' && t) { handled(); openDocFedora(t, topButton()); return; }
   if (e.key === 'F11') { handled(); api.fullscreen(); return; }
   if (e.key === 'F2' && !ctrl && !e.altKey && t && !isTypingField()) { handled(); startRename(t); return; }
   if (e.key === 'F12' || (ctrl && e.shiftKey && code === 'KeyI')) { handled(); api.devtools(); return; }

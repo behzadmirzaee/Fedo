@@ -1,4 +1,5 @@
-// Shapes used by the assistant (fedora.ts).
+// Shapes used by the assistant (fedora.ts) and its settings.
+import type { Settings } from './types.js';
 
 export interface Character {
   id: string;
@@ -82,9 +83,67 @@ export interface OutputProgress {
   resume?: () => unknown;
 }
 
+/** how a model answered when it was last tested */
+export type ModelStatus = 'ok' | 'minute' | 'busy' | 'day' | 'gone' | 'badkey';
 export interface ModelInfo {
   id: string;
-  status?: string;
+  status?: ModelStatus;
+  free?: boolean;
+}
+
+export type PromptOutput = 'replace' | 'below' | 'tab';
+export interface PromptExample {
+  title: string;
+  input: string;
+  output: string;
+}
+export interface PromptFile {
+  name: string;
+  text: string;
+}
+/** a saved instruction; with examples or reference files it is a skill */
+export interface Prompt {
+  id: string;
+  name: string;
+  desc: string;
+  icon: string;
+  output: PromptOutput;
+  /** shown in the toolbar over selected text */
+  inBar: boolean;
+  on: boolean;
+  text: string;
+  examples: PromptExample[];
+  files: PromptFile[];
+}
+
+/** the settings, with those that exist only once the assistant has been used */
+export type AiSettings = Omit<Settings, 'aiModelCache'> & {
+  aiModelCache: Record<string, ModelInfo[]>;
+  aiEnabled?: boolean;
+  aiShowName?: boolean;
+  aiChar?: string;
+  aiCharName?: string;
+  aiCharFace?: string | null;
+  aiCharFull?: string | null;
+  aiPrompts?: Prompt[];
+  aiBuiltOff?: Record<string, boolean>;
+  aiModel?: string;
+  aiFallback?: string;
+  aiClaudeModel?: string;
+  aiClaudeFallback?: string;
+  aiOpenaiModel?: string;
+  aiOpenaiFallback?: string;
+  aiCustomBaseUrl?: string;
+  aiProbedAt?: number;
+};
+type ToastKind = 'info' | 'ok' | 'warn' | 'err';
+/** what the assistant's settings need from the app */
+export interface AssistantHost {
+  api: Window['api'];
+  settings: () => AiSettings;
+  updateSettings: (patch: Partial<AiSettings>) => void;
+  toast: (text: string, kind?: ToastKind) => unknown;
+  refreshViews: () => void;
 }
 
 export interface PopElement extends HTMLElement {
@@ -94,8 +153,4 @@ export interface PopElement extends HTMLElement {
 
 export interface MenuElement extends HTMLElement {
   _close?: () => void;
-}
-
-export interface SettingsElement extends HTMLElement {
-  _show?: (section: string) => void;
 }

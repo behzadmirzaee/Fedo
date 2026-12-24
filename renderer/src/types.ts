@@ -16,9 +16,11 @@ export interface DraftMeta {
 }
 
 /** every setting: the ones with a default, plus those that exist only once the person has used a feature */
-export type Settings = Omit<typeof DEFAULTS, 'recent' | 'locked' | 'positions' | 'saveMemory' | 'userDefaults' | 'folder' | 'lastColor' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
+export type Settings = Omit<typeof DEFAULTS, 'recent' | 'hiddenItems' | 'locked' | 'positions' | 'saveMemory' | 'userDefaults' | 'folder' | 'lastColor' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
   recent: RecentFile[];
   locked: string[];
+  /** the buttons of the bars and the main menu that are hidden (ids of bar-catalog.ts) */
+  hiddenItems: string[];
   positions: Record<string, { sel: number; scroll: number; source: boolean }>;
   saveMemory: Record<string, SaveMemory>;
   userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth'>> | null;
