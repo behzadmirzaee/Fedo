@@ -3,7 +3,8 @@
 // at start-up. Everything happens on a canvas in the renderer: the original image is never written over;
 // the caller gets the edited bytes back and decides where they go.
 import './imgedit.css';
-import { el, ICON, modal, fa } from './ui.js';
+import { modal } from './dialog.js';
+import { el, ICON, fa } from './ui.js';
 import { emojiPanel } from './emoji.js';
 import { t, langDir } from './i18n.js';
 import { isInside } from './dom.js';

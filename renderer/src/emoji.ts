@@ -1,7 +1,8 @@
 // Emoji picker for the editor's right-click menu: search, pinned emoji on top, recent, then every emoji by group.
 // The full list (emoji-data.json) comes from emojibase (English names and tags, Emoji 15 and older, which Windows
 // can draw); it is loaded the first time the picker opens.
-import { el, ICON, toast, fa } from './ui.js';
+import { toast } from './toast.js';
+import { el, ICON, fa } from './ui.js';
 import { t, getLang, langDir } from './i18n.js';
 
 const s = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;

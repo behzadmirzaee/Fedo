@@ -1,7 +1,9 @@
 // Documents whose tab was closed with unsaved work: nothing is asked, they wait in the «recent» lists.
 import { DraftId } from './ids.js';
 import { parseDraftAbout } from './drafts.js';
-import { langDir, t as tr } from './i18n.js';
+import { t as tr } from './i18n.js';
+import { UNDO_ICON } from './message-icons.js';
+import { notice } from './notice.js';
 import { ICON, basename, el } from './ui.js';
 
 const api = window.api;
@@ -38,8 +40,7 @@ export function dropButton(doc: Shelved, drop: () => void): HTMLElement {
 
 /** the line over a file whose unsaved changes came back with it */
 export function backNote(toFile: () => void): HTMLElement {
-  const note = el('div', { class: 'doc-note', dir: langDir(), role: 'status' }, el('span', { class: 'ic', html: ICON.history }), el('span', {}, tr('unsaved.back')),
-    el('button', { class: 'btn', onclick: () => { note.remove(); toFile(); } }, tr('unsaved.toFile')),
-    el('button', { class: 'icon-btn', title: tr('common.close'), 'aria-label': tr('common.close'), html: ICON.x, onclick: () => { note.remove(); } }));
+  const note: HTMLElement = notice({ kind: 'info', title: tr('unsaved.back'), icon: ICON.history, className: 'doc-note', onClose: () => { note.remove(); },
+    actions: [{ label: tr('unsaved.toFile'), icon: UNDO_ICON, run: () => { note.remove(); toFile(); } }] });
   return note;
 }

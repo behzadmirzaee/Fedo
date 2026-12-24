@@ -44,7 +44,7 @@ import type { SaveMemory, SavePlace } from './save-memory.js';
 import { drawRecent, installRecentKeys, markRecentCurrent } from './recent-list.js';
 import type { RecentActions, RecentRow, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
-import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
+import { t as tr, setLang, getLang, langDir, langLocale } from './i18n.js';
 import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
@@ -58,7 +58,16 @@ import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
-import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
+import { el, ICON, showMenu, closeMenu, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
+import { retryAction, saveToast, toast, undoAction } from './toast.js';
+import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
+import type { NamedDoc } from './questions.js';
+import { askFunLogo, askLanguage, askLogo } from './welcome.js';
+import { fileError } from './file-error.js';
+import { fitMessageInk } from './message-ink.js';
+import { noticeParts } from './notice.js';
+import { undo } from '@milkdown/kit/prose/history';
+import { undo as undoSource } from '@codemirror/commands';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
 import { CLOUD_ICON, SEND_ICON, formerFolder, keepInTelegram, keptInTelegram, livesInTelegram, onTelegramChange, reportDraft, reportSaved, setTabSync, startTelegram, tabSynced, telegramConnected, telegramState, whenSettled } from './telegram.js';
@@ -206,11 +215,11 @@ function buildLayout() {
     snapshotNow: async () => {
       const t = active();
       if (!t || (!t.path && !t.md.trim())) { toast(tr('toast.docEmpty'), 'info'); return false; }
-      const label = await modal({ title: tr('history.manualTitle'), text: tr('history.manualPrompt'), input: '', buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.save'), primary: true }] });
+      const label = await askVersionName();
       if (label == null) return false;
       const r = await api.historyAdd(docKey(t), t.md, 'manual', label.trim());
       t.lastSnap = t.md; t.lastSnapTime = Date.now();
-      toast(r.skipped ? tr('history.alreadySaved') : tr('history.versionSaved'));
+      if (r.skipped) toast(tr('history.alreadySaved'), 'info'); else toast(tr('history.versionSaved'), 'ok');
       return true;
     },
   });
@@ -550,7 +559,7 @@ async function openLink(t, href) {
   const abs = /^[a-zA-Z]:[\\/]/.test(clean) || clean.startsWith('/') ? clean : t.path ? dirname(t.path) + '/' + clean : null;
   if (!abs) return;
   if (/\.(md|markdown|mdown|mkd|txt)$/i.test(abs)) {
-    if ((await api.stat(abs)).exists) openPath(abs); else toast(tr('toast.fileNotFound', { name: basename(abs) }));
+    if ((await api.stat(abs)).exists) openPath(abs); else toast(tr('toast.fileNotFound', { name: basename(abs) }), 'err');
   } else api.openExternal(abs);
 }
 function showSelectionCount(text) {
@@ -576,6 +585,7 @@ async function uploadImage(t, file) {
 
 function contentChanged(t, md) {
   t.md = md;
+  if (replaced?.t === t && docOf(t) !== replaced.doc) { replaced.node.remove(); replaced = null; }
   noteDocChange(t);
   noteChangeForName();
   const wasDirty = t.dirty;
@@ -895,7 +905,7 @@ async function commitRename(t, value, ext) {
   const target = dirname(old).replace(/[\\/]+$/, '') + sep + newBase;
   const r = await api.renameFile(old, target).catch((e): { ok: boolean; exists?: boolean; error?: string } => ({ ok: false, error: String(e && e.message || e) }));
   if (!r || !r.ok) {
-    toast(r && r.exists ? tr('toast.fileExistsInFolder', { name: newBase }) : (r && r.error ? tr('toast.renameFailedErr', { err: r.error }) : tr('toast.renameFailed')), 'err');
+    toast(tr('toast.renameFailed'), 'err', { sub: r?.exists ? tr('toast.fileExistsInFolder', { name: newBase }) : r?.error ? reasonOf(r.error) : undefined });
     renderTabs();
     return;
   }
@@ -1278,11 +1288,11 @@ function hideSide(t) {
   renderTabs();
   activateTab(other);
   saveSessionSoon();
-  toast(tr('split.closedSideToast', { name: tabTitle(t) }), 5000, { label: tr('common.restore'), run: () => {
+  toast(tr('split.closedSideToast', { name: tabTitle(t) }), 'neutral', { sub: tr('split.closedSideHint'), icon: ICON.split, actions: [undoAction(() => {
     if (!tabById(prev.a) || !tabById(prev.b)) return;
     if (!roomForTwo()) { noRoom(); return; }
     split = prev; renderTabs(); activateTab(t.id); saveSessionSoon();
-  } });
+  })] });
 }
 /** the document shown on one side of the pair changes; the other side stays */
 function switchSide(side: 'a' | 'b', t: Tab) {
@@ -1626,14 +1636,11 @@ async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }
   if (kept) { void renderRecent(); if (!quiet) announceShelved([t]); }
   return true;
 }
+const named = (t: Tab): NamedDoc => ({ name: tabTitle(t), path: t.path });
 /** only when its text could not be kept (the disk is full, …) */
 async function askBeforeLosing(t: Tab): Promise<boolean> {
   activateTab(t.id);
-  const r = await modal({
-    title: tr('dialog.unsaved.saveOneTitle', { name: tabTitle(t) }),
-    text: tr('dialog.unsaved.loseChanges'),
-    buttons: [{ label: tr('common.dontSave'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('common.save'), value: 'save', primary: true }],
-  });
+  const r = await askBeforeClosingTab(named(t));
   return r === 'discard' || (r === 'save' && save(t));
 }
 
@@ -1649,10 +1656,12 @@ let closedToast: HTMLElement | null = null;
 function announceShelved(list: Tab[]): void {
   const [first] = list;
   if (!first) return;
-  const text = list.length > 1 ? tr('toast.closedMany', { n: fa(list.length), days: fa(30) })
-    : tr(first.path ? 'toast.closedWithChanges' : 'toast.closedUnsaved', { name: first.path ? basename(first.path) : nameOnly(fileNameOf(first)), days: fa(30) });
+  const days = fa(30);
   const ids = list.map((t) => t.draftId);
-  closedToast = toast(text, 7000, { label: tr('common.restore'), run: async () => { for (const id of ids) await unshelve(id); } }, 'info');
+  const text = list.length > 1 ? tr('toast.closedMany', { n: fa(list.length) }) : tr('toast.closed', { name: first.path ? basename(first.path) : nameOnly(fileNameOf(first)) });
+  const sub = tr(list.length > 1 ? 'toast.keptMany' : first.path ? 'toast.keptChanges' : 'toast.keptRecent', { days });
+  const bringBack = async (): Promise<void> => { for (const id of ids) await unshelve(id); };
+  closedToast = toast(text, 'neutral', { sub, icon: ICON.history, actions: [undoAction(bringBack, ['Ctrl', 'Shift', 'T'])] });
 }
 /** brings a closed document back into a tab */
 async function unshelve(id: DraftId): Promise<Tab | null> {
@@ -1699,10 +1708,10 @@ async function dropShelved(doc: Shelved): Promise<void> {
   await api.draftDelete(doc.id);
   void renderRecent();
   if (!draft) return;
-  toast(tr(doc.path ? 'toast.changesDropped' : 'toast.docDropped', { name: doc.name }), 6000, { label: tr('common.restore'), run: async () => {
+  toast(tr(doc.path ? 'toast.changesDropped' : 'toast.docDropped', { name: doc.name }), 'neutral', { icon: ICON.trash, actions: [undoAction(async () => {
     await api.draftSave(doc.id, draft.content, draft.about);
     void renderRecent();
-  } }, 'info');
+  })] });
 }
 // ---------- Ctrl+Shift+T: closed tabs and windows ----------
 function closedTabOf(t: Tab, kept: boolean): ClosedTab {
@@ -1793,7 +1802,7 @@ async function copyFileToClipboard(t: Tab) {
   const text = textOf(t);
   if (!t.path && !text.trim()) { toast(tr('toast.docEmpty'), 'info'); return; }
   const onDisk = !!t.path && !t.dirty && await api.copyFile(t.path);
-  if (onDisk || await api.copyTextFile(fileNameOf(t), text)) toast(tr('toast.fileCopied'), 'ok'); else toast(tr('toast.copyFileFailed'), 'err');
+  if (onDisk || await api.copyTextFile(fileNameOf(t), text)) toast(tr('toast.fileCopied'), 'ok', { sub: tr('toast.fileCopiedHint') }); else toast(tr('toast.copyFileFailed'), 'err');
 }
 
 const vtabsSwitch = () => ({ icon: ICON.vtabs, label: tr('settings.look.verticalTabs'), switch: () => !!settings.verticalTabs, run: () => updateSettings({ verticalTabs: !settings.verticalTabs }) });
@@ -1873,7 +1882,7 @@ async function copyPlainText(t) {
   const text = plainSelection(t);
   if (!text.trim()) { toast(tr('toast.selectTextFirst'), 'info'); return; }
   try { await navigator.clipboard.writeText(text); toast(tr('toast.copiedPlain'), 'ok'); }
-  catch { toast(tr('toast.copyRetry'), 'err'); }
+  catch { toast(tr('translate.copyFailed'), 'err', { actions: [retryAction(() => copyPlainText(t))] }); }
 }
 function searchSelection(t) {
   if (!t || settings.extGoogle === false) return;
@@ -2000,7 +2009,7 @@ function openImageMenu(t, blk, x, y) {
   }
   items.push(
     { icon: ICON.copy, label: tr('image.copy'), run: () => copyImage(blk) },
-    { icon: ICON.folder, label: tr('file.showInFolder'), disabled: info.kind !== 'file', run: async () => { if (!(await api.reveal(info.abs))) toast(tr('image.fileMissing'), 5000, null, 'warn'); } },
+    { icon: ICON.folder, label: tr('file.showInFolder'), disabled: info.kind !== 'file', run: async () => { if (!(await api.reveal(info.abs))) toast(tr('image.fileMissing'), 'warn', { sub: tr('image.fileMissingHint') }); } },
     'sep',
     { icon: ICON.trash, label: tr('image.delete'), danger: true, run: () => {
       if (t.locked) { showLockedToast(); return; }
@@ -2073,8 +2082,8 @@ async function editImage(t, blk) {
   };
   setSrc(info.src, newSrc);
   getView(t.crepe).focus();
-  toast(info.kind === 'file' ? tr('toast.imageSavedOriginalKept') : tr('toast.imageSavedBesideDoc'), 6000,
-    { label: tr('common.restore'), run: () => setSrc(newSrc, info.src) }, 'ok');
+  const actions = [undoAction(() => setSrc(newSrc, info.src))];
+  if (info.kind === 'file') toast(tr('toast.imageSavedOriginalKept'), 'ok', { sub: tr('toast.originalKept'), actions }); else toast(tr('toast.imageSavedBesideDoc'), 'ok', { actions });
 }
 
 // ---------- copy the whole document ----------
@@ -2083,14 +2092,14 @@ async function copyWholeDoc() {
   const t = active();
   if (!t) return;
   const md = plainForClipboard(t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
-  if (!md.trim()) { toast(tr('toast.docEmpty')); return; }
+  if (!md.trim()) { toast(tr('toast.docEmpty'), 'info'); return; }
   try {
     const html = t.mode === 'source' ? null : htmlForClipboard(getEditorHTML(t.crepe));
     if (html && window.ClipboardItem) {
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([md], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
     } else await navigator.clipboard.writeText(md);
   } catch {
-    try { await navigator.clipboard.writeText(md); } catch { toast(tr('translate.copyFailed'), 'err'); return; }
+    try { await navigator.clipboard.writeText(md); } catch { toast(tr('translate.copyFailed'), 'err', { actions: [retryAction(copyWholeDoc)] }); return; }
   }
   const b = $('#btn-copyall');
   clearTimeout(copyDoneTimer);
@@ -2117,14 +2126,14 @@ async function detachTabs(list, alwaysOnTop, at?) {
 async function mergeInto(m) {
   const list = [...tabs];
   const ok = await api.sendTo(m.target, list.map(tabPayload), m.at);
-  if (!ok) { toast(tr('toast.targetWinNotFound')); return; }
+  if (!ok) { toast(tr('toast.targetWinNotFound'), 'err'); return; }
   for (const t of list) if (t.path) { dropDraft(t); api.unwatch(t.path); } else clearTimeout(t.draftTimer);
   tabs.length = 0;
   await api.closeNow();
 }
 async function sendTabsToMain(list) {
   const ok = await api.toMain(list.map(tabPayload));
-  if (!ok) { toast(tr('toast.mainWinNotFound')); return; }
+  if (!ok) { toast(tr('toast.mainWinNotFound'), 'err'); return; }
   for (const t of list) await closeTab(t, { moved: true });
   if (!tabs.length || (tabs.length === 1 && !tabs[0].path && !tabs[0].md.trim())) api.closeNow();
 }
@@ -2171,7 +2180,7 @@ async function receiveTabs(payloads, at?) {
   }
   renderTabs();
   const left = (payloads || []).filter((p) => p.draft).length;
-  if (left) { saveSession(); toast(tr('toast.unsavedMoved', { n: fa(left) }), 5000, null, 'info'); }
+  if (left) { saveSession(); toast(tr('toast.unsavedMoved', { n: fa(left) }), 'info', { icon: ICON.window }); }
 }
 // ---------- always on top ----------
 const onTop = () => document.body.classList.contains('on-top');
@@ -2194,13 +2203,13 @@ async function setWindowOnTop(on) {
 async function pinTab(t = active()) {
   if (!t) return;
   if (tabs.length > 1) await detachTabs([t], true);
-  else if (await setWindowOnTop(true)) toast(tr('toast.alwaysOnTopOn'), 'ok');
+  else if (await setWindowOnTop(true)) toast(tr('toast.alwaysOnTopOn'), 'info', { icon: ICON.pin });
 }
 /** undo «always on top»: the tabs go back to the main window; the main window itself just stops floating */
 async function unpinWindow() {
   if (winRole !== 'main' && (await api.winInfo()).count > 1) { await sendTabsToMain([...tabs]); return; }
   await setWindowOnTop(false);
-  toast(tr('toast.alwaysOnTopOff'));
+  toast(tr('toast.alwaysOnTopOff'), 'info', { icon: ICON.pinOff });
 }
 function togglePin() { return onTop() ? unpinWindow() : pinTab(); }
 
@@ -2208,16 +2217,21 @@ function togglePin() { return onTop() ? unpinWindow() : pinTab(); }
 // files
 // ======================================================================
 const LARGE_FILE_CHARS = 400000;
+/** why a file could not be read or written, in the person's words where they are known */
+function reasonOf(error: unknown): string {
+  const why = fileError(error);
+  return 'key' in why ? tr(why.key) : why.text;
+}
 async function openPath(p, { activate = true, group = null, changes = true } = {}) {
   const existing = tabs.find((t) => samePath(t.path, p));
   if (existing) { if (activate) activateTab(existing.id); return existing; }
   let file;
-  try { file = await api.readFile(p); } catch (e) { toast(tr('toast.openFileFailed', { name: basename(p) })); return null; }
+  try { file = await api.readFile(p); } catch (e) { toast(tr('toast.openFileFailed', { name: basename(p) }), 'err', { sub: reasonOf(e) }); return null; }
   // building the editor for a very large file keeps the window busy for a few seconds:
   // say so first, and let the notice paint before the work starts
   let loading = null;
   if (file.content.length > LARGE_FILE_CHARS) {
-    loading = toast(tr('toast.openingLargeFile', { name: basename(p) }), 120000, null, 'info');
+    loading = toast(tr('toast.openingLargeFile', { name: basename(p) }), 'info', { sub: tr('toast.largeFileHint'), busy: true });
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   }
   // reuse a blank untitled tab instead of piling up tabs
@@ -2348,12 +2362,8 @@ const cleanName = (n) => n.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').t
 let appInfo = null;
 
 async function editNamePresets() {
-  const ta = el('textarea', { class: 'np-edit', dir: 'auto', rows: 7, spellcheck: 'false' });
-  ta.value = (settings.namePresets || DEFAULT_NAME_PRESETS).join('\n');
-  const ok = await modal({ title: tr('save.presetsTitle'), text: tr('save.presetsText'), body: ta,
-    buttons: [{ label: tr('common.resetDefault'), value: 'reset' }, { label: tr('common.cancel'), value: null }, { label: tr('common.save'), value: 'ok', primary: true }] });
-  if (ok === 'reset') updateSettings({ namePresets: [...DEFAULT_NAME_PRESETS] });
-  else if (ok === 'ok') updateSettings({ namePresets: ta.value.split('\n').map(cleanName).filter(Boolean).slice(0, 30) });
+  const names = await askNamePresets(settings.namePresets || DEFAULT_NAME_PRESETS, DEFAULT_NAME_PRESETS);
+  if (names) updateSettings({ namePresets: names.map(cleanName).filter(Boolean).slice(0, 30) });
 }
 
 const SAVE_KINDS = new Set(['md', 'txt']);
@@ -2388,7 +2398,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
     const tail = el('span', { class: 'sv-tail', dir: 'ltr' });
     const nameBox = el('label', { class: 'sv-field', for: 'sv-name' }, inp, tail);
     // a file with the chosen name already in the folder: said here while typing, not only after «ذخیره» (the confirm stays)
-    const existsWarn = el('div', { class: 'sv-warn sv-exists', role: 'status', hidden: true });
+    const existsWarn = el('div', { class: 'notice k-warn sv-notice', role: 'status', hidden: true });
     fieldDragSelect(nameBox, inp);
     // as in the design (both languages): «date and time» at the top right, the edit pencil at the top left
     const chips = el('div', { class: 'sv-chips', dir: 'rtl' });
@@ -2470,7 +2480,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       onclick: () => { zip.pdf = !zip.pdf; zipCk.classList.toggle('on', zip.pdf); zipCk.setAttribute('aria-checked', String(zip.pdf)); paint(); } });
     const zipMd = el('span', { dir: 'ltr' });
     const zipImgs = el('small', {});
-    const zipWarn = el('div', { class: 'sv-warn', role: 'status', hidden: true });
+    const zipWarn = el('div', { class: 'notice k-warn sv-notice', role: 'status', hidden: true });
     const zipBox = el('div', { class: 'sv-zip', hidden: true },
       el('div', { class: 'sv-zip-h' }, tr('save.zip.inside')),
       el('div', { class: 'sv-zip-f' }, el('span', { class: 'ic', html: ICON.page }), zipMd),
@@ -2485,7 +2495,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
         zipImgs.textContent = tr('save.zip.images', { n: fa(found.size), size: size < 1048576 ? tr('save.zip.kb', { n: fa(Math.max(1, Math.round(size / 1024))) }) : tr('save.zip.mb', { n: mb(size) }) });
         const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeURI(x.raw.replace(/^<|>$/g, ''))));
         zipWarn.hidden = !missing.length;
-        zipWarn.replaceChildren(el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) })));
+        zipWarn.replaceChildren(...noticeParts({ kind: 'warn', title: tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) }) }));
       });
     }
     const optsBox = el('div', { class: 'sv-opts' }, pdfRow, themeRow, zipBox);
@@ -2544,8 +2554,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       existsWarn.hidden = !taken.length;
       nameBox.classList.toggle('warn', taken.length > 0);
       if (taken.length) {
-        existsWarn.replaceChildren(el('span', { class: 'ic', html: ICON.warn }),
-          el('span', {}, taken.length === 1 ? tr('save.existsInline', { name: taken[0] }) : tr('save.existsInlineMany', { n: fa(taken.length) })));
+        existsWarn.replaceChildren(...noticeParts({ kind: 'warn', title: taken.length === 1 ? tr('save.existsInline', { name: taken[0] }) : tr('save.existsInlineMany', { n: fa(taken.length) }) }));
         summary.textContent = taken.length === 1 ? tr('save.replaceOne') : tr('save.replaceMany', { n: fa(taken.length) });
         summary.classList.add('w');
       }
@@ -2667,15 +2676,9 @@ async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
     for (const p of all) {
       if (samePath(p, t.path)) continue;
       const ex = await api.stat(p).catch(() => ({ exists: false }));
-      if (ex.exists) taken.push(basename(p));
+      if (ex.exists) taken.push(p);
     }
-    if (taken.length) {
-      const ok = await modal({
-        title: taken.length === 1 ? tr('save.existsOne', { name: taken[0] }) : tr('save.existsMany', { n: fa(taken.length) }),
-        text: (taken.length > 1 ? taken.map((x) => tr('common.quote', { text: x })).join(tr('common.listSep')) + '. ' : '') + tr('save.overwriteText'),
-        buttons: [{ label: tr('save.chooseOtherName'), value: false }, { label: tr('save.overwrite'), value: true, danger: true }] });
-      if (!ok) continue;
-    }
+    if (taken.length && !await askOverwrite(taken)) continue;
     const file = r.path ?? t.path;
     if (file && r.memory) settings.saveMemory = withNewest(settings.saveMemory, posKey(file), r.memory, FILE_MEMORY_MAX);
     const lastSavePlace: SavePlace = !r.folder ? 'telegram' : r.telegram ? 'both' : 'folder';
@@ -2693,41 +2696,35 @@ async function exportTo(t, list, look: ExportLook) {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
       const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
       if (out) made.push(out);
-    } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
+    } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase() }), 'err', { sub: reasonOf(e) }); }
   }
   return made;
 }
 /** the save card's buttons for one file on disk */
 const fileActions = (p, { open = false } = {}) => [
-  open ? { icon: ICON.file, label: tr('common.open'), run: () => api.openExternal(p) } : null,
-  { icon: ICON.folder, label: tr('file.showInFolder'), primary: !open, run: () => api.reveal(p) },
+  open ? { icon: ICON.page, label: tr('common.open'), run: () => api.openExternal(p) } : null,
+  { icon: ICON.folder, label: tr('file.showInFolder'), run: () => api.reveal(p) },
   { icon: ICON.copy, label: tr('file.copyFile'), done: tr('common.copied'), run: async () => { const ok = await api.copyFile(p); if (!ok) toast(tr('toast.copyFileFailed'), 'err'); return ok; } },
 ].filter(Boolean);
 const fmtOf = (p) => (p.match(/\.([^.\\/]+)$/) || ['', ''])[1].toUpperCase();
 const andList = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(tr('common.listSep')) + tr('common.listAnd') + xs[xs.length - 1]);
 /** a document saved through the save window (first save, save as), with any extra formats made alongside */
-function announceSave(docPath, others = [], failed = 0, toTelegram = false) {
-  const parts = [];
-  if (others.length) parts.push(tr('save.alongWith', { list: andList([...new Set(others.map(fmtOf))]) }));
-  if (failed) parts.push(tr('save.failedCount', { n: fa(failed) }));
-  saveToast({
-    title: tr('toast.saved'),
-    name: basename(docPath),
-    folder: dirname(docPath),
-    extra: parts.join(tr('common.semiSep')) || null,
-    note: toTelegram ? { icon: SEND_ICON, text: tr('telegram.saveCard') } : null,
-    actions: fileActions(docPath),
-  });
+function announceSave(docPath: string, others: string[] = [], failed = 0, toTelegram = false) {
+  const notes = [
+    others.length ? { icon: ICON.download, text: tr('save.alongWith', { list: andList([...new Set(others.map(fmtOf))]) }) } : null,
+    failed ? { icon: ICON.warn, text: tr('save.failedCount', { n: fa(failed) }) } : null,
+    toTelegram ? { icon: SEND_ICON, text: tr('telegram.saveCard') } : null,
+  ].filter(Boolean);
+  saveToast({ title: tr('toast.saved'), files: [{ name: basename(docPath), folder: dirname(docPath) }], notes, actions: fileActions(docPath) });
 }
 /** exports made without saving the document itself */
-function announceFiles(files) {
+function announceFiles(files: string[]) {
   if (!files.length) return;
   const last = files[files.length - 1];
   const one = files.length === 1;
   saveToast({
     title: one ? tr('save.exportedOne') : tr('save.exportedMany', { n: fa(files.length) }),
-    name: one ? basename(last) : andList(files.map(basename)),
-    folder: dirname(last),
+    files: files.map((path) => ({ name: basename(path), folder: dirname(path) })),
     actions: one ? fileActions(last, { open: true }) : fileActions(last).slice(0, 1),
   });
 }
@@ -2760,7 +2757,7 @@ async function save(t = active(), as = false, silent = false) {
     const r = await api.writeFile(p, content);
     t.mtime = r.mtime;
   } catch (e) {
-    toast(tr('toast.saveFailed', { err: e.message || e }), 5000, null, 'err');
+    toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t, as))] });
     return false;
   }
   if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
@@ -2789,7 +2786,7 @@ async function save(t = active(), as = false, silent = false) {
   saveSession();
   if (extras) {
     const files = [];
-    for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 5000, null, 'err'); } }
+    for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 'err', { sub: reasonOf(e) }); } }
     files.push(...await exportTo(t, extras.exports || [], extras.memory ?? exportLook()));
     announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length, telegramConnected() && tabSynced(t));
   }
@@ -2808,11 +2805,11 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
   catchUp(t);
   const content = textOf(t);
   const oldKey = docKey(t);
-  if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 4000, null, 'info'); return false; }
+  if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON }); return false; }
   try {
     await keepInTelegram(t, fileNameOf(t), content, how === 'automatically');
   } catch (e) {
-    toast(tr('toast.saveFailed', { err: e.message || e }), 5000, null, 'err');
+    toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t))] });
     return false;
   }
   t.baseline = content;
@@ -2834,10 +2831,10 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
 async function announceTelegram(t: Tab, first: boolean) {
   const mark = await whenSettled(t);
   if (mark === 'sent') {
-    if (first) toast(tr('telegram.toast.saved'), 6000, { label: tr('telegram.toast.openChat'), run: () => { void api.tgOpenBot(); } }, 'ok');
+    if (first) toast(tr('telegram.toast.saved'), 'ok', { actions: [{ label: tr('telegram.toast.openChat'), icon: SEND_ICON, run: () => { void api.tgOpenBot(); } }] });
     else if (t.id === activeId) updateStatus(tr('telegram.status.updated'));
-  } else if (mark === 'waiting') toast(tr('telegram.toast.later'), 5000, null, 'info');
-  else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 8000, { label: tr('common.retry'), run: () => { void save(t); } }, 'err');
+  } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
+  else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
 }
 /** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
 async function carryImages(oldPath, newPath, md) {
@@ -2851,7 +2848,7 @@ async function carryImages(oldPath, newPath, md) {
   }
   if (!rels.length) return;
   const r = await api.copyRelative(dirname(oldPath), dirname(newPath), rels).catch(() => null);
-  if (r && r.missing && r.missing.length) toast(tr('save.imagesNotCarried', { n: fa(r.missing.length) }), 6000, null, 'warn');
+  if (r && r.missing && r.missing.length) toast(tr('save.imagesNotCarried', { n: fa(r.missing.length) }), 'warn', { sub: tr('save.imagesNotCarriedHint') });
 }
 async function saveAll() {
   for (const t of tabs.filter((x) => x.dirty)) if (!(await save(t))) return false;
@@ -2890,17 +2887,13 @@ async function onExternalChange(p) {
       setContent(t, content, { asSaved: true });
       await api.historyAdd(p, t.md, 'external');
       t.lastSnap = t.md;
-      toast(tr('toast.externalUpdated', { name: basename(p) }));
+      toast(tr('toast.externalUpdated', { name: basename(p) }), 'info', { icon: ICON.refresh });
     } else await askMineOrDisk(t);
   }
 }
 /** the file changed outside Fedo while the document has unsaved changes: which of the two stays? */
 async function askMineOrDisk(t: Tab) {
-  const loadDisk = await modal({
-    title: tr('dialog.external.title', { name: basename(t.path) }),
-    text: tr('dialog.external.text'),
-    buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
-  });
+  const loadDisk = await askMineOrNew(basename(t.path), t.mtime);
   if (!loadDisk) return;
   await api.historyAdd(t.path, t.md, 'auto');
   setContent(t, t.diskContent, { asSaved: true });
@@ -2926,7 +2919,7 @@ function openShown(r: ShownRow): void {
   if (r.exists) void openRecent(r);
   // the changes of a file that is gone open as a document of their own
   else if (r.left) void unshelve(r.left.id);
-  else toast(tr('toast.fileMovedOrDeleted'));
+  else toast(tr('toast.fileMovedOrDeleted'), 'warn');
 }
 function setRecent(recent: { path: string; time: number }[]): void {
   settings.recent = recent;
@@ -2941,7 +2934,7 @@ function restoreRecent(before: { path: string; time: number }[]): void {
 function removeRecent(path: string): void {
   const before = settings.recent;
   setRecent(before.filter((x) => !samePath(x.path, path)));
-  toast(tr('toast.recentRemoved', { name: basename(path) }), 6000, { label: tr('common.restore'), run: () => restoreRecent(before) }, 'info');
+  toast(tr('toast.recentRemoved', { name: basename(path) }), 'neutral', { icon: ICON.check, actions: [undoAction(() => restoreRecent(before))] });
 }
 /** empties the list of files; unsaved documents are kept apart and stay */
 async function clearRecent(changed: () => void = () => {}): Promise<void> {
@@ -2949,7 +2942,7 @@ async function clearRecent(changed: () => void = () => {}): Promise<void> {
   setRecent([]);
   changed();
   const kept = (await shelvedDocs()).length > 0;
-  toast(tr(kept ? 'toast.recentClearedKept' : 'toast.recentCleared'), 6000, { label: tr('common.restore'), run: () => { restoreRecent(before); changed(); } }, 'info');
+  toast(tr('toast.recentCleared'), 'neutral', { sub: kept ? tr('toast.recentClearedKept') : undefined, icon: ICON.check, actions: [undoAction(() => { restoreRecent(before); changed(); })] });
 }
 function recentOptions(btn: HTMLElement): void {
   const r = btn.getBoundingClientRect();
@@ -3492,6 +3485,7 @@ function applyTheme() {
   }
   if (tabs.length) renderTabs(); // group names take readable colours for the theme
   fitTelegramInk();
+  fitMessageInk();
   const root = document.documentElement.style;
   root.setProperty('--text-size', settings.fontSize + 'px');
   root.setProperty('--page-width', settings.pageWidth + 'px');
@@ -3584,14 +3578,14 @@ function onUpdateState(next, initial = false) {
   updListeners.forEach((f) => f());
   if (initial || prev.status === next.status) return;
   if (next.status === 'available' && prev.status !== 'downloading') {
-    toast(tr('update.versionReady', { v: versionText(next.version) }), 12000, [
-      { label: next.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), run: () => api.updateDownload() },
-      { label: tr('common.later'), run: () => {} },
-    ], 'info');
+    toast(tr('update.versionReady', { v: versionText(next.version) }), 'neutral', { icon: ICON.download, ms: 12000, actions: [
+      { label: tr('common.later'), quiet: true, run: () => {} },
+      { label: next.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), icon: ICON.download, run: () => api.updateDownload() },
+    ] });
   } else if (next.status === 'downloaded') {
-    toast(tr('update.versionDownloaded', { v: versionText(next.version) }), 15000, [{ label: tr('update.installRestart'), run: installUpdate }], 'ok');
+    toast(tr('update.versionDownloaded', { v: versionText(next.version) }), 'ok', { ms: 15000, actions: [{ label: tr('update.installRestart'), icon: ICON.refresh, run: installUpdate }] });
   } else if (next.status === 'error' && prev.status === 'downloading') {
-    toast(tr('update.downloadIncomplete'), 6000, [{ label: tr('common.retry'), run: () => api.updateDownload() }], 'err');
+    toast(tr('update.downloadIncomplete'), 'err', { actions: [retryAction(() => api.updateDownload())] });
   }
 }
 // ---------- the update pill next to the menu: quiet, but it stays until the update is done ----------
@@ -3684,11 +3678,7 @@ function openUpdatePop(anchor) {
 async function installUpdate() {
   const lost = await keepUnsaved();
   if (lost.length) {
-    const r = await modal({
-      title: tr('update.saveBeforeInstallTitle'),
-      text: tr('update.saveBeforeInstallText', { target: lost.length === 1 ? tr('common.quote', { text: tabTitle(lost[0]) }) : tr('update.nDocs', { n: fa(lost.length) }) }),
-      buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('update.installWithoutSaving'), value: 'drop', danger: true, aside: true }, { label: tr('update.saveAndInstall'), value: 'save', primary: true }],
-    });
+    const r = await askBeforeInstalling(lost.map(named), versionText(upd.version));
     if (!r) return;
     if (r === 'save') for (const t of lost) if (!(await save(t))) return;
   }
@@ -4033,50 +4023,47 @@ function replaceOne() {
   e.replaceCurrent(findR().value);
   updateFindCount();
 }
-const nameList = (list: Tab[]) => list.map((t) => tr('common.quote', { text: tabTitle(t) })).join(langDir() === 'rtl' ? '، ' : ', ');
+const undoEachText = (): string => tr('find.undoPerDoc', { key: 'Ctrl+Z' });
+const docOf = (t: Tab) => (t.mode === 'source' ? t.cm.state.doc : getView(t.crepe).state.doc);
+/** the toast that offers to take a replacement back, for as long as nothing else changed in the document */
+let replaced: { t: Tab; doc: unknown; node: HTMLElement } | null = null;
+function announceReplaced(t: Tab, text: string): void {
+  focusEditor(t); // Ctrl+Z works only with the editor focused
+  const doc = docOf(t);
+  const node = toast(text, 'ok', { actions: [undoAction(() => {
+    if (!tabs.includes(t)) return;
+    activateTab(t.id);
+    if (docOf(t) !== doc) { toast(undoEachText(), 'info'); return; }
+    if (t.mode === 'source') undoSource(t.cm); else { const view = getView(t.crepe); undo(view.state, view.dispatch); }
+    updateFindCount();
+    focusEditor(t);
+  }, ['Ctrl', 'Z'])] });
+  replaced = { t, doc, node };
+}
 async function replaceAllText() {
   const q = findQ().value;
   if (!q) return;
   runFind();
   const r = findR().value;
   const withHits = searchedTabs().filter((t) => countOf(t) > 0);
-  if (!withHits.length) { toast(tr('find.nothingFound')); return; }
+  if (!withHits.length) { toast(tr('find.nothingFound'), 'info', { icon: ICON.search }); return; }
   if (findScope === 'doc' || withHits.length === 1) {
     if (guardLocked()) return;
     const e = engineFor(withHits[0]);
-    const n = e.info().count;
-    const ok = await modal({
-      title: tr('find.foundN', { n: fa(n) }),
-      text: r ? tr('find.replaceAllConfirm', { q, r }) : tr('find.deleteAllConfirm', { q }),
-      buttons: [{ label: tr('common.cancel'), value: false }, { label: r ? tr('find.replaceAllBtn') : tr('find.deleteAllBtn'), value: true, primary: true }],
-    });
-    if (!ok) return;
+    if (!await askReplaceAll({ from: q, to: r, docs: [{ name: tabTitle(withHits[0]), count: e.info().count }], locked: [] })) return;
     const done = e.replaceAll(r);
     updateFindCount();
-    // the toast offers Ctrl+Z, and undo only works with the editor focused
-    focusEditor(withHits[0]);
-    toast(tr('find.replacedToast', { n: fa(done), key: 'Ctrl+Z' }), 4000);
+    announceReplaced(withHits[0], tr(r ? 'find.replacedToast' : 'find.deletedToast', { n: fa(done) }));
     return;
   }
   const open = withHits.filter((t) => !t.locked), locked = withHits.filter((t) => t.locked);
   if (!open.length) { showLockedToast(); return; }
-  const n = open.reduce((a, t) => a + countOf(t), 0);
-  const text = [
-    r ? tr('find.replaceAllDocsText', { q, r, names: nameList(open) }) : tr('find.deleteAllDocsText', { q, names: nameList(open) }),
-    locked.length ? tr('find.lockedSkipped', { names: nameList(locked) }) : '',
-    tr('find.undoPerDoc', { key: 'Ctrl+Z' }),
-  ].filter(Boolean).join(' ');
-  const ok = await modal({
-    title: tr('find.replaceAllDocsTitle', { n: fa(n), d: fa(open.length) }),
-    text,
-    buttons: [{ label: tr('common.cancel'), value: false }, { label: r ? tr('find.replaceAllBtn') : tr('find.deleteAllBtn'), value: true, primary: true }],
-  });
-  if (!ok) return;
+  if (!await askReplaceAll({ from: q, to: r, docs: open.map((t) => ({ name: tabTitle(t), count: countOf(t) })), locked: locked.map(tabTitle) })) return;
   let done = 0;
   for (const t of open) done += engineFor(t).replaceAll(r);
   updateFindCount();
   focusEditor(findOwner || active());
-  toast(tr('find.replacedDocsToast', { n: fa(done), d: fa(open.length), key: 'Ctrl+Z' }), 5000);
+  toast(tr(r ? 'find.replacedDocsToast' : 'find.deletedDocsToast', { n: fa(done), d: fa(open.length) }), 'ok', { sub: undoEachText() });
 }
 // each ready-made action shows how many places it would touch, before anything is applied
 function presetCount(t: Tab, p) {
@@ -4108,25 +4095,21 @@ async function runPreset(p) {
     findQ().value = p.find;
     runFind();
     const n = searchedTabs().reduce((a, t) => a + countOf(t), 0);
-    toast(n ? tr('find.foundNamed', { n: fa(n), name: p.name || p.find }) : tr('find.notFoundNamed', { name: p.name || p.find }));
+    toast(n ? tr('find.foundNamed', { n: fa(n), name: p.name || p.find }) : tr('find.notFoundNamed', { name: p.name || p.find }), 'info', { icon: ICON.search });
     return;
   }
   if (findScope === 'doc' && guardLocked()) return;
   const owner = findOwner || active();
-  if (findScope === 'doc' && owner.mode === 'source') { setMode(owner, 'wysiwyg'); toast(tr('find.switchedToLive')); }
+  if (findScope === 'doc' && owner.mode === 'source') { setMode(owner, 'wysiwyg'); toast(tr('find.switchedToLive'), 'info'); }
   const jobs = list.filter((t) => t.mode !== 'source').map((t) => ({ t, edits: pmCollectEdits(getView(t.crepe), p.rule) })).filter((j) => j.edits.length);
   const n = jobs.reduce((a, j) => a + j.edits.length, 0);
-  if (!n) { toast(tr('find.presetNone')); return; }
-  const ok = await modal({
-    title: tr('find.foundN', { n: fa(n) }),
-    text: tr('find.presetConfirm', { label: p.label, sample: p.sample }),
-    buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('find.applyAll'), value: true, primary: true }],
-  });
-  if (!ok) return;
+  if (!n) { toast(tr('find.presetNone'), 'info', { icon: ICON.search }); return; }
+  if (!await askPreset(n, p)) return;
   for (const j of jobs) pmApplyEdits(getView(j.t.crepe), j.edits);
   runFind();
-  focusEditor(owner);
-  toast(tr('find.fixedToast', { n: fa(n), key: 'Ctrl+Z' }), 4000);
+  const text = tr('find.fixedToast', { n: fa(n) });
+  if (jobs.length === 1) announceReplaced(jobs[0].t, text);
+  else { focusEditor(owner); toast(text, 'ok', { sub: undoEachText() }); }
 }
 function setupFindInputs() {
   const q = findQ();
@@ -4398,14 +4381,14 @@ function setLocked(t, on, silent = false) {
   }
   renderTabs();
   if (t.id === activeId) { updateStatus(); if (outlineShown()) renderOutline(); }
-  if (!silent) toast(t.locked ? tr('safeMode.turnedOnToast') : tr('safeMode.turnedOffToast'));
+  if (!silent) { if (t.locked) toast(tr('safeMode.turnedOnToast'), 'neutral', { sub: tr('safeMode.readOnly'), icon: ICON.lock }); else toast(tr('safeMode.turnedOffToast'), 'neutral', { icon: ICON.unlock }); }
   if (!t.locked && t.id === activeId) focusEditor(t);
 }
 let lockToastAt = 0;
 function showLockedToast() {
   if (Date.now() - lockToastAt < 1800) return;
   lockToastAt = Date.now();
-  toast(tr('safeMode.blockedToast'), 4000, { label: tr('safeMode.turnOff'), run: () => { const t = active(); if (t) setLocked(t, false); } });
+  toast(tr('safeMode.blockedToast'), 'neutral', { sub: tr('safeMode.on'), icon: ICON.lock, actions: [{ label: tr('safeMode.turnOffShort'), icon: ICON.unlock, keys: ['F8'], run: () => { const t = active(); if (t) setLocked(t, false); } }] });
 }
 /** keep the source editor read-only while safe mode is on */
 function syncLockView(t: Tab): void {
@@ -4659,95 +4642,18 @@ function openThemeGallery(onChange?) {
   if (cur) cur.scrollIntoView({ block: 'center' });
 }
 
-/** first run: pick the app language (the window itself switches language and side as you pick) */
-function firstRunLanguage(current) {
-  return new Promise<string>((resolve) => {
-    let lang = UI_LANGS[current] ? current : 'en';
-    const s = (k) => UI_LANGS[lang].dict[k];
-    const h = el('h3'), p = el('p'), note = el('div', { class: 'lang-note' }), step = el('span', { class: 'lang-step' });
-    const go = el('button', { class: 'btn primary', onclick: () => done() });
-    const opts = Object.entries(UI_LANGS).sort(([a], [b]) => (a === 'en' ? -1 : b === 'en' ? 1 : 0)).map(([id, info]) =>
-      el('button', { class: 'lang-opt', 'data-id': id, dir: info.dir, role: 'radio', onclick: () => { lang = id; paint(); } }, el('span', { class: 'lang-ck', html: ICON.check }), el('b', {}, info.name)));
-    const box = el('div', { class: 'modal lang-modal', role: 'dialog' },
-      el('div', { class: 'm-body' }, h, p, el('div', { class: 'lang-opts', role: 'radiogroup' }, opts), note),
-      el('div', { class: 'row' }, step, go));
-    const ov = el('div', { class: 'overlay' }, box);
-    function paint() {
-      box.dir = UI_LANGS[lang].dir; box.lang = lang;
-      box.style.fontFamily = lang === 'en' ? "'Inter', 'Vazirmatn', sans-serif" : "'Vazirmatn', sans-serif";
-      box.setAttribute('aria-label', s('firstRun.title'));
-      h.textContent = s('firstRun.title'); p.textContent = s('firstRun.text'); note.textContent = s('firstRun.note');
-      step.textContent = s('firstRun.step'); go.textContent = s('firstRun.continue');
-      for (const o of opts) { const on = o.dataset.id === lang; o.classList.toggle('on', on); o.setAttribute('aria-checked', String(on)); }
-    }
-    const onKey = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
-    function done() { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(lang); }
-    paint();
-    document.addEventListener('keydown', onKey, true);
-    document.body.append(ov);
-    go.focus();
-  });
-}
-function openLogoPicker(firstRun = false) {
-  const grid = el('div', { class: 'logo-grid' });
-  const pick = (id) => {
-    grid.querySelectorAll<HTMLElement>('.logo-opt').forEach((n) => n.classList.toggle('on', n.dataset.id === id));
-    updateSettings({ logo: id });
-  };
-  for (const fun of [false, true]) {
-    if (fun) grid.append(el('div', { class: 'logo-sep' }, tr('logo.parallelWorld')));
-    for (const l of LOGOS.filter((x) => x.fun === fun)) {
-      const b = el('button', { class: 'logo-opt' + (settings.logo === l.id ? ' on' : ''), 'data-id': l.id, 'aria-label': l.name }, el('img', { src: l.url, alt: '' }));
-      b.addEventListener('click', () => pick(l.id));
-      grid.append(b);
-    }
-  }
-  modal({
-    title: firstRun ? tr('logo.firstRunTitle') : tr('settings.sec.icon'),
-    text: firstRun ? tr('logo.firstRunText') : tr('logo.pickerText'),
-    body: grid,
-    buttons: [{ label: firstRun ? tr('logo.start') : tr('common.close'), value: true, primary: true }],
-  }).then(() => { if (!settings.logoChosen || !settings.memeLogosOffered) updateSettings({ logoChosen: true, memeLogosOffered: true }); });
+async function openLogoPicker() {
+  await askLogo(settings.logo, (logo) => updateSettings({ logo }));
+  if (!settings.logoChosen || !settings.memeLogosOffered) updateSettings({ logoChosen: true, memeLogosOffered: true });
 }
 /**
  * Once, for people who had Fedo before the fun icons arrived (version 2.7): offer them. A new install
  * sees every icon in its first-run picker instead, and later versions never show this again.
  */
-function openMemeLogos() {
-  let chosen = null;
-  const current = LOGOS.find((l) => l.id === settings.logo) || LOGOS.find((l) => l.id === '08');
-  const grid = el('div', { class: 'meme-grid' });
-  const useBtn = el('button', { class: 'btn primary', disabled: true }, tr('logo.useThis'));
-  for (const l of LOGOS.filter((x) => x.fun)) {
-    const b = el('button', { class: 'meme-opt', 'aria-label': l.name, 'aria-pressed': 'false' }, el('img', { src: l.url, alt: '' }), el('span', { class: 'bd', html: ICON.check }));
-    b.addEventListener('click', () => {
-      chosen = l.id;
-      grid.querySelectorAll('.meme-opt').forEach((n) => { const on = n === b; n.classList.toggle('on', on); n.setAttribute('aria-pressed', String(on)); });
-      useBtn.disabled = false;
-    });
-    grid.append(b);
-  }
-  const close = (apply) => {
-    ov.remove();
-    document.removeEventListener('keydown', onKey, true);
-    updateSettings(apply && chosen ? { logo: chosen, memeLogosOffered: true } : { memeLogosOffered: true });
-    if (apply && chosen) toast(tr('logo.changedToast'), 'ok');
-  };
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); } };
-  useBtn.addEventListener('click', () => close(true));
-  const box = el('div', { class: 'modal meme-modal', dir: langDir(), role: 'dialog', 'aria-label': tr('logo.funTitle') },
-    el('div', { class: 'mm-body' },
-      el('div', { class: 'mm-head' },
-        el('div', { class: 'mm-t' }, el('h3', {}, tr('logo.funHeading')), el('p', {}, tr('logo.funSub'))),
-        current ? el('div', { class: 'mm-cur' }, el('img', { src: current.url, alt: tr('logo.current') }), el('span', {}, tr('logo.current'))) : null),
-      grid),
-    el('div', { class: 'mm-foot' },
-      el('span', { class: 'mm-hint' }, tr('logo.funHint')),
-      el('button', { class: 'btn', onclick: () => close(false) }, tr('logo.keepCurrent')),
-      useBtn));
-  const ov = el('div', { class: 'overlay' }, box);
-  document.addEventListener('keydown', onKey, true);
-  document.body.append(ov);
+async function offerFunLogos() {
+  const logo = await askFunLogo(LOGOS.find((l) => l.id === settings.logo) ?? LOGOS.find((l) => l.id === '08'));
+  updateSettings(logo ? { logo, memeLogosOffered: true } : { memeLogosOffered: true });
+  if (logo) toast(tr('logo.changedToast'), 'ok');
 }
 
 document.addEventListener('copy', (e) => {
@@ -4928,7 +4834,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
   renderTabs();
   const a = tabs.find((t) => (entry.active && (samePath(t.path, entry.active) || t.draftId === entry.active)));
   if (a) activateTab(a.id);
-  if (restoredDrafts) toast(tr('toast.draftsRestored', { n: fa(restoredDrafts) }));
+  if (restoredDrafts) toast(tr('toast.draftsRestored', { n: fa(restoredDrafts) }), 'ok');
   saveSession();
 }
 
@@ -5158,7 +5064,7 @@ async function keepUnsaved(): Promise<Tab[]> {
 }
 /** loads the page again, for another language: the tabs come back as they are, saved or not */
 async function startOver() {
-  if ((await keepUnsaved()).length) { toast(tr('settings.look.uiLangRestart'), 6000, null, 'info'); return; }
+  if ((await keepUnsaved()).length) { toast(tr('settings.look.uiLangRestart'), 'info', { sub: tr('settings.look.uiLangRestartHint'), ms: 6000 }); return; }
   await persistNow();
   location.reload();
 }
@@ -5173,11 +5079,7 @@ api.onRequestClose(requestClose);
 async function closeWindow() {
   const dirty = await keepUnsaved();
   if (dirty.length) {
-    const r = await modal({
-      title: dirty.length === 1 ? tr('dialog.unsaved.oneTitle', { name: tabTitle(dirty[0]) }) : tr('dialog.unsaved.manyTitle', { n: fa(dirty.length) }),
-      text: tr('dialog.unsaved.quitText'),
-      buttons: [{ label: tr('common.closeWithoutSaving'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: dirty.length > 1 ? tr('common.saveAll') : tr('common.save'), value: 'save', primary: true }],
-    });
+    const r = await askBeforeQuitting(dirty.map(named));
     if (!r) return;
     if (r === 'save') for (const t of dirty) if (!(await save(t))) return;
   }
@@ -5279,7 +5181,7 @@ export async function start() {
   // first run: the app language first (English unless the person picks Persian), then the app icon
   if (!settings.langChosen) {
     if (!settings.welcomed && !settings.logoChosen && winRole === 'main' && !tabs.length) {
-      const lang = await firstRunLanguage(settings.uiLang);
+      const lang = await askLanguage(settings.uiLang);
       settings.langChosen = true;
       if (lang !== settings.uiLang) { settings.uiLang = lang; await api.setSettings(settings); location.reload(); return; }
     }
@@ -5290,8 +5192,8 @@ export async function start() {
   else if (!activeId) activateTab(tabs[0].id);
   if (!settings.welcomed) { settings.welcomed = true; persistSettings(); }
   if (settings.logo && !LOGOS.some((l) => l.id === settings.logo)) updateSettings({ logo: '08' }); // an icon that was removed
-  if (!settings.logoChosen && winRole === 'main') setTimeout(() => openLogoPicker(true), 400);
-  else if (!settings.memeLogosOffered && winRole === 'main' && LOGOS.some((l) => l.fun)) setTimeout(() => openMemeLogos(), 900);
+  if (!settings.logoChosen && winRole === 'main') setTimeout(() => { void openLogoPicker(); }, 400);
+  else if (!settings.memeLogosOffered && winRole === 'main' && LOGOS.some((l) => l.fun)) setTimeout(() => { void offerFunLogos(); }, 900);
   applyAll();
   api.booted();
   // warm up what Settings needs, so its first opening is instant

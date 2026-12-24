@@ -1,6 +1,8 @@
 // Built-in extensions "translator" and "Google search" for the selection toolbar.
 // The translator card opens under the selection on request only (button or Alt+T); its main job is to show
 // the meaning, so the language pickers and the actions (copy, replace, insert below) stay quiet.
+import { notice } from './notice.js';
+import { retryAction } from './toast.js';
 import { el, ICON } from './ui.js';
 import { t, getLang, langDir } from './i18n.js';
 import { orderText } from './ltr-isolate.js';
@@ -162,9 +164,8 @@ export function openTranslate(opts) {
       return;
     }
     if (st.state === 'err') {
-      body.append(el('div', { class: 'tr-err' }, el('span', { class: 'ic', html: ICON.warn }),
-        el('span', {}, el('b', {}, t('translate.connErrTitle')), el('small', {}, st.err || t('translate.connErrHint')))));
-      acts.append(qa(ICON.refresh, t('common.tryAgain'), run));
+      body.append(notice({ kind: 'err', title: t('translate.connErrTitle'), text: st.err || t('translate.connErrHint'), below: true, className: 'tr-notice',
+        actions: [{ label: t('common.tryAgain'), icon: ICON.refresh, run }] }));
       return;
     }
     const r = st.result;
@@ -190,7 +191,7 @@ export function openTranslate(opts) {
     }
   };
   const copyText = async (s, b, label?) => {
-    try { await navigator.clipboard.writeText(s); } catch { toast(t('translate.copyFailed'), 'err'); return; }
+    try { await navigator.clipboard.writeText(s); } catch { toast(t('translate.copyFailed'), 'err', { actions: [retryAction(() => copyText(s, b, label))] }); return; }
     if (!b) return;
     const old = [...b.childNodes];
     b.classList.add('ok');

@@ -1,5 +1,5 @@
 // Shapes used by the assistant (fedora.ts) and its settings.
-import type { Settings } from './types.js';
+import type { Settings, ToastKind, ToastOptions } from './types.js';
 
 export interface Character {
   id: string;
@@ -136,13 +136,12 @@ export type AiSettings = Omit<Settings, 'aiModelCache'> & {
   aiCustomBaseUrl?: string;
   aiProbedAt?: number;
 };
-type ToastKind = 'info' | 'ok' | 'warn' | 'err';
 /** what the assistant's settings need from the app */
 export interface AssistantHost {
   api: Window['api'];
   settings: () => AiSettings;
   updateSettings: (patch: Partial<AiSettings>) => void;
-  toast: (text: string, kind?: ToastKind) => unknown;
+  toast: (text: string, kind: ToastKind, options?: ToastOptions) => unknown;
   refreshViews: () => void;
 }
 

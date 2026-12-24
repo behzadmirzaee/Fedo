@@ -1,7 +1,8 @@
 // The page's side of «Save to Telegram»: keeps the last state main sent and passes the person's choices on.
 import { whileOnPage } from './dom.js';
 import { t as tr } from './i18n.js';
-import { dirname, toast } from './ui.js';
+import { toast } from './toast.js';
+import { ICON, dirname } from './ui.js';
 import { TELEGRAM_OFF, fileOf, isConnected, isSynced, parseTelegramState, syncMarkOf } from './telegram-state.js';
 import type { SyncMark, TelegramState } from './telegram-state.js';
 import type { Tab } from './types.js';
@@ -46,8 +47,8 @@ export function startTelegram(openSettings: () => void, writeDraft: (tab: Tab) =
   api.onTgState(receive);
   api.onTgNotice(({ kind, name }) => {
     if (kind === 'paired') toast(tr('telegram.toast.paired'), 'ok');
-    else if (kind === 'big') toast(tr('telegram.toast.big', { name: name ?? '' }), 6000, null, 'warn');
-    else toast(tr(kind === 'blocked' ? 'telegram.toast.blocked' : 'telegram.toast.token'), 8000, { label: tr('settings.title'), run: openSettings }, 'err');
+    else if (kind === 'big') toast(tr('telegram.toast.big', { name: name ?? '' }), 'warn', { sub: tr('telegram.toast.bigHint'), ms: 6000 });
+    else toast(tr('telegram.toast.stopped'), 'err', { sub: tr(kind === 'blocked' ? 'telegram.toast.blocked' : 'telegram.toast.token'), actions: [{ label: tr('settings.title'), icon: ICON.settings, run: openSettings }] });
   });
   window.addEventListener('online', () => { if (state.offline) void api.tgSendNow(); });
   return api.tgState().then(receive).catch(() => {});
@@ -66,7 +67,7 @@ export async function setTabSync(tab: Tab, on: boolean, quiet = false): Promise<
   tab.syncOnSave = on;
   if (!on) return;
   await keepDraft(tab);
-  if (tab.telegramId === undefined && !quiet) toast(tr('telegram.toast.whenWritten'), 4000, null, 'info');
+  if (tab.telegramId === undefined && !quiet) toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON });
 }
 
 /** the draft of a document without a file was written: once switched on, Telegram follows the draft */

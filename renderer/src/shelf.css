@@ -1,13 +1,6 @@
 /* Unsaved work: the line over a document it came back with, and how it looks in the «recent» lists */
 
 /* ---------- a line over the document ---------- */
-.doc-note { --note: var(--accent); box-sizing: border-box; width: min(calc(100% - 32px), calc(var(--page-width, 860px) - 96px)); margin: 14px auto 0; display: flex; align-items: center; gap: 10px; padding-block: 7px; padding-inline: 14px 8px; border-radius: 12px; background: color-mix(in srgb, var(--note) 11%, transparent); font-size: 12.5px; line-height: 1.7; }
-.doc-note > span:not(.ic) { flex: 1; }
-.doc-note .ic { display: grid; flex: none; color: var(--note); }
-.doc-note .ic svg { width: 18px; height: 18px; }
-.doc-note .btn { height: 28px; padding-inline: 14px; font-size: 12px; flex: none; background: var(--ctl-2); box-shadow: var(--sh); }
-.doc-note .icon-btn { width: 26px; height: 26px; flex: none; }
-.doc-note .icon-btn svg { width: 13px; height: 13px; }
 .pane:has(> .doc-note) > :is(.wysiwyg, .source) { min-height: calc(100% - 60px); }
 
 /* ---------- in the lists ---------- */

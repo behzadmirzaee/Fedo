@@ -37,6 +37,8 @@ export function installShim() {
     stat: async (p) => (files.has(p) ? { exists: true, mtime: files.get(p).mtime } : { exists: false }),
     reveal: async () => true, copyRelative: async () => ({ copied: 0, missing: [] }), openExternal: async () => {}, openUrl: async (u) => { window.__opened = u; },
     draftSave: async (id, content, about) => { drafts.set(id, { content, about }); }, draftDelete: async (id) => { drafts.delete(id); },
+    draftRead: async (id) => { const d = drafts.get(id); return d ? { id, content: d.content, about: d.about, mtime: 0 } : null; },
+    draftsClosed: async () => [...drafts].filter(([, { about }]) => about?.closed).map(([id, { about }]) => ({ id, about })),
     draftList: async () => [...drafts].map(([id, { content, about }]) => ({ id, content, about, mtime: 0 })),
     saveImage: async (_d, name) => ({ relative: 'assets/' + name }),
     tree: async (dir) => [...files.keys()].filter((p) => p.startsWith(dir)).map((p) => ({ type: 'file', name: p.split('/').pop(), path: p })),

@@ -1,8 +1,6 @@
-// small UI helpers: icons, menus, modals, toasts
+// small UI helpers: icons, menus, names and dates
 import { isInside } from './dom.js';
 import { t, langDir, langLocale } from './i18n.js';
-import { markedName, markedPath } from './marked-text.js';
-import { dirOfText } from './text-direction.js';
 // Icons: Iconly "Light" outlines (24px grid, 1.5 stroke); a few simple glyphs are drawn by hand.
 const s = (d, cls?) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const p = (d, cls?) => s(`<path d="${d}"/>`, cls);
@@ -96,26 +94,6 @@ export const rtlFirst = (list) => (langDir() === 'rtl' ? list : [...list].revers
 
 export type ElementAttrs = Record<string, unknown>;
 export type ElementChild = Node | string | number | null | undefined;
-
-export interface ModalButton<V> {
-  label: string;
-  value?: V;
-  primary?: boolean;
-  danger?: boolean;
-  aside?: boolean;
-}
-export interface ModalOptions<V> {
-  title: string;
-  text?: string;
-  buttons: ModalButton<V>[];
-  input?: string;
-  body?: Node;
-  bodyAfter?: boolean;
-}
-export interface ToastAction {
-  label: string;
-  run: () => unknown;
-}
 
 const isListener = (value: unknown): value is EventListener => typeof value === 'function';
 
@@ -423,100 +401,6 @@ export function showMenu(items, x, y, onClose = null, end = false) {
   return m;
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openMenus.length) { e.stopPropagation(); if (rowMenu?.isConnected) closeRowMenu(); else closeMenu(); } }, true);
-
-/** buttons: [{label, value, primary, danger}] → resolves with value (Escape → null) */
-export function modal(options: ModalOptions<unknown> & { input: string }): Promise<string | null>;
-export function modal<V>(options: ModalOptions<V>): Promise<V>;
-export function modal({ title, text, buttons, input, body, bodyAfter }: ModalOptions<unknown>): Promise<unknown> {
-  return new Promise((resolve) => {
-    const inp = input != null ? el('input', { type: 'text', value: input, dir: 'auto' }) : null;
-    const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const row = el('div', { class: 'row' }, buttons.map((b) =>
-      el('button', { class: 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : '') + (b.aside ? ' aside' : ''), onclick: () => done(inp && b.primary ? inp.value : b.value) }, b.label)));
-    const box = el('div', { class: 'modal', dir: langDir() },
-      el('div', { class: 'm-body' }, el('h3', {}, title), text ? el('p', {}, text) : null, bodyAfter ? inp : (body || null), bodyAfter ? (body || null) : inp), row);
-    const ov = el('div', { class: 'overlay' }, box);
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
-      if (e.key === 'Enter' && (inp || !body)) { e.preventDefault(); e.stopPropagation(); const p = buttons.find((b) => b.primary); if (p) done(inp ? inp.value : p.value); }
-    };
-    document.addEventListener('keydown', onKey, true);
-    ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
-    document.body.append(ov);
-    (inp || row.querySelector<HTMLElement>('.primary') || row.querySelector<HTMLElement>(':scope > :last-child')).focus();
-    if (inp) inp.select();
-  });
-}
-
-let toastT = null;
-const TOAST_ICON = { ok: ICON.check, info: ICON.info, warn: ICON.warn, err: ICON.warn };
-/**
- * action: { label, run } (or a list) shows pill buttons inside the toast.
- * kind: 'ok' | 'info' | 'warn' | 'err' adds a small coloured icon.
- */
-export function toast(msg: string, ms: number | string = 2200, action: ToastAction | ToastAction[] | null = null, kind: string | null = null) {
-  if (typeof ms === 'string') { kind = ms; ms = 2200; }
-  document.querySelectorAll('.toast').forEach((t) => t.remove());
-  const t = el('div', { class: 'toast' + (kind ? ' k-' + kind : ''), dir: langDir(), role: 'status' },
-    kind && TOAST_ICON[kind] ? el('span', { class: 'ti', html: TOAST_ICON[kind] }) : null, el('span', { class: 'tm' }, msg));
-  const actions = !action ? [] : Array.isArray(action) ? action : [action];
-  if (actions.length) t.classList.add('has-action');
-  for (const a of actions) t.append(el('button', { class: 'toast-btn', onclick: () => { t.remove(); a.run(); } }, a.label));
-  document.body.append(t);
-  clearTimeout(toastT);
-  toastT = setTimeout(() => t.remove(), ms);
-  return t;
-}
-
-/**
- * A clearer toast for a finished save: a card with the file name, its folder and real buttons,
- * a countdown line that pauses while the pointer is on it, and a close button.
- * opts: { title, name, folder, extra, note: { icon, text }, actions: [{ icon, label, run, done, primary }], ms }
- * An action with `done` stays in the card and shows `done` as its label for a moment (e.g. «کپی شد»).
- */
-export function saveToast({ title, name, folder, extra = null, note = null, actions = [], ms = 9000 }) {
-  document.querySelectorAll('.toast').forEach((t) => t.remove());
-  clearTimeout(toastT);
-  const bar = el('span', { class: 'st-bar' });
-  const close = () => { card.classList.add('out'); setTimeout(() => card.remove(), 160); };
-  const card = el('div', { class: 'toast save-toast', dir: langDir(), role: 'status' },
-    el('div', { class: 'st-head' },
-      el('span', { class: 'st-ic', html: ICON.check }),
-      el('div', { class: 'st-txt' },
-        el('div', { class: 'st-title' }, title),
-        el('div', { class: 'st-name', dir: dirOfText(name) ?? 'auto', title: name }, markedName(name)),
-        folder ? el('div', { class: 'st-folder', title: folder }, el('span', { html: ICON.folder }), el('span', { class: 'st-path' }, '\u2066' + markedPath(folder) + '\u2069')) : null,
-        extra ? el('div', { class: 'st-extra' }, extra) : null,
-        note ? el('div', { class: 'st-folder' }, el('span', { html: note.icon }), el('span', {}, note.text)) : null),
-      el('button', { class: 'st-x', title: t('common.close'), 'aria-label': t('common.close'), html: ICON.x, onclick: close })),
-    el('div', { class: 'st-actions' }, actions.map((a) => {
-      const b = el('button', { class: 'st-btn' + (a.primary ? ' primary' : '') }, el('span', { class: 'st-bi', html: a.icon || '' }), el('span', { class: 'st-bl' }, a.label));
-      b.addEventListener('click', async () => {
-        const ok = await a.run();
-        if (!a.done) { close(); return; }
-        if (ok === false) return;
-        b.classList.add('ok'); b.querySelector('.st-bi').innerHTML = ICON.check; b.querySelector('.st-bl').textContent = a.done;
-        setTimeout(() => { b.classList.remove('ok'); b.querySelector('.st-bi').innerHTML = a.icon || ''; b.querySelector('.st-bl').textContent = a.label; }, 1800);
-      });
-      return b;
-    })),
-    bar);
-  // the countdown: the line runs out, hovering the card pauses it
-  let left = ms; let since = 0; let timer = null;
-  const run = () => { if (timer) return; since = Date.now(); bar.style.transition = `transform ${left}ms linear`; bar.style.transform = 'scaleX(0)'; timer = setTimeout(close, left); };
-  const pause = () => {
-    if (!timer) return;
-    clearTimeout(timer); timer = null;
-    left = Math.max(800, left - (Date.now() - since));
-    const k = getComputedStyle(bar).transform; bar.style.transition = 'none'; bar.style.transform = k === 'none' ? 'scaleX(1)' : k;
-  };
-  card.addEventListener('mouseenter', pause);
-  card.addEventListener('mouseleave', run);
-  document.body.append(card);
-  // a card born under the pointer waits for mouseleave before it starts counting
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (!card.matches(':hover')) run(); }));
-  return card;
-}
 
 export const fa = (n) => new Intl.NumberFormat(langLocale()).format(n);
 export const faTime = (ts) => new Intl.DateTimeFormat(langLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ts);

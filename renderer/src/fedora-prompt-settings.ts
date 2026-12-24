@@ -5,7 +5,8 @@ import type { Prompt, PromptExample, PromptFile } from './fedora-types.js';
 import { langLocale, t as tr } from './i18n.js';
 import { drawSetting, prefButton, prefCard, prefField, prefIconButton, prefLink, prefNote, prefSegments, prefSwitch, prefTitle } from './settings-kit.js';
 import type { SettingsShell, SettingsSubPage, SettingsView } from './settings-window.js';
-import { ICON, el, fa, modal } from './ui.js';
+import { modal } from './dialog.js';
+import { ICON, el, fa } from './ui.js';
 import type { ElementChild } from './ui.js';
 
 const NAME_LENGTH = 40;
@@ -166,7 +167,7 @@ function promptForm(shell: SettingsShell, p: Prompt, saved: boolean, withSkill: 
     toList();
   };
   const remove = async (): Promise<void> => {
-    const sure = await modal({ title: tr('ai.prompt.delTitle', { name: p.name }), text: tr('ai.prompt.delBody'), buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('common.delete'), value: true, primary: true, danger: true }] });
+    const sure = await modal({ title: tr('ai.prompt.delTitle', { name: p.name }), text: tr('ai.prompt.delBody'), buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('common.delete'), value: true, danger: true }] });
     if (!sure) return;
     savePrompts(prompts().filter((x: Prompt) => x.id !== p.id));
     toList();
@@ -176,7 +177,7 @@ function promptForm(shell: SettingsShell, p: Prompt, saved: boolean, withSkill: 
     const path = await host.api.saveDialog(`${p.name || tr('ai.skill')}.md`).catch(() => null);
     if (!path) return;
     await host.api.writeFile(path, skillToMd({ ...p, name: p.name || tr('ai.skill') }));
-    host.toast(tr('ai.skill.exported'), 'ok');
+    host.toast(tr('ai.skill.exported'), 'ok', { sub: tr('ai.skill.exportedHint') });
   };
 
   const tokens = el('span', { class: 'pref-tokens' }, tr('ai.prompt.insert'), TOKENS.map(([token, label]) => {

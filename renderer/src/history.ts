@@ -1,6 +1,8 @@
 // Version history panel
 import { diffLines } from 'diff';
-import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
+import { askDeleteVersion, askNewVersionName, askRestoreVersion } from './questions.js';
+import { toast } from './toast.js';
+import { el, ICON, fa, faTime, faDay, faDayRel, faClock } from './ui.js';
 import { dirOfText } from './text-direction.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { docKey } from './drafts.js';
@@ -156,23 +158,19 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     if (selected) select(selected);
   }
 
+  const asked = (v) => ({ time: v.time, label: v.label, kind: KIND[v.kind] ? t(KIND[v.kind]) : v.kind });
   async function doRestore() {
     const v = versions.find((x) => x.id === selected);
     if (!v) return;
-    const ok = await modal({
-      title: t('history.restoreTitle'),
-      text: t('history.restoreText', { time: faTime(v.time) }),
-      buttons: [{ label: t('common.cancel'), value: false }, { label: t('common.restore'), value: true, primary: true }],
-    });
-    if (!ok) return;
+    if (!await askRestoreVersion(asked(v))) return;
     await restore(await read(v.id));
-    toast(t(getTab().path ? 'history.restoredToast' : 'history.restoredShort'), 4000, null, 'ok');
+    toast(t('history.restoredShort'), 'ok', { sub: getTab().path ? t('history.restoredHint') : undefined });
     refresh();
   }
   async function doLabel() {
     const v = versions.find((x) => x.id === selected);
     if (!v) return;
-    const name = await modal({ title: t('history.labelTitle'), input: v.label || '', buttons: [{ label: t('common.cancel'), value: null }, { label: t('common.save'), primary: true }] });
+    const name = await askNewVersionName(asked(v));
     if (name == null) return;
     await window.api.historyLabel(docKey(getTab()), v.id, name.trim());
     refresh();
@@ -182,8 +180,8 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     toast(t('history.copiedToast'), 'ok');
   }
   async function doDelete() {
-    const ok = await modal({ title: t('history.deleteTitle'), text: t('history.deleteText'), buttons: [{ label: t('common.cancel'), value: false }, { label: t('common.delete'), value: true, danger: true }] });
-    if (!ok) return;
+    const v = versions.find((x) => x.id === selected);
+    if (!v || !await askDeleteVersion(asked(v))) return;
     await window.api.historyDelete(docKey(getTab()), selected);
     selected = null;
     refresh();

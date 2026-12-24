@@ -2,7 +2,7 @@
  * The settings window: surfaces, rows and controls. Colours are mixed from the theme's own, so they fit every theme;
  * the text colours (--ink-*) are fitted to these surfaces in settings-ink.ts.
  */
-.pref-modal {
+.pref-modal, .dialog {
   --nav: color-mix(in srgb, var(--fg) 7%, var(--bg));
   --pane: color-mix(in srgb, var(--nav) 58%, var(--bg));
   --card: color-mix(in srgb, #fff 56%, var(--bg));
@@ -17,7 +17,8 @@
   --note: color-mix(in srgb, #e0a100 22%, var(--card));
   --quiet: var(--ink-muted, var(--muted));
   --lift: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-
+}
+.pref-modal {
   position: relative;
   width: min(900px, calc(100vw - 32px)); height: min(640px, calc(100vh - 32px));
   flex-direction: row;
@@ -25,7 +26,7 @@
   font-size: 13.5px; line-height: 1.6; white-space: nowrap;
   user-select: none;
 }
-.pref-modal.dark {
+.pref-modal.dark, .dialog.dark {
   --nav: color-mix(in srgb, #000 14%, var(--bg));
   --pane: var(--bg);
   --card: color-mix(in srgb, var(--fg) 5%, var(--bg));
@@ -112,11 +113,6 @@
 .pref-modal p.pref-note + .pref-note { margin-top: -8px; }
 .pref-note svg { width: 15px; height: 15px; margin-top: 3px; }
 /* a question or a warning between the rows of a card */
-.pref-ask { display: flex; align-items: center; gap: 10px; padding: 10px 16px; white-space: normal; line-height: 1.7; background: var(--chosen); }
-.pref-ask > span:not(.pref-ic) { flex: 1; }
-.pref-ask.warn { background: var(--note); }
-.pref-ask.warn > .pref-ic { color: var(--ink-warn); }
-.pref-card > .pref-ask:first-child { border-radius: 14px 14px 0 0; }
 .pref-empty { height: 380px; max-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; white-space: normal; }
 .pref-empty b { font-size: 16px; }
 .pref-modal .pref-empty p { max-width: 400px; margin-bottom: 10px; line-height: 1.9; font-size: inherit; color: var(--quiet); }

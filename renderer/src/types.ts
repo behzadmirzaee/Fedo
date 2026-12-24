@@ -185,3 +185,39 @@ export interface UpdateState {
   transferred?: number;
   checkedAt?: number;
 }
+
+// ---------- messages ----------
+/** `neutral`: something was put away or set aside, neither good nor bad news */
+export type ToastKind = 'ok' | 'info' | 'warn' | 'err' | 'neutral';
+export interface ToastAction {
+  label: string;
+  run: () => unknown;
+  icon?: string;
+  /** the shortcut that does the same, one entry for each key */
+  keys?: readonly string[];
+  /** plain text next to the real button */
+  quiet?: boolean;
+}
+export interface ToastOptions {
+  /** a second, quieter line */
+  sub?: string;
+  /** instead of the usual icon of its kind */
+  icon?: string;
+  /** still working: it stays until the caller removes it */
+  busy?: boolean;
+  actions?: ToastAction[];
+  ms?: number;
+}
+export interface SaveCardAction {
+  icon: string;
+  label: string;
+  run: () => unknown;
+  /** the card stays, and the button says this for a moment */
+  done?: string;
+}
+export interface SaveCard {
+  title: string;
+  files: { name: string; folder?: string }[];
+  notes?: { icon: string; text: string }[];
+  actions: SaveCardAction[];
+}

@@ -2,7 +2,8 @@
 import { codeBlockAt } from './code-block.js';
 import { closestFrom } from './dom.js';
 import { t as tr } from './i18n.js';
-import { ICON, showMenu, toast } from './ui.js';
+import { toast } from './toast.js';
+import { ICON, showMenu } from './ui.js';
 
 /** true when the click was on a drawn block and its menu opened */
 export function openDrawnBlockMenu(e: MouseEvent, locked: boolean): boolean {

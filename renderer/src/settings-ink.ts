@@ -1,6 +1,6 @@
-// The settings window's colours, fitted to whatever theme is on: some themes have so little contrast
+// The colours of the settings window and the dialogs, fitted to whatever theme is on: some themes have so little contrast
 // that a tinted button or a quiet note would be hard to read on the usual mixes.
-import { contrast, ensure, lum, mix } from './contrast.js';
+import { contrast, ensure, lum, mix, onColor } from './contrast.js';
 import { createEye } from './theme-eye.js';
 
 const TEXT_MIN = 4.5;
@@ -25,6 +25,7 @@ const INKS: Readonly<Record<string, Ink>> = {
   '--ink-soft': { color: 'color-mix(in srgb, var(--fg) 84%, var(--track))', on: ['--track'], min: TEXT_MIN },
   '--ink-accent': { color: 'var(--accent)', on: ['--card', '--pane', '--fill'], min: TEXT_MIN },
   '--ink-danger': { color: 'var(--danger)', on: ['--card', '--pane'], min: TEXT_MIN },
+  '--danger-fill': { color: 'var(--danger)', on: ['--pane'], min: SHAPE_MIN },
   '--ink-ok': { color: 'var(--ok)', on: ['--card'], min: TEXT_MIN },
   '--ink-warn': { color: '#8a5300', on: ['--card', '--note'], min: TEXT_MIN },
   '--ink-ring': { color: 'color-mix(in srgb, var(--fg) 52%, var(--bg))', on: ['--card'], min: SHAPE_MIN },
@@ -56,5 +57,6 @@ export function fitSettingsInk(box: HTMLElement): void {
   if (lightText && contrast(see('--raised'), see('--track')) < APART_MIN) box.style.setProperty('--track', mix('#000000', SUNK, see('--card')));
   const pole = lightText ? '#ffffff' : '#000000';
   for (const [name, { color, on, min }] of Object.entries(INKS)) box.style.setProperty(name, ensure(eye.see([color]), on.map(see), min, pole));
+  box.style.setProperty('--on-danger', onColor(see('--danger-fill')));
   eye.close();
 }
