@@ -71,6 +71,7 @@
     "renderer/src/bidi-edge.ts",
     "renderer/src/bidi-phrases.ts",
     "renderer/src/phrase-press.ts",
+    "renderer/src/pieces-layer.ts",
     "renderer/src/pieces-selection.ts",
     "renderer/src/source-mouse-selection.ts",
     "renderer/src/mouse-selection.ts",

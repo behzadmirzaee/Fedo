@@ -11,6 +11,7 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { joinPieces } from './bidi-phrases.js';
 import type { TextRange } from './ltr-phrases.js';
+import { PiecesLayer } from './pieces-layer.js';
 
 const HIGHLIGHT = 'nv-pieces';
 
@@ -71,8 +72,16 @@ const typed = (tr: Transaction, text: string): Transaction => tr.replaceSelectio
 
 class PieceMarks {
   private drawn: Range[] = [];
+  private readonly layer: PiecesLayer;
+  /** the text moved without a change in the document: another window size, zoom, a wide table scrolled */
+  private readonly redraw = (): void => { if (this.drawn.length) this.layer.draw(this.drawn); };
+  private readonly resized = new ResizeObserver(this.redraw);
+
   constructor(private readonly view: EditorView) {
+    this.layer = new PiecesLayer(view.dom.parentElement ?? view.dom);
     this.draw();
+    this.resized.observe(view.dom);
+    view.dom.addEventListener('scroll', this.redraw, true);
     document.addEventListener('pointerdown', this.beforeButton, true);
   }
 
@@ -82,6 +91,9 @@ class PieceMarks {
 
   destroy(): void {
     this.clear();
+    this.layer.remove();
+    this.resized.disconnect();
+    this.view.dom.removeEventListener('scroll', this.redraw, true);
     document.removeEventListener('pointerdown', this.beforeButton, true);
   }
 
@@ -92,6 +104,7 @@ class PieceMarks {
   private clear(): void {
     const all = CSS.highlights.get(HIGHLIGHT);
     this.drawn.forEach((range) => all?.delete(range));
+    if (this.drawn.length) this.layer.draw([]);
     this.drawn = [];
   }
 
@@ -109,6 +122,7 @@ class PieceMarks {
       return range;
     });
     for (const range of this.drawn) all.add(range);
+    this.layer.draw(this.drawn);
   }
 }
 
