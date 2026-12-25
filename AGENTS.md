@@ -7,14 +7,18 @@ not rewrite code you were not asked to touch.
 
 ## Before you finish
 
-`npm run lint`, `npm run check-types`, `npm run build` and `npm test` must pass. Do not weaken a lint rule or a
+`npm run lint`, `npm run check-types`, `npm run build` and `npm run test:unit` must pass, and so must the files
+in `tests/app` that touch what you changed. The whole of `npm test` takes over ten minutes: Check runs it on
+every pull request, and nothing is merged before it is green. Run it yourself when a change reaches
+everywhere (Electron, saving, how Markdown is read or written). Do not weaken a lint rule or a
 `tsconfig` option, and do not take a file out of the strict list, to make them pass. Also try what you
 changed in the app (`npm start`).
 
 ## Tests
 
 - `tests/unit` holds pure modules, `tests/app` the built app itself, driven by `playwright-core`
-  (`tests/helpers/app.mjs`). On Linux without a screen: `xvfb-run -a npm test`.
+  (`tests/helpers/app.mjs`). On Linux without a screen: `xvfb-run -a npm test`. One file, after a build:
+  `xvfb-run -a node --test tests/app/links.test.mjs`.
 - A bug fix comes with a test that fails without it, named after its issue: `… (#142)`.
 - `tests/app/markdown.test.mjs` guards the file: whatever is on the page has to be there after saving and
   opening again. Anything that changes how Markdown is read or written gets a case there.
