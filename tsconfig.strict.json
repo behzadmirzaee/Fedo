@@ -90,6 +90,8 @@
     "renderer/src/pieces-selection.ts",
     "renderer/src/source-mouse-selection.ts",
     "renderer/src/mouse-selection.ts",
+    "renderer/src/drag-speed.ts",
+    "renderer/src/drag-scroll.ts",
     "renderer/src/split-pair.ts",
     "renderer/src/tab-crowding.ts",
     "renderer/src/scroll-map.ts",

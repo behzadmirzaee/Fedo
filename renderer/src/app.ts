@@ -27,6 +27,7 @@ import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
+import { installDragScroll } from './drag-scroll.js';
 import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
@@ -534,11 +535,13 @@ initFedora({
 function refreshAiViews() {
   for (const t of tabs) if (t.crepe) { const v = getView(t.crepe); v.dispatch(v.state.tr.setMeta('nv-ai-refresh', true).setMeta('addToHistory', false)); }
 }
-// the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
-installSelectionBar((node) => {
+const pageAround = (node: Node | null) => {
   const t = node && tabs.find((x) => x.pane.contains(node) && x.crepe);
   return t ? { view: getView(t.crepe), pane: t.pane } : null;
-}, (b) => {
+};
+installDragScroll(pageAround);
+// the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
+installSelectionBar(pageAround, (b) => {
   if (settings.extColor === false) return;
   const t = tabs.find((x) => x.pane.contains(b));
   if (t && !t.locked) openColorPanel(t.crepe, b, colorTools(t));
