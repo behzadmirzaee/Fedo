@@ -54,6 +54,7 @@ const SAME_FILE = {
   'headings, lists and tasks': '# یک\n\n## دو\n\n* الف\n* ب\n  * پ\n\n1. یک\n2. دو\n\n* [ ] کار\n* [x] شد\n',
   'a table': '| الف | ب |\n| --- | - |\n| ۱   | ۲ |\n',
   'code, formulas and diagrams': '```js\nconst a = 1;\n```\n\n```mermaid\ngraph TD\nA-->B\n```\n\n$$\n\\frac{a}{b}\n$$\n\nاین $x^2$ است\n',
+  'what stands after the language of a code block (#147)': '```js title="a.js"\nconst a = 1;\n```\n\n```js {1,3}\nconst a = 1;\n```\n\n```mermaid theme=dark\ngraph TD\nA-->B\n```\n\n$$\nx^2\n$$\n\n```\nplain\n```\n',
   'bold, italic, struck and coloured text': '**ضخیم** و *کج* و ~~خط~~ و `کد` و <span style="color:#D93A3A">رنگ</span>\n',
   'bold written with underscores': '__ضخیم__ و _کج_\n',
   'links and pictures': '[متن](https://a.com) و <https://a.com/x>\n\n![زیرنویس](a.png)\n',

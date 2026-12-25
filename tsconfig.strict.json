@@ -51,6 +51,7 @@
     "renderer/src/link-definitions.ts",
     "renderer/src/local-address.ts",
     "renderer/src/web-address.ts",
+    "renderer/src/code-info.ts",
     "renderer/src/heading-anchor.ts",
     "renderer/src/text-fixes.ts",
     "renderer/src/settings-sync.ts",
