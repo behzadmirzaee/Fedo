@@ -78,6 +78,8 @@ export interface Tab {
   lastSnapTime: number;
   /** pictures of Fedo's own folder that could not be put beside the file, as told last */
   picturesLeft?: number;
+  /** ends the short time after a click in which the page is held still */
+  letScroll?: () => void;
   saveTimer: number | null;
   draftId: DraftId | null;
   groupId: GroupId | null;

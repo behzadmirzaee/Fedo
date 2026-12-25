@@ -51,6 +51,7 @@ import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { addressOf, decodeAddress, pictureAddresses, plainAddress, serverOf } from './local-address.js';
 import { webAddressOf } from './web-address.js';
+import { headingFor } from './heading-anchor.js';
 import { inFormOf } from './text-form.js';
 import { SettingsSync } from './settings-sync.js';
 import { markedName, markedPath } from './marked-text.js';
@@ -555,25 +556,32 @@ async function openLink(t, href) {
   if (!href) return;
   if (/^(https?:|mailto:)/i.test(href)) return api.openUrl(href);
   if (/^www\./i.test(href)) return api.openUrl('https://' + href);
-  if (href.startsWith('#')) {
-    // jump to a heading inside the document
-    const slug = decodeAddress(href.slice(1)).toLowerCase();
-    const h = headingsFromView(t.crepe).find((x) => x.text.trim().toLowerCase().replace(/\s+/g, '-') === slug);
-    if (h) jumpTo(t.crepe, h.pos);
-    return;
-  }
+  const anchor = decodeAddress(/#(.*)$/.exec(href)?.[1] ?? '');
+  if (href.startsWith('#')) { goToHeading(t, anchor); return; }
   const clean = decodeAddress(href.split('#')[0]);
   const abs = /^[a-zA-Z]:[\\/]/.test(clean) || /^[\\/]/.test(clean) ? clean : t.path ? dirname(t.path) + '/' + clean : null;
   // `example.com` without https: a site, unless a file of that name is there
   const site = webAddressOf(href);
   if (site && !(abs && (await api.stat(abs)).exists)) return api.openUrl(site);
-  if (abs) await openFromLink(abs, t.path ?? '');
+  if (abs) await openFromLink(abs, t.path ?? '', anchor);
+}
+/** the page goes to the heading, as with a press in the outline; the caret stays where it was */
+function goToHeading(t, anchor: string) {
+  const headings = headingsFromView(t.crepe);
+  const heading = headings[headingFor(headings.map((h) => h.text), anchor)];
+  if (!heading?.dom) return;
+  t.letScroll?.(); // a click holds the page still for a moment, and this move is meant
+  t.pane.scrollTo({ top: Math.max(0, t.pane.scrollTop + heading.dom.getBoundingClientRect().top - t.pane.getBoundingClientRect().top - 24), behavior: 'smooth' });
 }
 /** a file a link points to: documents here, the rest in the system's own program */
-async function openFromLink(path: string, from: string) {
+async function openFromLink(path: string, from: string, anchor = '') {
   if (!/\.(md|markdown|mdown|mkd|txt)$/i.test(path)) return openOutside(path, { from });
   if (serverOf(path) !== serverOf(from) && !(await maySurelyOpen(path, 'ask-network'))) return;
-  if ((await api.stat(path)).exists) await openPath(path); else toast(tr('toast.fileNotFound', { name: basename(path) }), 'err');
+  if (!(await api.stat(path)).exists) { toast(tr('toast.fileNotFound', { name: basename(path) }), 'err'); return; }
+  const opened = await openPath(path);
+  if (!opened || !anchor || opened.mode === 'source') return;
+  await new Promise((r) => { setTimeout(r, 120); }); // it first goes back to where it was read last
+  goToHeading(opened, anchor);
 }
 /** `sure`: Fedo made this file, or the person has been asked */
 async function openOutside(path: string, options: { sure?: boolean; from?: string }) {
@@ -4830,6 +4838,7 @@ function installClickScrollGuard(t) {
     g.until = Date.now() + 700;
   }, true);
   const release = () => { g.until = 0; g.down = false; };
+  t.letScroll = release;
   pane.addEventListener('wheel', release, { passive: true });
   pane.addEventListener('keydown', release, true);
   window.addEventListener('keydown', () => { if (t.id === activeId) release(); }, true);
