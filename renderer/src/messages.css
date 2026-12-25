@@ -221,6 +221,7 @@ textarea.dialog-input { height: 158px; padding-block: 12px; line-height: 1.9; re
 .pref-notice { margin: 0 12px 12px; }
 .pref-card > .pref-notice:first-child { margin-top: 12px; }
 .fd-notice, .tr-notice { margin: 10px 12px 14px; padding-inline: 14px; gap: 12px; }
+:is(.fd-chat, .fd-thread) > .fd-notice { margin: 4px 0; }
 .telegram-off { margin: 8px 4px 4px; }
 
 @media (max-width: 560px) {
