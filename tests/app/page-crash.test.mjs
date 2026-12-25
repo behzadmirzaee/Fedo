@@ -3,7 +3,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fedo, SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
 
-const crash = (fedo) => fedo.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); });
+/** a real crash can take long: some systems first write down the whole memory of the process. One that is killed is gone at once. */
+const endPage = (fedo, how) => fedo.app.evaluate(({ BrowserWindow }, real) => {
+  const page = BrowserWindow.getAllWindows()[0].webContents;
+  const start = Date.now();
+  globalThis.goneAfter = null;
+  page.once('render-process-gone', () => { globalThis.goneAfter = Date.now() - start; });
+  if (real) page.forcefullyCrashRenderer(); else process.kill(page.getOSProcessId(), 'SIGKILL');
+}, how === 'crash');
+/** ends the page and waits until Electron tells of it; gives how long that took */
+async function crash(fedo, how = 'kill') {
+  await endPage(fedo, how);
+  const goneAfter = await until(() => fedo.app.evaluate(() => globalThis.goneAfter), (time) => time !== null, 120000);
+  assert.notEqual(goneAfter, null, 'Electron tells that the page is gone');
+  return goneAfter;
+}
 /** asks the page through the main process: a page that came back is a new one for the test */
 const inPage = (fedo, code) => Promise.race([
   fedo.app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript(text).catch(() => null), code),
@@ -19,17 +33,17 @@ const answerWith = (fedo, button) => fedo.app.evaluate(({ dialog }, response) =>
 }, button);
 const asked = (fedo) => fedo.app.evaluate(() => globalThis.asked);
 
-test('after a crash the page comes back with its tabs and unsaved text, and × closes (#128)', withFedo({ files: { 'a.md': 'first\n', 'b.md': 'second\n' } }, async (fedo) => {
+for (const how of ['crash', 'kill']) test(`after a ${how} the page comes back with its tabs and unsaved text, and × closes (#128)`, (t) => withFedo({ files: { 'a.md': 'first\n', 'b.md': 'second\n' } }, async (fedo) => {
   await fedo.caretInFirst();
   await fedo.type(' not saved');
   await wait(1500);
-  await crash(fedo);
+  t.diagnostic(`gone after ${await crash(fedo, how)} ms`);
   assert.ok(await isBack(fedo, 'second not saved'), await inPage(fedo, TEXT));
   assert.equal(await inPage(fedo, "document.querySelectorAll('.tab').length"), 2);
   const gone = fedo.gone();
   await fedo.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }).catch(() => {});
   assert.notEqual(await Promise.race([gone.then(() => 'closed'), wait(8000)]), undefined);
-}));
+})());
 
 test('a page that crashes again and again asks, and can be closed; the text comes back (#128)', async () => {
   const fedo = await Fedo.start({ files: { 'a.md': 'first\n' } });
@@ -44,7 +58,7 @@ test('a page that crashes again and again asks, and can be closed; the text come
     assert.ok(await isBack(fedo, 'not saved'));
     await crash(fedo);
     assert.ok(await isBack(fedo, 'not saved'));
-    await crash(fedo);
+    await endPage(fedo, 'kill'); // the third time the window closes
     assert.notEqual(await Promise.race([gone.then(() => 'closed'), wait(8000)]), undefined);
     again = await Fedo.start({ folder: fedo.dir, profile: fedo.profile });
     await wait(700);
