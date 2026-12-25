@@ -35,6 +35,7 @@ import { frontMatterDocSchema, frontMatterView, docFrontMatter, setDocFrontMatte
 import { codeWithInfo } from './code-info.js';
 import { useDefinitionLines } from './definition-lines.js';
 import { withFedoWriter } from './markdown-writer.js';
+import { useTildes } from './subscript.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -558,6 +559,7 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root)).use(codeWithInfo);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   await useDefinitionLines(crepe.editor);
+  await useTildes(crepe.editor);
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);

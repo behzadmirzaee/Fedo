@@ -103,6 +103,7 @@ article { max-width: var(--page-width); margin: 0 auto; padding: 48px 40px; }
 h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin: 1.4em 0 0.5em; }
 h1 { font-size: 2em; } h2 { font-size: 1.55em; } h3 { font-size: 1.3em; }
 a { color: var(--link); }
+sub { font-size: 0.72em; line-height: 0; vertical-align: -0.3em; }
 img { max-width: 100%; }
 figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
 figure img { display: block; margin: 0 auto; }
