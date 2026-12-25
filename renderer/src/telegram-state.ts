@@ -19,7 +19,7 @@ const SyncedFile = z.object({
   sentAt: z.number(),
   /** pictures that went along, and those that could not */
   images: z.number(),
-  skipped: z.array(z.object({ name: z.string(), why: z.enum(['missing', 'space']) })),
+  skipped: z.array(z.object({ name: z.string(), why: z.enum(['missing', 'unreadable', 'space']) })),
   error: z.nullable(z.enum(['big', 'missing', 'bad'])),
 });
 export type SyncedFile = z.infer<typeof SyncedFile>;

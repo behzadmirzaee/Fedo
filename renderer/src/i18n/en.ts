@@ -1380,6 +1380,7 @@ export default {
   'telegram.card.sendNow': 'Send now',
   'telegram.card.skipped': 'Images not sent: {n}',
   'telegram.card.skippedMissing': 'File not found on disk:',
+  'telegram.card.skippedUnreadable': 'File couldn’t be read, maybe it’s open in another app:',
   'telegram.card.skippedSpace': 'No room, the total would pass 20 MB:',
   'telegram.card.thisDoc': 'Sync this document',
   'telegram.card.tokenText': 'Sending is paused. Your files are saved on this computer and stay in the queue.',

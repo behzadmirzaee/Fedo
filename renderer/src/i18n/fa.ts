@@ -1380,6 +1380,7 @@ export default {
   'telegram.card.sendNow': 'الان بفرست',
   'telegram.card.skipped': '{n} عکس فرستاده نشد',
   'telegram.card.skippedMissing': 'فایل روی دیسک پیدا نشد:',
+  'telegram.card.skippedUnreadable': 'فایل خوانده نشد، شاید در برنامه‌ی دیگری باز است:',
   'telegram.card.skippedSpace': 'جا نشد، حجم کل از ۲۰ مگابایت بیشتر می‌شد:',
   'telegram.card.thisDoc': 'همگام کردن این سند',
   'telegram.card.tokenText': 'ارسال متوقف است. فایل‌ها روی سیستم ذخیره شده‌اند و در صف می‌مانند.',
