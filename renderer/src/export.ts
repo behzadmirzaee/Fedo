@@ -137,10 +137,9 @@ tr:first-child + tr > td:last-child { border-start-end-radius: 9px; }
 tr:last-child > td:first-child { border-end-start-radius: 9px; }
 tr:last-child > td:last-child { border-end-end-radius: 9px; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
-li[data-checked] { list-style: none; }
 .nv-color.has-bg { border-radius: 3px; padding-block: 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-li[data-checked]::before { content: '☐'; margin-inline-end: 6px; }
-li[data-checked='true']::before { content: '☑'; }
+li[data-checked] { list-style-type: '☐  '; }
+li[data-checked='true'] { list-style-type: '☑  '; }
 .katex { direction: ltr; unicode-bidi: isolate; }
 .katex-display { direction: ltr; }
 .math-block { margin: 1.2em 0; text-align: center; overflow-x: auto; overflow-y: hidden; }

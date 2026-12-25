@@ -84,6 +84,45 @@ async function* sse(res, signal) {
   }
 }
 
+// ---------- trying again ----------
+/**
+ * Seconds before each new round when every model was busy. Work on a whole document is many requests and each has to
+ * get through, so it waits out a longer spell (#165); a person waiting for one answer hears soon that it is no use.
+ */
+const PAUSES = { quick: [1.5], patient: [1.5, 4, 8, 15, 30] };
+/** what one model says of itself, and not of the key or the text: another one, or a later try, may still answer */
+const PASSING = new Set(['busy', 'quota', 'timeout', 'model', 'notfree']);
+/** a per-minute limit is over after this; a longer one is not waited for */
+const LONGEST_PAUSE = 65;
+
+/**
+ * How long to wait before all models are tried again; null: trying again is no use.
+ * @param {{ partial?: boolean, tried?: ({ kind?: string, day?: boolean, retry?: number | null } | undefined)[] }} error
+ * @param {number} round @param {boolean} patient
+ */
+function pauseAfter(error, round, patient) {
+  const pause = PAUSES[patient ? 'patient' : 'quick'][round];
+  if (pause === undefined || (error.partial && !patient)) return null;
+  const tried = error.tried ?? [];
+  const last = tried.at(-1)?.kind ?? '';
+  if (!patient) return last === 'busy' ? pause : null;
+  if (!PASSING.has(last)) return null;
+  if (tried.some((ai) => ai?.kind === 'busy')) return pause;
+  const freeIn = tried.flatMap((ai) => (ai?.kind === 'quota' && !ai.day ? [ai.retry ?? pause] : []));
+  if (!freeIn.length) return null;
+  const soonest = Math.max(pause, Math.min(...freeIn) + 1);
+  return soonest <= LONGEST_PAUSE ? soonest : null;
+}
+
+/** @param {number} seconds @param {AbortSignal} signal */
+function sleep(seconds, signal) {
+  return new Promise((done, stop) => {
+    const cancelled = () => { clearTimeout(timer); stop(Object.assign(new Error('cancelled'), { ai: { kind: 'cancelled' } })); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', cancelled); done(undefined); }, seconds * 1000);
+    signal.addEventListener('abort', cancelled, { once: true });
+  });
+}
+
 // ---------- the client (no Electron here, so it can be tested with plain fetch) ----------
 function createClient(fetchImpl) {
   const baseOf = (cfg) => String(cfg.baseUrl || '').trim().replace(/\/+$/, '');
@@ -289,13 +328,18 @@ function createClient(fetchImpl) {
     return reason === 'STOP' || !any ? undefined : 'closed';
   }
 
-  // tries the main model, then the backup one when the main one is busy / missing (and nothing came yet)
-  async function run(cfg, key, job, onDelta, signal) {
-    // both models busy (a short spike at the provider): one more round after a short pause
+  /**
+   * Tries the main model, then the backup one when the main one is busy or missing (and nothing came yet), and after
+   * a pause all of them again. `told.waiting`: a pause begins; `told.again`: what came of the answer so far is dropped.
+   */
+  async function run(cfg, key, job, onDelta, signal, told = {}) {
     for (let round = 0; ; round++) {
       try { return await runOnce(cfg, key, job, onDelta, signal); } catch (e) {
-        if (round >= 1 || signal.aborted || !(e.ai && e.ai.kind === 'busy') || e.partial) throw e;
-        await new Promise((r) => setTimeout(r, 1500));
+        const pause = signal.aborted ? null : pauseAfter(e, round, !!job.patient);
+        if (pause === null) throw e;
+        if (e.partial) told.again?.();
+        told.waiting?.();
+        await sleep(pause, signal);
       }
     }
   }
@@ -306,6 +350,7 @@ function createClient(fetchImpl) {
     const extra = (Array.isArray(cfg.extra) ? cfg.extra : []).filter((m) => m && !main.includes(m)).slice(0, 3);
     const models = [...main, ...extra];
     let lastErr = null;
+    const tried = [];
     for (let i = 0; i < models.length; i++) {
       let got = '';
       try {
@@ -316,6 +361,8 @@ function createClient(fetchImpl) {
       } catch (e) {
         lastErr = e;
         const k = e.ai && e.ai.kind;
+        tried.push(e.ai);
+        e.tried = tried;
         if (got) e.partial = true;
         // quotas are per model, so another model usually still answers
         if (got || signal.aborted || !(k === 'busy' || k === 'model' || k === 'timeout' || k === 'quota' || k === 'notfree' || k === 'blocked') || i === models.length - 1) throw e;
@@ -458,7 +505,7 @@ function setup({ ipcMain, net, safeStorage, app }) {
     const ac = new AbortController();
     jobs.set(id, ac);
     try {
-      const r = await client.run(cfg, key, job, (d) => send({ delta: d }), ac.signal);
+      const r = await client.run(cfg, key, job, (d) => send({ delta: d }), ac.signal, { waiting: () => send({ waiting: true }), again: () => send({ again: true }) });
       if (ac.signal.aborted) { send({ cancelled: true }); return; }
       send({ done: true, text: r.text, model: r.model, fallback: r.fallback, cut: r.cut });
     } catch (err) {
@@ -490,4 +537,4 @@ function setup({ ipcMain, net, safeStorage, app }) {
   });
 }
 
-module.exports = { setup, createClient, errorOf };
+module.exports = { setup, createClient, errorOf, pauseAfter };

@@ -17,8 +17,6 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,5 +38,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # npm no longer downloads Electron itself; on its own, a failed download is easy to tell from a failed test
+      - run: npx install-electron --no
       # the built app itself is opened, so it needs a screen
       - run: xvfb-run -a npm test

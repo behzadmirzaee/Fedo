@@ -335,6 +335,7 @@ export default {
   'ai.working.summary': '{name} داره خلاصه می‌کنه',
   'ai.working.think': '{name} داره فکر می‌کنه',
   'ai.working.translate': '{name} داره ترجمه می‌کنه',
+  'ai.working.waiting': 'مدل شلوغه، {name} داره دوباره امتحان می‌کنه',
 
   // ---------- Colors ----------
   'bars.top': 'نوار بالا',

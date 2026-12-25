@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { refuse, send as stream, startService } from '../helpers/ai-service.mjs';
 
-const { createClient } = createRequire(import.meta.url)('../../electron/ai.js');
+const { createClient, pauseAfter } = createRequire(import.meta.url)('../../electron/ai.js');
 
 let service;
 let base;
@@ -82,4 +82,39 @@ test('a model that wants max_completion_tokens is not «gone» (#127)', async ()
     if (sent.model === 'thinks') refuse(response, 'Could not finish the message because max_tokens or model output limit was reached.'); else response.end('{}');
   });
   assert.deepEqual(await client().probeAll(CONFIG.oai(), 'key', ['old', 'new', 'thinks', 'missing']), { old: 'ok', new: 'ok', thinks: 'ok', missing: 'gone' });
+});
+
+const busy = (response) => { refuse(response, 'The model is overloaded', 503); };
+const error = (...tried) => ({ tried: tried.map(([kind, more]) => ({ kind, ...more })) });
+test('work on a whole document waits longer and longer for a busy model, one answer only once (#165)', () => {
+  const pauses = (patient) => [0, 1, 2, 3, 4, 5].map((round) => pauseAfter(error(['busy']), round, patient));
+  assert.deepEqual(pauses(true), [1.5, 4, 8, 15, 30, null]);
+  assert.deepEqual(pauses(false), [1.5, null, null, null, null, null]);
+});
+test('a limit for each minute is waited out, a daily one and a wrong key are told at once (#165)', () => {
+  assert.equal(pauseAfter(error(['quota', { retry: 20 }]), 0, true), 21);
+  assert.equal(pauseAfter(error(['quota', { retry: 40 }], ['quota', { retry: 12 }]), 0, true), 13);
+  assert.equal(pauseAfter(error(['quota', { retry: null }]), 1, true), 5);
+  assert.equal(pauseAfter(error(['busy'], ['quota', { day: true }]), 0, true), 1.5);
+  for (const tried of [[['quota', { day: true }]], [['quota', { retry: 300 }]], [['badkey']], [['busy'], ['badkey']], [['offline']], [['http']]]) assert.equal(pauseAfter(error(...tried), 0, true), null, JSON.stringify(tried));
+  assert.equal(pauseAfter(error(['quota', { retry: 20 }]), 0, false), null);
+});
+test('half an answer that ends in «busy» starts over, and the page hears of both (#165)', async () => {
+  let n = 0;
+  answer((_question, response) => {
+    if (++n === 1) stream(response, [{ choices: [{ delta: { content: 'half ' } }] }, { error: { code: 503, message: 'overloaded' } }]); else stream(response, oai('stop'));
+  });
+  const heard = [];
+  const told = { waiting: () => heard.push('waiting'), again: () => heard.push('again') };
+  const job = { messages: [{ role: 'user', text: 'hello' }], patient: true };
+  const reply = await client().run(CONFIG.oai(), 'key', job, (text) => heard.push(text), new AbortController().signal, told);
+  assert.deepEqual([reply.text, heard], ['part', ['half ', 'again', 'waiting', 'part']]);
+});
+test('stopping works at once, also in the middle of a pause (#165)', async () => {
+  answer((_question, response) => { busy(response); });
+  const stop = new AbortController();
+  const started = Date.now();
+  await assert.rejects(client().run(CONFIG.oai(), 'key', { messages: [{ role: 'user', text: 'hello' }], patient: true }, () => {}, stop.signal, { waiting: () => setTimeout(() => stop.abort(), 50) }), ({ ai }) => ai.kind === 'cancelled');
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(asked.length, 1);
 });

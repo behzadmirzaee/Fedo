@@ -321,7 +321,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     return publicState();
   });
   ipcMain.handle('tg:token', (_e, text) => useToken(String(text || '')));
-  ipcMain.handle('tg:token-paste', () => useToken(clipboard.readText()));
+  ipcMain.handle('tg:token-paste', async () => useToken(await clipboard.readText()));
   ipcMain.handle('tg:pair', (_e, greeting) => pair(String(greeting || 'OK')));
   ipcMain.handle('tg:open-bot', () => { if (state.bot) return openChat(state.bot.username, pairing?.info.code); });
   ipcMain.handle('tg:open-botfather', () => openChat('BotFather'));

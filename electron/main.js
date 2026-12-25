@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { followDisplay } = require('./taskbar-display');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
+const { setupFilePickers } = require('./file-pickers');
 const { openFile } = require('./open-file');
 const { readText } = require('./text-file');
 const { setupSettings } = require('./settings-store');
@@ -94,6 +95,7 @@ const themesDir = () => path.join(userDir(), 'themes');
 const settingsFile = () => path.join(userDir(), 'settings.json');
 const sessionFile = () => path.join(userDir(), 'session.json');
 const closedFile = () => path.join(userDir(), 'closed.json');
+const pickerFile = () => path.join(userDir(), 'picker.json');
 
 async function readJSON(file, fallback) {
   try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; }
@@ -617,13 +619,19 @@ ipcMain.on('tab:drag-end', (_e, sx, sy) => {
 
 ipcMain.handle('win:set-on-top', (e, on) => { const w = W(e); if (!w) return false; w.setAlwaysOnTop(!!on, 'floating'); return w.isAlwaysOnTop(); });
 ipcMain.handle('win:info', (e) => { const w = W(e); const st = stateOf(w); return { role: st ? st.role : 'main', alwaysOnTop: w ? w.isAlwaysOnTop() : false, count: windows.size }; });
+const pickers = setupFilePickers({
+  dialog,
+  read: () => readJSON(pickerFile(), {}),
+  write: (kept) => writeJSON(pickerFile(), kept),
+  otherwise: async () => [(await readJSON(settingsFile(), {})).lastSaveDir, app.getPath('documents')],
+});
 async function isEnUi() {
   const s = await readJSON(settingsFile(), {});
   return s && s.uiLang === 'en';
 }
 ipcMain.handle('file:pick-image', async (e, docPath) => {
   const en = await isEnUi();
-  const r = await dialog.showOpenDialog(W(e), { properties: ['openFile'], filters: [{ name: en ? 'Images' : 'تصویر', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }] });
+  const r = await pickers.open(W(e), { properties: ['openFile'], filters: [{ name: en ? 'Images' : 'تصویر', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }] });
   if (r.canceled) return null;
   const src = r.filePaths[0];
   if (!docPath) return { absolute: src };
@@ -653,16 +661,16 @@ const mdFilters = (en) => [
 ];
 
 ipcMain.handle('file:open-dialog', async (e) => {
-  const r = await dialog.showOpenDialog(W(e), { properties: ['openFile', 'multiSelections'], filters: mdFilters(await isEnUi()) });
+  const r = await pickers.open(W(e), { properties: ['openFile', 'multiSelections'], filters: mdFilters(await isEnUi()) });
   return r.canceled ? [] : r.filePaths;
 });
 ipcMain.handle('file:open-folder-dialog', async (e) => {
-  const r = await dialog.showOpenDialog(W(e), { properties: ['openDirectory'] });
+  const r = await pickers.open(W(e), { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('file:save-dialog', async (e, suggested) => {
   const en = await isEnUi();
-  const r = await dialog.showSaveDialog(W(e), { defaultPath: suggested || (en ? 'Untitled.md' : 'بدون عنوان.md'), filters: mdFilters(en) });
+  const r = await pickers.save(W(e), { defaultPath: suggested || (en ? 'Untitled.md' : 'بدون عنوان.md'), filters: mdFilters(en) });
   return r.canceled ? null : r.filePath;
 });
 ipcMain.handle('file:read', async (_e, p) => {
@@ -931,13 +939,13 @@ ipcMain.handle('themes:open-folder', () => shell.openPath(themesDir()));
 
 // ---------- IPC: export ----------
 ipcMain.handle('export:html', async (e, html, suggested, directPath) => {
-  const r = directPath ? { canceled: false, filePath: directPath } : await dialog.showSaveDialog(W(e), { defaultPath: suggested, filters: [{ name: 'HTML', extensions: ['html'] }] });
+  const r = directPath ? { canceled: false, filePath: directPath } : await pickers.save(W(e), { defaultPath: suggested, filters: [{ name: 'HTML', extensions: ['html'] }] });
   if (r.canceled) return null;
   await fsp.writeFile(r.filePath, html, 'utf8');
   return r.filePath;
 });
 ipcMain.handle('export:pdf', async (e, html, suggested, baseDir, layout, directPath) => {
-  const r = directPath ? { canceled: false, filePath: directPath } : await dialog.showSaveDialog(W(e), { defaultPath: suggested, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  const r = directPath ? { canceled: false, filePath: directPath } : await pickers.save(W(e), { defaultPath: suggested, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
   const tmp = path.join(baseDir || app.getPath('temp'), `.fedo-print-${Date.now()}.html`);
   await fsp.writeFile(tmp, html, 'utf8');
