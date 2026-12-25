@@ -7,7 +7,7 @@
   },
   "include": [],
   "files": [
-    "electron/ai.js", "electron/closed.js", "electron/creator-photo.js", "electron/doc-key.js", "electron/drafts.js", "electron/open-file.js", "electron/text-file.js", "electron/write-file.js", "electron/watch-files.js", "electron/page-crash.js", "electron/history.js", "electron/settings-store.js", "electron/preload.js", "electron/updater.js",
+    "electron/ai.js", "electron/closed.js", "electron/creator-photo.js", "electron/doc-key.js", "electron/drafts.js", "electron/open-file.js", "electron/file-pickers.js", "electron/text-file.js", "electron/write-file.js", "electron/watch-files.js", "electron/page-crash.js", "electron/history.js", "electron/settings-store.js", "electron/preload.js", "electron/updater.js",
     "electron/telegram/caption.js", "electron/telegram/client.js", "electron/telegram/index.js",
     "electron/telegram/pairing.js", "electron/telegram/queue.js",
     "electron/telegram/bundle.js", "electron/telegram/images.js", "electron/telegram/shrink.js", "electron/telegram/shrink-preload.js"
