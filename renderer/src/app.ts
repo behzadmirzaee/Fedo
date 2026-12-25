@@ -1856,8 +1856,8 @@ function emojiTools() {
 // ---------- built-in extensions: translator and Google search ----------
 function selectedText(t) {
   const v = getView(t.crepe);
-  const { from, to, empty } = v.state.selection;
-  return empty ? null : { v, from, to, text: selectedTextOf(v.state, '\n', ' ') };
+  const { from, to, empty, ranges } = v.state.selection;
+  return empty ? null : { v, from, to, ranges: ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos })), text: selectedTextOf(v.state, '\n', ' ') };
 }
 function translateSelection(t, anchor = null) {
   if (!t || t.mode !== 'wysiwyg' || settings.extTranslate === false) return false;
@@ -1865,7 +1865,7 @@ function translateSelection(t, anchor = null) {
   const s = selectedText(t);
   if (!s || !s.text.trim()) { toast(tr('toast.selectTextFirst'), 'info'); return true; }
   openTranslate({
-    view: s.v, text: s.text, from: s.from, to: s.to, anchor, api, toast, settings, align: tabAlign(t),
+    view: s.v, text: s.text, ranges: s.ranges, anchor, api, toast, settings, align: tabAlign(t),
     setSettings: (patch) => updateSettings(patch),
     guard: () => { if (t.locked) { showLockedToast(); return true; } return false; },
     readOnly: () => !!t.locked,

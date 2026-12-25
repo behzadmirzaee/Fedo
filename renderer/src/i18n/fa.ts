@@ -1585,6 +1585,7 @@ export default {
   'translate.insertBelow': 'درج زیر متن',
   'translate.keyMove': 'جابه‌جایی',
   'translate.keyPick': 'انتخاب',
+  'translate.losesStyle': 'با جایگزینی، ضخیم و لینک‌های وسط جمله برداشته می‌شود.',
   'translate.noLangFound': 'زبانی با «{q}» پیدا نشد',
   'translate.openInGoogle': 'باز کردن در گوگل',
   'translate.otherMeanings': 'معانی دیگر',

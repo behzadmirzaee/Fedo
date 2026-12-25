@@ -1585,6 +1585,7 @@ export default {
   'translate.insertBelow': 'Insert below',
   'translate.keyMove': 'Navigate',
   'translate.keyPick': 'Select',
+  'translate.losesStyle': 'Replacing removes bold words and links inside a sentence.',
   'translate.noLangFound': 'No language matching "{q}"',
   'translate.openInGoogle': 'Open in Google',
   'translate.otherMeanings': 'Other meanings',

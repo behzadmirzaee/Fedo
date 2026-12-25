@@ -1,0 +1,73 @@
+// The translator card: «Replace» and «Insert below» keep every part of the document (#146).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
+
+/** the translator answers in capitals */
+const loudGoogle = (fedo) => fedo.answer('translate:text', (_extra, text) => ({ ok: true, text: String(text).slice(0, 5000).toUpperCase(), src: 'en', alts: [] }));
+async function translate(fedo, button) {
+  await fedo.key('Alt+t');
+  const action = fedo.page.locator('.tr-qa', { hasText: button });
+  await action.click({ timeout: 8000 });
+  await wait(SETTLE);
+}
+const selectAll = async (fedo) => { await fedo.page.locator('.pane.active .ProseMirror > *').first().click(); await fedo.key('Control+a'); };
+const sentence = (i) => `This is sentence number ${i} of a long text.`;
+const LONG = Array.from({ length: 40 }, (_, i) => Array.from({ length: 6 }, (__, k) => sentence(i * 6 + k)).join(' ')).join('\n\n') + '\n';
+
+const REPLACED = [
+  ['several paragraphs over 5000 letters', LONG, LONG.toUpperCase()],
+  ['one paragraph over 5000 letters', Array.from({ length: 200 }, (_, i) => sentence(i)).join(' ') + '\n', Array.from({ length: 200 }, (_, i) => sentence(i)).join(' ').toUpperCase() + '\n'],
+  ['two paragraphs', 'first one\n\nsecond one\n', 'FIRST ONE\n\nSECOND ONE\n'],
+  ['a heading and a list', '# Title here\n\n* first item\n* second item\n\n1. one step\n2. two steps\n', '# TITLE HERE\n\n* FIRST ITEM\n* SECOND ITEM\n\n1. ONE STEP\n2. TWO STEPS\n'],
+  ['a table', 'top line\n\n| name | size |\n| ---- | ---- |\n| tree | tall |\n', 'TOP LINE\n\n| NAME | SIZE |\n| ---- | ---- |\n| TREE | TALL |\n'],
+  ['a wholly bold paragraph', '**bold words**\n', '**BOLD WORDS**\n'],
+  ['code between two paragraphs', 'before it\n\n```js\nlet a = 1;\n```\n\nafter it\n', 'BEFORE IT\n\n```js\nlet a = 1;\n```\n\nAFTER IT\n'],
+  ['a formula in a sentence', 'the sum $a+b$ is good\n', 'THE SUM $a+b$ IS GOOD\n'],
+];
+for (const [what, before, after] of REPLACED) {
+  test(`replacing ${what} (#146)`, withFedo({ files: { 'a.md': before } }, async (fedo) => {
+    await loudGoogle(fedo);
+    await selectAll(fedo);
+    await translate(fedo, 'Replace');
+    await fedo.save();
+    assert.equal(fedo.read('a.md'), after);
+    await fedo.key('Control+z');
+    await wait(SETTLE);
+    await fedo.save();
+    assert.equal(fedo.read('a.md'), before);
+    assert.deepEqual(fedo.errors, []);
+  }));
+}
+
+test('inserting below gives one paragraph for each (#146)', withFedo({ files: { 'a.md': 'first one\n\nsecond one\n' } }, async (fedo) => {
+  await loudGoogle(fedo);
+  await selectAll(fedo);
+  await translate(fedo, 'Insert below');
+  await fedo.save();
+  assert.equal(fedo.read('a.md'), 'first one\n\nsecond one\n\nFIRST ONE\n\nSECOND ONE\n');
+}));
+
+test('one word is replaced as before, and bold inside a sentence is announced (#146)', withFedo({ files: { 'a.md': 'one tree here\n\nwith **bold** words\n' } }, async (fedo) => {
+  await loudGoogle(fedo);
+  await fedo.page.locator('.pane.active .ProseMirror > p').first().dblclick({ position: { x: 45, y: 12 } });
+  await fedo.key('Alt+t');
+  await until(() => fedo.page.locator('.tr-qa').count());
+  assert.equal(await fedo.page.locator('.tr-note').count(), 0);
+  await fedo.page.locator('.tr-qa', { hasText: 'Replace' }).click();
+  await wait(SETTLE);
+  await fedo.page.locator('.pane.active .ProseMirror > p').last().click({ clickCount: 3 });
+  await fedo.key('Alt+t');
+  assert.ok(await until(() => fedo.page.locator('.tr-note').count()));
+  await fedo.key('Escape');
+  await fedo.save();
+  assert.equal(fedo.read('a.md'), 'one TREE here\n\nwith **bold** words\n');
+}));
+
+test('nothing changes when a later part fails (#146)', withFedo({ files: { 'a.md': LONG } }, async (fedo) => {
+  await fedo.answer('translate:text', (_extra, text) => (text.includes('number 200') ? { ok: false, offline: true } : { ok: true, text: String(text).toUpperCase(), src: 'en', alts: [] }));
+  await selectAll(fedo);
+  await fedo.key('Alt+t');
+  assert.ok(await until(() => fedo.page.locator('.tr-notice').count()));
+  assert.equal(await fedo.page.locator('.tr-qa').count(), 0);
+}));
