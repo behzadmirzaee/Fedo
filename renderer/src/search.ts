@@ -1,6 +1,7 @@
 // Find & replace that works on the document itself (never the UI), with exact character matching.
 import { $prose } from '@milkdown/kit/utils';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import type { Node } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { StateField, StateEffect } from '@codemirror/state';
 import { EditorView, Decoration as CMDeco } from '@codemirror/view';
@@ -148,7 +149,7 @@ export function pmCollectEdits(view, rule: FixRule) {
     if (node.type.spec.code) return false;
     if (!node.isTextblock) return true;
     let blockText = '', block = '';
-    const isOpen = (ch) => ch.isText && !ch.marks.some((mk) => /code|link/i.test(mk.type.name));
+    const isOpen = (ch: Node): boolean => ch.isText && !ch.marks.some((mk) => /code|link/i.test(mk.type.name));
     node.forEach((ch) => {
       if (ch.isText) blockText += ch.text;
       block += isOpen(ch) ? ch.text : HIDDEN_PART.repeat(ch.nodeSize);

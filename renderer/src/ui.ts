@@ -374,7 +374,7 @@ function buildMenu(items, level, detached = false) {
   openMenus.push(m);
   return m;
 }
-const moreRows = (it, level: number): Element[] => [...buildMenu(it.more(), level, true).children];
+const moreRows = (it: { more: () => unknown[] }, level: number): Element[] => [...buildMenu(it.more(), level, true).children];
 /** the rows that stand under a switch while it is on; the switch itself does not move */
 const rowsUnder = new WeakMap<Element, Element[]>();
 function showMore(row: Element, rows: Element[]): void {
