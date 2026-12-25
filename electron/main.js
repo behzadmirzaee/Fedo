@@ -8,6 +8,7 @@ const { followDisplay } = require('./taskbar-display');
 const { keyFor, hasOwnName } = require('./doc-key');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
+const { openFile } = require('./open-file');
 
 const isDev = !!process.env.VITE_DEV_URL;
 
@@ -805,7 +806,7 @@ async function tidyCopies() {
   }
 }
 void app.whenReady().then(tidyCopies);
-ipcMain.handle('file:open-external', (_e, p) => shell.openPath(p));
+ipcMain.handle('file:open-external', (_e, p, options) => openFile(shell, p, options));
 
 // pasted / dropped images are saved next to the document in ./assets
 ipcMain.handle('file:save-image', async (_e, docPath, name, bytes) => {

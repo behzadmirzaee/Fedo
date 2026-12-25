@@ -900,6 +900,9 @@ export default {
   'keys.translateSel': 'Translate selection',
 
   // ---------- App Icon ----------
+  'link.ask.network': 'This file is on another computer in the network. Open it only if you trust the author of this document.',
+  'link.ask.program': 'This file may be a program and could run when it opens. Open it only if you trust the author of this document.',
+  'link.ask.title': 'Open “{name}”?',
   'logo.changedToast': 'App icon updated',
   'logo.currentName': 'Current icon',
   'logo.firstRunText': 'Which icon do you like? You can change it anytime in Settings.',
@@ -1496,6 +1499,7 @@ export default {
 
   // ---------- Toasts ----------
   'toast.allTextCopied': 'Copied all document text',
+  'toast.fileNotOpened': '“{name}” did not open',
   'unsaved.back': 'Your unsaved changes are back too.',
   'unsaved.toFile': 'Go back to the file',
   'recent.inBoth': 'In Fedo and Telegram',

@@ -49,7 +49,8 @@ import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
-import { addressOf, decodeAddress, pictureAddresses, plainAddress } from './local-address.js';
+import { addressOf, decodeAddress, pictureAddresses, plainAddress, serverOf } from './local-address.js';
+import { webAddressOf } from './web-address.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -61,7 +62,7 @@ import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, saveToast, toast, undoAction } from './toast.js';
-import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
+import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOpenFile, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
 import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { fileError } from './file-error.js';
@@ -560,11 +561,30 @@ async function openLink(t, href) {
     return;
   }
   const clean = decodeAddress(href.split('#')[0]);
-  const abs = /^[a-zA-Z]:[\\/]/.test(clean) || clean.startsWith('/') ? clean : t.path ? dirname(t.path) + '/' + clean : null;
-  if (!abs) return;
-  if (/\.(md|markdown|mdown|mkd|txt)$/i.test(abs)) {
-    if ((await api.stat(abs)).exists) openPath(abs); else toast(tr('toast.fileNotFound', { name: basename(abs) }), 'err');
-  } else api.openExternal(abs);
+  const abs = /^[a-zA-Z]:[\\/]/.test(clean) || /^[\\/]/.test(clean) ? clean : t.path ? dirname(t.path) + '/' + clean : null;
+  // `example.com` without https: a site, unless a file of that name is there
+  const site = webAddressOf(href);
+  if (site && !(abs && (await api.stat(abs)).exists)) return api.openUrl(site);
+  if (abs) await openFromLink(abs, t.path ?? '');
+}
+/** a file a link points to: documents here, the rest in the system's own program */
+async function openFromLink(path: string, from: string) {
+  if (!/\.(md|markdown|mdown|mkd|txt)$/i.test(path)) return openOutside(path, { from });
+  if (serverOf(path) !== serverOf(from) && !(await maySurelyOpen(path, 'ask-network'))) return;
+  if ((await api.stat(path)).exists) await openPath(path); else toast(tr('toast.fileNotFound', { name: basename(path) }), 'err');
+}
+/** `sure`: Fedo made this file, or the person has been asked */
+async function openOutside(path: string, options: { sure?: boolean; from?: string }) {
+  const answer = await api.openExternal(path, options);
+  if (answer === 'ask' || answer === 'ask-network') { if (await maySurelyOpen(path, answer)) await openOutside(path, { sure: true }); return; }
+  if (answer === 'missing') toast(tr('toast.fileNotFound', { name: basename(path) }), 'err');
+  else if (answer !== 'opened') toast(tr('toast.fileNotOpened', { name: basename(path) }), 'err', { sub: answer.error });
+}
+/** asks before a link opens something that can run, or that is on another computer */
+async function maySurelyOpen(path: string, why: 'ask' | 'ask-network') {
+  const answer = await askOpenFile(path, why === 'ask-network');
+  if (answer === 'folder') api.reveal(path);
+  return answer === 'open';
 }
 function showSelectionCount(text) {
   const n = $('#st-sel');
@@ -2706,7 +2726,7 @@ async function exportTo(t, list, look: ExportLook) {
 }
 /** the save card's buttons for one file on disk */
 const fileActions = (p, { open = false } = {}) => [
-  open ? { icon: ICON.page, label: tr('common.open'), run: () => api.openExternal(p) } : null,
+  open ? { icon: ICON.page, label: tr('common.open'), run: () => openOutside(p, { sure: true }) } : null,
   { icon: ICON.folder, label: tr('file.showInFolder'), run: () => api.reveal(p) },
   { icon: ICON.copy, label: tr('file.copyFile'), done: tr('common.copied'), run: async () => { const ok = await api.copyFile(p); if (!ok) toast(tr('toast.copyFileFailed'), 'err'); return ok; } },
 ].filter(Boolean);

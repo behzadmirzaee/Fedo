@@ -58,6 +58,11 @@ export function askOverwrite(paths: string[]): Promise<boolean | null> {
     buttons: [{ label: tr('save.chooseOtherName'), value: false }, { label: tr(many ? 'save.overwriteMany' : 'save.overwrite'), value: true, danger: true }],
   });
 }
+/** a link leads to a file that may be a program, or to another computer */
+export const askOpenFile = (path: string, onNetwork: boolean): Promise<'open' | 'folder' | null> => modal<'open' | 'folder' | null>({
+  title: tr('link.ask.title', { name: basename(path) }), text: tr(onNetwork ? 'link.ask.network' : 'link.ask.program'), body: messageCard(fileRow(basename(path), dirname(path))),
+  buttons: [{ label: tr('common.open'), value: 'open', danger: true, aside: true }, cancel(null), ...(onNetwork ? [] : [{ label: tr('file.showInFolder'), value: 'folder' as const, primary: true }])],
+});
 /** the new list, or null to leave it as it was; `standard` is what the reset button brings back */
 export async function askNamePresets(now: readonly string[], standard: readonly string[]): Promise<string[] | null> {
   const list = el('textarea', { class: 'dialog-input', dir: 'auto', rows: 7, spellcheck: 'false', 'aria-label': tr('save.presetsTitle') });

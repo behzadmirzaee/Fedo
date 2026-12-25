@@ -5,6 +5,9 @@ export const decodeAddress = (address: string): string => address.replace(/(?:%[
   try { return decodeURIComponent(codes); } catch { return codes; }
 });
 
+/** the computer in `//server/share/…`; '' for a file on this one */
+export const serverOf = (path: string): string => /^[\\/]{2}([^\\/]*)/.exec(path)?.[1]?.toLowerCase() ?? '';
+
 const encode = (letter: string): string => `%${letter.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`;
 
 /** A relative path as an address: Persian stays readable, and only what would end or change the address is encoded. */

@@ -172,7 +172,8 @@ interface FedoApi {
   draftRead(id: FedoDraftId): Promise<FedoDraft | null>;
   /** those whose tab was closed: shelf.ts reads them */
   draftsClosed(): Promise<{ id: FedoDraftId; about: unknown }[]>;
-  openExternal(path: string): Promise<unknown>;
+  /** opens a file with the system's program; what may be a program or is on another computer than the document `from` is only opened when `sure` */
+  openExternal(path: string, options?: { sure?: boolean; from?: string }): Promise<'opened' | 'missing' | 'ask' | 'ask-network' | { error: string }>;
   saveImage(docPath: string | null, name: string, bytes: Uint8Array): Promise<FedoImageRef>;
   readImage(path: string): Promise<Uint8Array<ArrayBuffer>>;
   saveEditedImage(original: string, ext: string, bytes: Uint8Array): Promise<{ name: string; absolute: string }>;
