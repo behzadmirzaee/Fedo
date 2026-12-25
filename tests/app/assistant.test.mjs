@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fedo, SETTLE, until, wait } from '../helpers/app.mjs';
 import { SSE, events, refuse, send, startService } from '../helpers/ai-service.mjs';
+import '../helpers/ts.mjs';
+
+const { contrast } = await import('../../renderer/src/contrast.ts');
 
 const PARAGRAPH = 'one two three four five six seven eight nine ten';
 
@@ -243,3 +246,26 @@ test('an output in a new tab waits for a busy model too (#165)', withService({
   assert.ok(await until(async () => (await fedo.text()).includes('all of it'), Boolean, 15000));
   assert.ok(!(await fedo.page.locator('.pane.active').innerText()).includes('is busy'));
 }));
+
+/** the contrast of an element's text with its own background */
+async function readability(fedo, selector) {
+  const [ink, under] = await fedo.page.locator(selector).first().evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor].map((color) => `#${color.match(/\d+/g).slice(0, 3).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`);
+  });
+  return contrast(ink, under);
+}
+for (const theme of ['light', 'dark', 'nord', 'mt:alpine']) {
+  test(`the bubble of the user and the main buttons read well on the accent (#170) [${theme}]`, withService({
+    settings: { theme }, reply: (_question, response) => { send(response, events('an answer')); },
+  }, async (fedo) => {
+    await onFirstParagraph(fedo, 'Explain');
+    await fedo.page.mouse.move(5, 5);
+    await wait(200);
+    assert.ok(await readability(fedo, '.fd-sub .fd-btn.primary') >= 4.49);
+    assert.ok(await readability(fedo, '.fd-ck.on .bx') >= 4.49);
+    await fedo.page.locator('.fd-sub .fd-btn.primary').click();
+    assert.ok(await cardSays(fedo, 'an answer'));
+    assert.ok(await readability(fedo, '.fd-msg.me .bub') >= 4.49);
+  }));
+}

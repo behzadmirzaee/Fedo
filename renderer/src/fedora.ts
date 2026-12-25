@@ -20,7 +20,7 @@ import { SEND_ICON } from './telegram.js';
 import { el, ICON, fa, relTime } from './ui.js';
 import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
 import { markedText } from './marked-text.js';
-import { submenuLeft } from './submenu-place.js';
+import { placeSubmenu } from './submenu-place.js';
 import { dirOfText } from './text-direction.js';
 import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
@@ -788,10 +788,7 @@ export async function openFedora(t, anchor = null, opts: MenuOptions = {}) {
     sub._click = !!toggle;
     sub.addEventListener('mouseenter', () => clearTimeout(hoverT));
     c.box.append(sub);
-    const br = b.getBoundingClientRect();
-    const cr = c.box.getBoundingClientRect();
-    sub.style.top = br.top - cr.top - 6 + 'px';
-    sub.style.left = submenuLeft(cr, sub.offsetWidth, innerWidth, langDir()) - cr.left - c.box.clientLeft + 'px';
+    placeSubmenu(sub, b, c.box, langDir());
   };
   const st = set();
   const doEdit = (a) => { closeFedora(); runEdit(t, range, a); };
@@ -1550,9 +1547,7 @@ export async function openDocFedora(t, anchor, opts: MenuOptions = {}) {
     sub._click = !!toggle;
     sub.addEventListener('mouseenter', () => clearTimeout(hoverT));
     c.box.append(sub);
-    const br = b.getBoundingClientRect(); const cr = c.box.getBoundingClientRect();
-    sub.style.top = Math.max(0, Math.min(br.top - cr.top - 6, innerHeight - cr.top - sub.offsetHeight - 10)) + 'px';
-    sub.style.left = submenuLeft(cr, sub.offsetWidth, innerWidth, langDir()) - cr.left - c.box.clientLeft + 'px';
+    placeSubmenu(sub, b, c.box, langDir());
     const f = sub.querySelector('input'); if (f) f.focus();
   };
   const item = (icon, label, run, hasSub?) => {
