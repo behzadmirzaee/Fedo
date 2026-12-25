@@ -30,7 +30,7 @@ async function keepsAway(fedo, outer, inner, least) {
 const withAssistant = (uiLang, reply, run) => async () => {
   const service = await startService(reply);
   const fedo = await Fedo.start({ files: { 'a.md': `${PARAGRAPH}\n\nlast line\n` }, settings: { uiLang, aiProvider: 'oai', aiBaseUrl: service.base, aiOaiModel: 'm', aiNoticeOk: true } });
-  try { await run(fedo); assert.deepEqual(fedo.errors, []); } finally { await fedo.quit(); service.stop(); }
+  try { await run(fedo, service); assert.deepEqual(fedo.errors, []); } finally { await fedo.quit(); service.stop(); }
 };
 async function openAssistant(fedo) {
   await fedo.page.locator('.pane.active .ProseMirror > p').first().click({ clickCount: 3 });
@@ -82,6 +82,30 @@ for (const uiLang of LANGUAGES) {
     await fedo.key('Escape');
     await fedo.key('Control+Shift+j');
     await eachSubmenu(fedo, () => keepsAway(fedo, '.fd-sub', '.fd-mi > *, .fd-hint, .fd-mh, .fd-lv button', 6));
+  }));
+
+  test(`in a narrow window a submenu is whole, and a click on its item stays with the item, in ${uiLang} (#171)`, withAssistant(uiLang, (_question, response) => { send(response, events('x')); }, async (fedo, service) => {
+    const { page } = fedo;
+    const items = page.locator('.fd-menu .fd-mi[aria-haspopup="menu"]');
+    for (const width of [420, 600, 680]) {
+      await fedo.app.evaluate(({ BrowserWindow }, w) => { BrowserWindow.getAllWindows()[0].setContentSize(w, 640); }, width);
+      await until(() => page.evaluate((w) => innerWidth === w, width));
+      for (const keys of ['Control+j', 'Control+Shift+j']) for (let i = 0; i < (keys === 'Control+j' ? 2 : 4); i++) {
+        await fedo.key('Escape');
+        await page.locator('.pane.active .ProseMirror > p').first().click({ clickCount: 3 });
+        await fedo.key(keys);
+        await page.locator('.fd-card.fd-menu').waitFor();
+        const { x, y, width: wide, height } = await items.nth(i).boundingBox();
+        await page.mouse.move(x + wide / 2, y + height / 2, { steps: 4 });
+        await page.locator('.fd-sub').waitFor();
+        const inside = await page.locator('.fd-sub').evaluate((menu) => { const box = menu.getBoundingClientRect(); return Math.min(box.left, box.top, innerWidth - box.right, innerHeight - box.bottom); });
+        assert.ok(inside >= 0, `${width} ${keys} ${i}: ${inside}`);
+        await page.mouse.click(x + wide / 2, y + height / 2);
+        await wait(60);
+        assert.equal(await items.nth(i).evaluate((item) => item.classList.contains('on')), true, `${width} ${keys} ${i}`);
+      }
+    }
+    assert.equal(service.asked.length, 0);
   }));
 
   test(`the update window, the translator and the character names keep their distance, in ${uiLang} (#167)`, async () => {
