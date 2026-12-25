@@ -99,7 +99,9 @@ test('a part of a document that comes back cut is continued before it is offered
 
 test('a document whose answer never ends says so and changes nothing (#124)', withService({ reply: (_question, response) => { send(response, events('and more ', 'length')); } }, async (fedo, service) => {
   await onDocument(fedo, 'Clean up');
-  assert.ok(await until(async () => (await fedo.toasts()).join().includes('not complete')), (await fedo.toasts()).join());
+  const failure = fedo.page.locator('.pane.active .fd-srcerr');
+  await failure.waitFor();
+  assert.match(await failure.innerText(), /not complete[^]*Try again/);
   assert.ok(service.asked.length <= 5);
   assert.equal(await fedo.text(), `${PARAGRAPH}\nlast line`);
 }));
@@ -163,3 +165,81 @@ test('going to another tab does not end it (#154)', async () => {
     assert.equal(slow.stopped, 0);
   })();
 });
+
+// ---------- a whole document is many requests (#165) ----------
+const block = (i) => `paragraph ${i} ${'some words to fill the part '.repeat(70).trim()}`;
+const PARTS = [1, 2, 3, 4];
+/** each paragraph is a part, and so a request, of its own */
+const LONG_DOC = { 'a.md': `${PARTS.map(block).join('\n\n')}\n` };
+const partOf = (question) => Number(/paragraph (\d)/.exec(question.messages.at(-1).content)?.[1]);
+const loud = (question) => events(question.messages.at(-1).content.split('Text:\n')[1].toUpperCase());
+const bar = (fedo) => fedo.page.locator('.pane.active .fd-review');
+const barSays = (fedo, words) => until(async () => (await bar(fedo).innerText().catch(() => '')).replace(/\s+/g, ' ').includes(words), Boolean, 15000);
+const suggestions = (fedo) => fedo.page.locator('.pane.active .fd-sug').count();
+
+const firstTwo = new Map();
+test('a model that is busy for a while does not end the work on a document (#165)', withService({
+  files: LONG_DOC,
+  reply: (question, response) => {
+    const part = partOf(question), times = firstTwo.get(part) ?? 0;
+    firstTwo.set(part, times + 1);
+    if (part === 2 && times < 2) refuse(response, 'The model is overloaded', 503); else send(response, loud(question));
+  },
+}, async (fedo, service) => {
+  await onDocument(fedo, 'Clean up');
+  assert.ok(await barSays(fedo, 'model is busy'), 'it says why it takes longer');
+  assert.ok(await until(async () => (await suggestions(fedo)) === 4, Boolean, 20000), String(await suggestions(fedo)));
+  assert.deepEqual(service.asked.map(partOf), [1, 2, 2, 2, 3, 4]);
+  assert.ok(!(await bar(fedo).innerText()).includes('busy'));
+  assert.deepEqual(await fedo.toasts(), []);
+}));
+
+let refusing = true;
+test('when a part cannot be done, the others stay and the work goes on from there (#165)', withService({
+  files: LONG_DOC,
+  reply: (question, response) => { if (partOf(question) === 3 && refusing) refuse(response, 'something is wrong'); else send(response, loud(question)); },
+}, async (fedo, service) => {
+  await onDocument(fedo, 'Clean up');
+  const failure = fedo.page.locator('.pane.active .fd-srcerr');
+  await failure.waitFor();
+  assert.match(await failure.innerText(), /2 of 4 parts completed[^]*Resume from part 3/);
+  assert.equal(await suggestions(fedo), 2);
+  await bar(fedo).locator('button', { hasText: 'Apply all' }).click();
+  await wait(3000);
+  assert.equal(await bar(fedo).count(), 1, 'the bar waits, also when nothing is left to accept');
+  refusing = false;
+  await failure.locator('button', { hasText: 'Resume' }).click();
+  assert.ok(await until(async () => (await suggestions(fedo)) === 2));
+  assert.equal(await failure.count(), 0);
+  assert.deepEqual(service.asked.map(partOf), [1, 2, 3, 3, 4]);
+  assert.deepEqual(await fedo.toasts(), []);
+  await bar(fedo).locator('button', { hasText: /Apply/ }).click();
+  assert.equal(await until(async () => (await fedo.text()) === PARTS.map((i) => block(i).toUpperCase()).join('\n')), true);
+}));
+
+test('«stop» works while it waits for a busy model (#165)', withService({ files: LONG_DOC, reply: (_question, response) => { refuse(response, 'overloaded', 503); } }, async (fedo, service) => {
+  await onDocument(fedo, 'Clean up');
+  assert.ok(await barSays(fedo, 'model is busy'));
+  await bar(fedo).locator('button', { hasText: 'Stop' }).click();
+  assert.ok(await until(async () => !(await bar(fedo).count()), Boolean, 5000));
+  const asked = service.asked.length;
+  await wait(4500);
+  assert.equal(service.asked.length, asked);
+  assert.equal(await fedo.text(), PARTS.map(block).join('\n'));
+}));
+
+test('a busy model on selected text is told after one more try, as before (#165)', withService({ reply: (_question, response) => { refuse(response, 'overloaded', 503); } }, async (fedo, service) => {
+  await onFirstParagraph(fedo, 'Clean up');
+  assert.ok(await cardSays(fedo, 'Model is busy'));
+  assert.equal(service.asked.length, 2);
+}));
+
+const outputTries = { n: 0 };
+test('an output in a new tab waits for a busy model too (#165)', withService({
+  reply: (_question, response) => { if (++outputTries.n < 3) refuse(response, 'overloaded', 503); else send(response, events('# Title\n\nall of it')); },
+}, async (fedo) => {
+  await onDocument(fedo, 'Developer doc');
+  assert.ok(await until(async () => (await fedo.page.locator('.pane.active').innerText()).includes('model is busy')));
+  assert.ok(await until(async () => (await fedo.text()).includes('all of it'), Boolean, 15000));
+  assert.ok(!(await fedo.page.locator('.pane.active').innerText()).includes('is busy'));
+}));

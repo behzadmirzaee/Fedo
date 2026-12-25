@@ -335,6 +335,7 @@ export default {
   'ai.working.summary': '{name} is summarizing',
   'ai.working.think': '{name} is thinking',
   'ai.working.translate': '{name} is translating',
+  'ai.working.waiting': 'The model is busy, {name} is trying again',
 
   // ---------- Colors ----------
   'bars.top': 'Top bar',

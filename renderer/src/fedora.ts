@@ -141,7 +141,7 @@ export function paintBrand() {
   document.querySelectorAll<HTMLElement>('[data-toolbar-item="nv-ai"]').forEach((n) => { n.setAttribute('aria-label', aiName()); n.title = `${aiName()} (Ctrl+J)`; });
 }
 // ---------- "{name} is ...ing": one shape for every job that is running ----------
-const WORK_KEY = { rewrite: 'ai.working.rewrite', summary: 'ai.working.summary', translate: 'ai.working.translate', explain: 'ai.working.explain', think: 'ai.working.think', prompt: 'ai.working.prompt' };
+const WORK_KEY = { rewrite: 'ai.working.rewrite', summary: 'ai.working.summary', translate: 'ai.working.translate', explain: 'ai.working.explain', think: 'ai.working.think', prompt: 'ai.working.prompt', waiting: 'ai.working.waiting' };
 export const workText = (kind) => tr(WORK_KEY[kind] || WORK_KEY.think, { name: aiName() });
 const dots = () => el('span', { class: 'fd-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
 /** the full figure, bobbing, inside a pulsing ring */
@@ -163,6 +163,10 @@ function startWork(t, kind, stop) {
     el('button', { class: 'fd-btn sm', onclick: () => stop && stop() }, tr('common.stop')));
   floatBox(t).append(bar);
   return () => { over(); bar.remove(); };
+}
+/** while every model is busy, the bar of `startWork` says so instead of what is being done */
+function sayWaiting(t, waiting: boolean) {
+  t.pane?.querySelectorAll('.fd-workbar .fd-work-tx').forEach((line: HTMLElement) => { line.textContent = workText(waiting ? 'waiting' : line.dataset.kind); });
 }
 /** the short model name for the chat header */
 const modelShort = () => {
@@ -234,10 +238,6 @@ export function cfgOf(st = set()) {
 let jobSeq = 0;
 const live = new Map(); // id -> { onDelta, resolve }
 let listening = false;
-/**
- * Streams one reply. onDelta(text so far). Resolves { text, model, fallback } or rejects with { kind, ... }.
- * Returns { promise, cancel }.
- */
 /** an image address in a reply that was not in what was sent becomes a plain link: the picture would be
  *  fetched from that server the moment it is shown, and the address could carry text from the document */
 function safeImages(text, sent) {
@@ -248,7 +248,11 @@ function safeImages(text, sent) {
     .replace(/<img\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)["']?[^>]*>/gi, (m, u) => (ok(u) ? m : `[${imgWord}](${u})`));
 }
 
-export function runJob(job, onDelta?): Job {
+/**
+ * Streams one reply. onDelta(text so far); onWaiting(true) when every model is busy and it waits to try again, then
+ * onWaiting(false). Resolves { text, model, fallback } or rejects with { kind, ... }. Returns { promise, cancel }.
+ */
+export function runJob(job, onDelta?: (text: string) => void, onWaiting?: (waiting: boolean) => void): Job {
   const sent = [job.system || '', ...(job.messages || []).map((m) => m.text || '')].join('\n');
   if (onDelta) { const raw = onDelta; onDelta = (txt) => raw(safeImages(txt, sent)); }
   if (!listening) {
@@ -256,6 +260,9 @@ export function runJob(job, onDelta?): Job {
     C.api.onAiChunk((id, msg) => {
       const j = live.get(id);
       if (!j) return;
+      if (msg.again) { j.text = ''; return; }
+      if (!!msg.waiting !== j.waiting) { j.waiting = !!msg.waiting; j.onWaiting?.(j.waiting); }
+      if (msg.waiting) return;
       if (msg.delta) { j.text += msg.delta; j.onDelta && j.onDelta(j.text); return; }
       live.delete(id);
       if (msg.done) j.resolve({ text: safeImages(msg.text || '', j.sent), model: msg.model, fallback: msg.fallback, cut: msg.cut });
@@ -266,7 +273,7 @@ export function runJob(job, onDelta?): Job {
   const id = newAiRunId(++jobSeq);
   let resolve; let reject;
   const promise = new Promise<JobResult>((a, b) => { resolve = a; reject = b; });
-  live.set(id, { text: '', sent, onDelta, resolve, reject });
+  live.set(id, { text: '', sent, waiting: false, onDelta, onWaiting, resolve, reject });
   if (!cfgOf().model) { live.delete(id); setTimeout(() => reject({ kind: 'nomodel' }), 0); return { promise, cancel: () => {} }; }
   C.api.aiRun(id, cfgOf(), job).catch((e) => { live.delete(id); reject({ kind: 'offline', message: String(e) }); });
   return { promise, cancel: () => C.api.aiCancel(id) };
@@ -274,15 +281,19 @@ export function runJob(job, onDelta?): Job {
 
 /** how many times the rest of one answer is asked for */
 const MORE_PARTS = 4;
-/** runJob for work without a card to press «continue» in: an answer that reached the model's limit is continued by itself */
-function runWhole(request, onDelta?): Job {
-  let job = runJob(request, onDelta);
+/**
+ * runJob for work on a whole document, which has no card to press «continue» in: an answer that reached the model's
+ * limit is continued by itself, and a busy model is waited for longer
+ */
+function runWhole(piece, onDelta?: (text: string) => void, onWaiting?: (waiting: boolean) => void): Job {
+  const request = { ...piece, patient: true };
+  let job = runJob(request, onDelta, onWaiting);
   let stopped = false;
   const whole = async (): Promise<JobResult> => {
     let result = await job.promise;
     for (let more = 0; result.cut === 'limit' && result.text.trim() && more < MORE_PARTS && !stopped; more++) {
       const sofar = wholeWords(result.text);
-      job = runJob({ ...request, messages: askForMore(request.messages, sofar) }, onDelta && ((text) => onDelta(withMore(sofar, text))));
+      job = runJob({ ...request, messages: askForMore(request.messages, sofar) }, onDelta && ((text) => onDelta(withMore(sofar, text))), onWaiting);
       const next = await job.promise;
       result = { ...next, text: withMore(sofar, next.text) };
     }
@@ -1175,11 +1186,11 @@ async function runAnswer(t, range, { kind, level, example, question, answer, cut
     state = 'loading'; stream = sofar; paint();
     let raf = 0;
     const endWork = startWork(t, workKind, () => job && job.cancel());
-    job = runJob({ system: system || answerSystem(level, example), messages: sofar ? askForMore(convo.slice(0, -1), sofar) : convo, temperature: 0.5 }, (s) => {
+    job = runJob({ system: system || answerSystem(level, example), messages: sofar ? askForMore(convo.slice(0, -1), sofar) : convo, temperature: 0.5, patient: !!range.doc }, (s) => {
       stream = cleanReply(join(s));
       if (raf) return;
       raf = requestAnimationFrame(() => { raf = 0; if (state === 'loading') paint(); });
-    });
+    }, (waiting) => { sayWaiting(t, waiting); });
     job.promise.then(endWork, endWork);
     job.promise.then((r) => {
       const a = cleanReply(join(r.text));
@@ -1805,11 +1816,12 @@ function reviewBar(t, rv) {
     const { items, cur } = reviewOf(t);
     const sorted = [...items].sort((a, b) => a.from - b.from);
     const idx = sorted.findIndex((x) => x.id === cur);
-    const finished = !rv.busy && !items.length;
+    const failed = rv.failedAt !== null;
+    const finished = !rv.busy && !failed && !items.length;
     bar.replaceChildren(...[
       rv.busy ? workFig(36) : el('b', { class: 'fd-brand' }, el('span', { class: 'ic', html: aiIconHTML() }), el('span', { class: 'nm' }, rv.cmd)),
-      rv.busy ? el('span', { class: 'fd-wk' }, ...workLine(rv.kind || 'rewrite'), rv.total > 1 ? el('small', {}, tr('ai.partOf', { done: fa(rv.done + 1), total: fa(rv.total) })) : null) : null,
-      rv.busy && !items.length ? null : el('span', { class: 'cnt' }, finished ? (rv.accepted ? tr('ai.review.doneApplied', { count: fa(rv.accepted) }) : (rv.found ? tr('ai.review.done') : tr('ai.review.noSuggestions'))) : rv.accepted ? tr('ai.review.countAccepted', { count: fa(items.length), accepted: fa(rv.accepted) }) : tr('ai.review.count', { count: fa(items.length) })),
+      rv.busy ? el('span', { class: 'fd-wk' }, ...workLine(rv.waiting ? 'waiting' : rv.kind || 'rewrite'), rv.total > 1 ? el('small', {}, tr('ai.partOf', { done: fa(rv.done + 1), total: fa(rv.total) })) : null) : null,
+      (rv.busy || failed) && !items.length ? null : el('span', { class: 'cnt' }, finished ? (rv.accepted ? tr('ai.review.doneApplied', { count: fa(rv.accepted) }) : (rv.found ? tr('ai.review.done') : tr('ai.review.noSuggestions'))) : rv.accepted ? tr('ai.review.countAccepted', { count: fa(items.length), accepted: fa(rv.accepted) }) : tr('ai.review.count', { count: fa(items.length) })),
       items.length ? el('div', { class: 'fd-nav' },
         el('button', { 'aria-label': tr('ai.review.prev'), title: tr('ai.review.prev'), html: ICON.chevUp, onclick: () => focusItem(-1) }),
         el('span', {}, idx >= 0 ? tr('ai.indexOf', { current: fa(idx + 1), total: fa(items.length) }) : fa(items.length)),
@@ -1823,7 +1835,7 @@ function reviewBar(t, rv) {
   };
   const maybeEnd = () => {
     const { items } = reviewOf(t);
-    if (!rv.busy && !items.length) { finishHistory(t, rv); setTimeout(() => { if (reviewRun.get(t) === rv && !reviewOf(t).items.length) endReview(t); }, 2500); }
+    if (!rv.busy && rv.failedAt === null && !items.length) { finishHistory(t, rv); setTimeout(() => { if (reviewRun.get(t) === rv && !reviewOf(t).items.length) endReview(t); }, 2500); }
   };
   rv.maybeEnd = maybeEnd;
   rv.bar = bar;
@@ -1841,6 +1853,7 @@ function endReview(t) {
   rv.busy = false;
   finishHistory(t, rv);
   if (t.crepe) { const v = getView(t.crepe); v.dispatch(v.state.tr.setMeta(reviewKey, { items: [], groups: [], cur: null }).setMeta('addToHistory', false)); }
+  rv.notice?.remove();
   rv.bar.remove();
   reviewRun.delete(t);
 }
@@ -1870,64 +1883,78 @@ async function runReview(t, action, presetMd = null) {
   const hist = (await keepVersion(t, 'auto'))?.id ?? null;
   const ids = groups.map((_g, i) => 'g' + i);
   view.dispatch(view.state.tr.setMeta(reviewKey, { items: [], groups: groups.map((g, i) => ({ id: ids[i], from: g.from, to: g.to })), cur: null }).setMeta('addToHistory', false));
-  const rv: Review = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, found: 0, cancel: null };
+  const rv: Review = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, waiting: false, failedAt: null, found: 0, cancel: null };
   reviewRun.set(t, rv);
   reviewBar(t, rv);
   let stopped = false;
   rv.cancel = () => { stopped = true; if (rv.job) rv.job.cancel(); };
   let closed = false; // the tab and its editor are gone
-  const over = addWork(t, () => { closed = true; rv.cancel(); });
   const sys = editSystem() + '\nThe text is several blocks (paragraphs, headings, list items) separated by blank lines. Keep exactly the same blocks in the same order, one for one, separated by blank lines.';
-  for (let i = 0; i < groups.length && !stopped; i++) {
-    const g = reviewOf(t).groups.find((x) => x.id === ids[i]);
-    if (!g || g.to <= g.from) { rv.done++; continue; }
-    const md = markdownOf(t.crepe, g.from, g.to);
-    let out;
-    if (presetMd != null) out = presetMd;
-    else {
-      rv.job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${action.instr}\n\nText:\n${md}` }], temperature: 0.3 });
-      try { out = cleanReply((await rv.job.promise).text); } catch (e) {
-        if (e && e.kind === 'cancelled') break;
-        rv.busy = false; rv.paint();
-        const [title, text] = errorText(e, () => {});
-        C.toast(title, 'err', { sub: text });
-        break;
+  const onWaiting = (waiting: boolean) => { rv.waiting = waiting; rv.paint(); };
+  const work = async (from: number) => {
+    const over = addWork(t, () => { closed = true; rv.cancel(); });
+    for (let i = from; i < groups.length && !stopped; i++) {
+      const g = reviewOf(t).groups.find((x) => x.id === ids[i]);
+      if (!g || g.to <= g.from) { rv.done++; continue; }
+      const md = markdownOf(t.crepe, g.from, g.to);
+      let out;
+      if (presetMd != null) out = presetMd;
+      else {
+        rv.job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${action.instr}\n\nText:\n${md}` }], temperature: 0.3 }, undefined, onWaiting);
+        try { out = cleanReply((await rv.job.promise).text); } catch (e) {
+          if (e && e.kind === 'cancelled') break;
+          rv.failedAt = i; // what the parts before gave stays, and the work can go on from here
+          sayFailed(e);
+          break;
+        }
       }
+      // pair the old blocks with the new ones; a different count becomes one suggestion for the whole part
+      const cur = reviewOf(t).groups.find((x) => x.id === ids[i]);
+      const d = getView(t.crepe).state.doc;
+      const olds = blocksIn(d, cur.from, cur.to);
+      let parsed;
+      try { parsed = parseMarkdown(t.crepe, out); } catch { parsed = null; }
+      const add = [];
+      const mk = (from, to, newMd, oldMd) => {
+        const oldText = d.textBetween(from, to, '\n', ' ').trim();
+        const newText = plainOfMd(t, newMd);
+        if (oldText.replace(/\s+/g, ' ') === newText.replace(/\s+/g, ' ')) return;
+        add.push({ id: 's' + Math.random().toString(36).slice(2, 9), from, to, newMd, oldMd, oldText, newText });
+      };
+      if (parsed && parsed.childCount === olds.length) {
+        olds.forEach((o, k) => {
+          const newNode = parsed.child(k);
+          let one; try { one = markdownOfNode(t.crepe, newNode); } catch { one = newNode.textContent; }
+          mk(o.pos, o.pos + o.node.nodeSize, one, markdownOf(t.crepe, o.pos, o.pos + o.node.nodeSize));
+        });
+      } else if (out.trim()) mk(cur.from, cur.to, out, md);
+      rv.found += add.length;
+      if (add.length) {
+        const v = getView(t.crepe);
+        const first = !reviewOf(t).items.length;
+        v.dispatch(v.state.tr.setMeta(reviewKey, first ? { add, cur: add[0].id } : { add }).setMeta('addToHistory', false));
+        if (first) requestAnimationFrame(() => { const n = t.pane.querySelector(`[data-sug="${add[0].id}"]`); if (n) n.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+      }
+      rv.done++;
+      rv.paint();
     }
-    // pair the old blocks with the new ones; a different count becomes one suggestion for the whole part
-    const cur = reviewOf(t).groups.find((x) => x.id === ids[i]);
-    const d = getView(t.crepe).state.doc;
-    const olds = blocksIn(d, cur.from, cur.to);
-    let parsed;
-    try { parsed = parseMarkdown(t.crepe, out); } catch { parsed = null; }
-    const add = [];
-    const mk = (from, to, newMd, oldMd) => {
-      const oldText = d.textBetween(from, to, '\n', ' ').trim();
-      const newText = plainOfMd(t, newMd);
-      if (oldText.replace(/\s+/g, ' ') === newText.replace(/\s+/g, ' ')) return;
-      add.push({ id: 's' + Math.random().toString(36).slice(2, 9), from, to, newMd, oldMd, oldText, newText });
-    };
-    if (parsed && parsed.childCount === olds.length) {
-      olds.forEach((o, k) => {
-        const newNode = parsed.child(k);
-        let one; try { one = markdownOfNode(t.crepe, newNode); } catch { one = newNode.textContent; }
-        mk(o.pos, o.pos + o.node.nodeSize, one, markdownOf(t.crepe, o.pos, o.pos + o.node.nodeSize));
-      });
-    } else if (out.trim()) mk(cur.from, cur.to, out, md);
-    rv.found += add.length;
-    if (add.length) {
-      const v = getView(t.crepe);
-      const first = !reviewOf(t).items.length;
-      v.dispatch(v.state.tr.setMeta(reviewKey, first ? { add, cur: add[0].id } : { add }).setMeta('addToHistory', false));
-      if (first) requestAnimationFrame(() => { const n = t.pane.querySelector(`[data-sug="${add[0].id}"]`); if (n) n.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
-    }
-    rv.done++;
-    rv.paint();
+    over();
+    if (closed) { reviewRun.delete(t); return; }
+    rv.busy = false;
+    rv.waiting = false;
+    if (reviewRun.get(t) === rv) { rv.paint(); rv.maybeEnd(); }
+  };
+  /** above the bar, which stays free: what the parts before gave is accepted there */
+  function sayFailed(e) {
+    const [title, text] = errorText(e, () => {});
+    const from = rv.failedAt;
+    rv.notice = notice({
+      kind: errKind(e), title, text: from ? tr('ai.out.partialDone', { done: fa(from), total: fa(rv.total) }) : text, className: 'fd-srcerr',
+      actions: [{ label: from ? tr('ai.out.resumeFrom', { part: fa(from + 1) }) : tr('common.tryAgain'), run: () => { rv.notice.remove(); rv.failedAt = null; rv.busy = true; rv.paint(); void work(from); }, tone: 'primary' }],
+    });
+    rv.bar.before(rv.notice);
   }
-  over();
-  if (closed) { reviewRun.delete(t); return; }
-  rv.busy = false;
-  if (reviewRun.get(t) === rv) { rv.paint(); rv.maybeEnd(); }
+  await work(0);
 }
 // a click on a suggestion's buttons inside the document
 function onSugClick(e) {
@@ -1975,7 +2002,7 @@ async function runDocFree(t, anchor, q) {
   };
   paintWait();
   const sys = editSystem() + '\n\n' + FREE_SYSTEM_TAIL + '\n' + langRule().replace('the answer', 'any answer') + '\nFor [[EDIT]] return the whole document.';
-  job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${q}\n\nText:\n${md}` }], temperature: 0.4 });
+  job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${q}\n\nText:\n${md}` }], temperature: 0.4 }, undefined, (waiting) => { sayWaiting(t, waiting); });
   const endWork = startWork(t, 'think', () => job && job.cancel());
   job.promise.then(endWork, endWork);
   job.promise.then((r) => {
@@ -2043,7 +2070,7 @@ async function runOutput(src, kind, o) {
   const paintBar = (s: OutputProgress) => {
     const wk = { summary: 'summary', explain: 'explain', translate: 'translate', prompt: 'prompt' }[kind] || 'rewrite';
     bar.replaceChildren(...[s.working ? workFig(36) : el('span', { class: 'ic', html: aiIconHTML() }),
-      s.working ? el('span', { class: 'fd-wk' }, ...workLine(wk)) : el('span', { class: 'tx' }, label, tr('ai.out.from'), srcLink, cut && kind !== 'translate' && kind !== 'prompt' ? tr('ai.out.firstPartOnly') : ''),
+      s.working ? el('span', { class: 'fd-wk' }, ...workLine(s.waiting ? 'waiting' : wk)) : el('span', { class: 'tx' }, label, tr('ai.out.from'), srcLink, cut && kind !== 'translate' && kind !== 'prompt' ? tr('ai.out.firstPartOnly') : ''),
       s.total > 1 ? el('span', { class: 'fd-prog' }, el('span', { class: 'pg', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done) }, el('i', { style: `width:${Math.round((s.done / s.total) * 100)}%` })), tr('ai.partOf', { done: fa(Math.min(s.done + 1, s.total)), total: fa(s.total) })) : null,
       el('span', { class: 'sp' }),
       s.working ? el('button', { class: 'fd-btn sm', onclick: () => { stopped = true; if (job) job.cancel(); } }, el('span', { class: 'ic', html: I.stop }), tr('common.stop')) : s.err ? null : el('button', { class: 'fd-btn sm', onclick: () => { runOutputInto(); } }, el('span', { class: 'ic', html: ICON.refresh }), tr('ai.out.regenerate')),
@@ -2076,7 +2103,7 @@ async function runOutput(src, kind, o) {
       const s: OutputProgress = { working: true, total: 1, done: 0 };
       t.aiOut.working = true; C.renderTabs();
       paintBar(s); floatBox(t).append(bar);
-      job = runWhole({ system, messages: [{ role: 'user', text: md }], temperature: 0.4 }, (x) => show(cleanReply(x)));
+      job = runWhole({ system, messages: [{ role: 'user', text: md }], temperature: 0.4 }, (x) => show(cleanReply(x)), (waiting) => { s.waiting = waiting; paintBar(s); });
       try {
         const r = await job.promise;
         show(cleanReply(r.text), true);
@@ -2098,7 +2125,7 @@ async function runOutput(src, kind, o) {
       t.pane.querySelectorAll('.fd-srcerr').forEach((n) => n.remove());
       for (let i = from; i < parts.length && !stopped; i++) {
         s.done = i; paintBar(s);
-        job = runWhole({ system, messages: [{ role: 'user', text: parts[i] }], temperature: 0.3 }, (x) => show([...outParts.slice(0, i), cleanReply(x)].join('\n\n')));
+        job = runWhole({ system, messages: [{ role: 'user', text: parts[i] }], temperature: 0.3 }, (x) => show([...outParts.slice(0, i), cleanReply(x)].join('\n\n')), (waiting) => { s.waiting = waiting; paintBar(s); });
         try {
           const r = await job.promise;
           outParts[i] = cleanReply(r.text);
@@ -2201,7 +2228,7 @@ async function runDocPrompt(t, range, p, system, user) {
     el('div', { class: 'fd-body' }, el('div', { class: 'fd-txt' }, el('span', { class: 'fd-busy' }, el('span', { class: 'fd-spin' }), tr('ai.doc.writing')))),
     el('div', { class: 'fd-foot' }, el('span', { class: 'sp' }), el('button', { class: 'fd-btn', onclick: () => job && job.cancel() }, el('span', { class: 'ic', html: I.stop }), tr('common.stop'), kb('Esc'))));
   c.place();
-  job = runWhole({ system, messages: [{ role: 'user', text: user }], temperature: 0.4 });
+  job = runWhole({ system, messages: [{ role: 'user', text: user }], temperature: 0.4 }, undefined, (waiting) => { sayWaiting(t, waiting); });
   const endWork = startWork(t, 'prompt', () => job && job.cancel());
   job.promise.then(endWork, endWork);
   job.promise.then((r) => {

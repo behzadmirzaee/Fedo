@@ -75,9 +75,16 @@ export interface Review {
   total: number;
   done: number;
   busy: boolean;
+  /** every model is busy: the part is asked for again after a pause */
+  waiting: boolean;
+  /** the part that could not be done; null: none */
+  failedAt: number | null;
   found: number;
   cancel: (() => void) | null;
   job?: Job;
+  bar?: HTMLElement;
+  /** what went wrong, with a button to go on */
+  notice?: HTMLElement;
   paint?: () => void;
   maybeEnd?: () => void;
 }
@@ -85,6 +92,7 @@ export interface Review {
 /** progress of a result written into a tab beside the source */
 export interface OutputProgress {
   working: boolean;
+  waiting?: boolean;
   total: number;
   done: number;
   err?: unknown;
