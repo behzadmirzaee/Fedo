@@ -53,6 +53,8 @@ button { font: inherit; color: inherit; }
 .milkdown .ProseMirror h6 { font-size: 1em; font-weight: 700; margin: 1.8em 0 0.3em; color: var(--muted); }
 .milkdown .ProseMirror > h1:first-child, .milkdown .ProseMirror > h2:first-child, .milkdown .ProseMirror > h3:first-child { margin-top: 0.2em; }
 .milkdown .ProseMirror a { color: var(--link); }
+/* a lowered letter does not push the lines apart */
+.milkdown .ProseMirror sub { font-size: 0.72em; line-height: 0; vertical-align: -0.3em; }
 .nv-cm-ltr { unicode-bidi: isolate; direction: ltr; }
 .nv-cm-rtl { unicode-bidi: isolate; direction: rtl; }
 /* an English phrase in a Persian line: invisible marks around it keep its order (ltr-isolate.ts) */

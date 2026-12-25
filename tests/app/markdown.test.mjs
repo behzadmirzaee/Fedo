@@ -63,6 +63,11 @@ const SAME_FILE = {
   'empty front matter (#144)': '---\n---\n\nمتن\n',
   'raw HTML': '<details>\n<summary>عنوان</summary>\n\nمتن\n\n</details>\n',
   'prices': 'از $5 تا $10 است\n',
+  'subscripts (#147)': '# H~2~O\n\nفرمول C~6~H~12~O~6~ و **H~2~O** و [H~2~O](https://a.com) و ~~H~2~O~~ و x ~(i)~\n\n| H~2~O | ~~x~~ |\n| ----- | ----- |\n| x~1~  | ~5 MB |\n',
+  'subscripts written as HTML (#147)': 'H<sub>2</sub>O و **H<sub>2</sub>O** و ~~H<sub>2</sub>~~ و <sub>دو کلمه</sub>\n\n<sub>**a**</sub> و <sub></sub> و <sub class="x">b</sub>\n',
+  '«about» and home folders (#173)': '~5 MB\n\nاز ~۵ تا ~۱۰ و **~5** یا [~6](https://a.com)\n\n~/a and ~/b, ~100,~200\n\nH~2~O is ~5 g and x~(i+1)~ y\n\n~5 g of H~2~O و ~۵ تا ~۱۰ لیتر H~2~O و ~~خط H~2~O~~\n',
+  'text struck with one «~» (#173)': '~a b~ c و a~b c~d و ~~x~~\n',
+  'a «~» that is not a mark (#173)': '\\~a\\~ و H\\~2\\~O\n\n\\~\\~\\~ x\n',
 };
 for (const [what, content] of Object.entries(SAME_FILE)) {
   test(`opening and saving keeps the file: ${what}`, async () => {

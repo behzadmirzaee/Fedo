@@ -8,7 +8,7 @@ import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { sourceIsolates } from './source-isolates.js';
 import { sourceMouseSelection, sourceSelectionText } from './source-mouse-selection.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
-import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
+import { strikethroughKeymap, tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
@@ -35,6 +35,7 @@ import { frontMatterDocSchema, frontMatterView, docFrontMatter, setDocFrontMatte
 import { codeWithInfo } from './code-info.js';
 import { useDefinitionLines } from './definition-lines.js';
 import { withFedoWriter } from './markdown-writer.js';
+import { useTildes } from './subscript.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -558,7 +559,10 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root)).use(codeWithInfo);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   await useDefinitionLines(crepe.editor);
+  await useTildes(crepe.editor);
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
+  // Alt+Shift+5 is the one the menu shows
+  crepe.editor.config((ctx) => { ctx.set(strikethroughKeymap.key, { ToggleStrikethrough: { shortcuts: ['Alt-Shift-5', 'Mod-Alt-x'] } }); });
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
   crepe.editor.config(useFedoCodeBlock);

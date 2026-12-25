@@ -3,7 +3,9 @@ import { defaultHandlers } from 'mdast-util-to-markdown';
 import type { Handle, Info, Join, Options, State } from 'mdast-util-to-markdown';
 import type { Emphasis, PhrasingContent, Root, RootContent, Strong, Text } from 'mdast';
 import { definitionLabel, labelsOf, visitParents } from './link-definitions.js';
+import { settleTildes, struckSize, tildesAreHarmless } from './tildes.js';
 import type { DefinitionLine } from './link-definitions.js';
+import type { Struck } from './tildes.js';
 
 type Mark = Strong | Emphasis;
 type Marked = Mark & { marker?: string };
@@ -120,6 +122,13 @@ function markFormulaParts(children: readonly RootContent[]): void {
   if (MAKES_FORMULA.test(texts.map((text) => text.value).join(''))) texts.forEach((text) => formulaParts.add(text));
 }
 
+const harmlessTildes = new WeakSet<Text>();
+function markHarmlessTildes(children: readonly RootContent[]): void {
+  const texts = textsIn(children).filter((text) => text.value.includes('~'));
+  if (texts.length && tildesAreHarmless(children)) texts.forEach((text) => harmlessTildes.add(text));
+}
+const freeTildes = (text: string): string => text.replace(/(?<!\\)((?:\\\\)*)\\~/g, '$1~');
+
 /** a web address as Markdown finds it in text, up to where it ends */
 const ADDRESS = /(?:(?<![a-z])https?:\/\/|(?<![^\s(*_~[\]])www\.)[\p{L}\p{N}][^\s<|\u060C\u061B\u061F\u06D4\u00AB\u00BB]*/iu;
 const ADDRESSES = new RegExp(ADDRESS, 'giu');
@@ -145,8 +154,13 @@ function escapeAround(words: string, state: State, info: Info, dollars: boolean)
 /** nothing Markdown could read as anything else: no ASCII punctuation, line break or space in front (most text, and big files are slow to check) */
 const PLAIN_WORDS = /^[^\s!-/:-@[-`{-~][^\t\r\n!-/:-@[-`{-~]*$/;
 
+const writeText: Handle = (node: Text, parent, state, info) => {
+  const text = escapeText(node, parent, state, info);
+  return harmlessTildes.has(node) ? freeTildes(text) : text;
+};
+
 /** Milkdown writes text that ends in a space as it is: `[1]: ` before a link became a link definition and was gone. */
-const writeText: Handle = (node: Text, _parent, state, info) => {
+const escapeText: Handle = (node: Text, _parent, state, info) => {
   const words = node.value.trimEnd();
   const space = node.value.slice(words.length);
   if (!words || PLAIN_WORDS.test(words)) return words + space;
@@ -169,11 +183,22 @@ const markHandler = (type: Mark['type'], size: number, own: Handle): Handle => O
   peek: (node: Marked) => node.marker ?? '*',
 });
 
+/** `~~` or `~`, which open and close by the same rules as bold */
+const tildeHandler = (sizeOf: (node: Struck) => number): Handle => Object.assign<Handle, object>(
+  (node: PhrasingContent, _parent, state, info) => state.containerPhrasing({ type: 'paragraph', children: [node] }, info), {
+    attention: (node: Struck) => ({ construct: 'strikethrough', markers: ['~'], sizes: [sizeOf(node)] }),
+    peek: () => '~',
+  });
+
 const writeRoot: Handle = (node: Root, _parent, state, info) => {
   keptLabels.set(state, labelsOf(node));
+  settleTildes(node);
   visitParents(node, (part) => {
     if (hasMarks(part.children)) part.children = movePunctuationOut(part.children);
-    if (part.type === 'paragraph' || part.type === 'heading' || part.type === 'tableCell') markFormulaParts(part.children);
+    if (part.type === 'paragraph' || part.type === 'heading' || part.type === 'tableCell') {
+      markFormulaParts(part.children);
+      markHarmlessTildes(part.children);
+    }
   });
   return state.containerFlow(node, info);
 };
@@ -189,6 +214,7 @@ export const withFedoWriter = (options: Options): Options => ({
     ...options.handlers,
     root: writeRoot, text: writeText, definitionLine: writeDefinitionLine,
     strong: markHandler('strong', 2, defaultHandlers.strong), emphasis: markHandler('emphasis', 1, defaultHandlers.emphasis),
+    delete: tildeHandler(struckSize), subscript: tildeHandler(() => 1),
   },
   join: [...(options.join ?? []), joinDefinitionLines],
 });
