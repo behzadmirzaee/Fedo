@@ -42,12 +42,14 @@
 /* ---------- toasts ---------- */
 .toast {
   --fg: var(--msg-fg); --accent: var(--msg-accent);
-  position: fixed; bottom: 62px; left: 50%; transform: translateX(-50%); z-index: 3000;
+  position: fixed; bottom: 62px; left: 50%; transform: translateX(-50%); z-index: 1900;
   width: max-content; max-width: min(660px, var(--room, calc(100vw - 32px))); min-height: 46px;
   display: flex; align-items: center; gap: 11px; padding-block: 7px; padding-inline: 9px 20px; border-radius: 24px;
   background: var(--msg-bg); color: var(--fg); box-shadow: var(--msg-shadow); font-size: 13.5px; line-height: 1.65;
   animation: toast-in 0.18s ease-out;
 }
+/* news from inside a window stands over it; a window that opens later covers what was there */
+.toast.over-window { z-index: 3000; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 .toast .tm { display: flex; flex-direction: column; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .toast .tm small { margin-top: 2px; font-size: 12.5px; font-weight: 400; line-height: 1.7; color: var(--msg-muted); }

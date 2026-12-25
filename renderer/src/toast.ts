@@ -66,6 +66,7 @@ function countDown(node: HTMLElement, ms: number, close: () => void, ring?: SVGE
 }
 function show(node: HTMLElement): void {
   document.querySelectorAll('.toast').forEach((old) => old.remove());
+  node.classList.toggle('over-window', document.querySelector('.overlay') !== null);
   document.body.append(node);
   node.addEventListener('mousedown', (e) => { if (closestFrom(e.target, 'button')) e.preventDefault(); }); // the caret stays in the text
   placeOverDocument(node);
