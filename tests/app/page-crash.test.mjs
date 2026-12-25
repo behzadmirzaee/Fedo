@@ -3,20 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fedo, SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
 
-/** a real crash can take long: some systems first write down the whole memory of the process. One that is killed is gone at once. */
+/** `how`: Electron's own crash command, or the end of the process itself */
 const endPage = (fedo, how) => fedo.app.evaluate(({ BrowserWindow }, real) => {
   const page = BrowserWindow.getAllWindows()[0].webContents;
-  const start = Date.now();
-  globalThis.goneAfter = null;
-  page.once('render-process-gone', () => { globalThis.goneAfter = Date.now() - start; });
+  globalThis.isGone = false;
+  page.once('render-process-gone', () => { globalThis.isGone = true; });
   if (real) page.forcefullyCrashRenderer(); else process.kill(page.getOSProcessId(), 'SIGKILL');
 }, how === 'crash');
-/** ends the page and waits until Electron tells of it; gives how long that took */
+/** ends the page and waits until Electron tells of it */
 async function crash(fedo, how = 'kill') {
   await endPage(fedo, how);
-  const goneAfter = await until(() => fedo.app.evaluate(() => globalThis.goneAfter), (time) => time !== null, 120000);
-  assert.notEqual(goneAfter, null, 'Electron tells that the page is gone');
-  return goneAfter;
+  assert.ok(await until(() => fedo.app.evaluate(() => globalThis.isGone), Boolean, 15000), 'Electron tells that the page is gone');
 }
 /** asks the page through the main process: a page that came back is a new one for the test */
 const inPage = (fedo, code) => Promise.race([
@@ -33,17 +30,19 @@ const answerWith = (fedo, button) => fedo.app.evaluate(({ dialog }, response) =>
 }, button);
 const asked = (fedo) => fedo.app.evaluate(() => globalThis.asked);
 
-for (const how of ['crash', 'kill']) test(`after a ${how} the page comes back with its tabs and unsaved text, and × closes (#128)`, (t) => withFedo({ files: { 'a.md': 'first\n', 'b.md': 'second\n' } }, async (fedo) => {
+/** there the command never ends the page's process (seen on Ubuntu 26.04, for two minutes); killing it works everywhere */
+const NO_CRASH_COMMAND = process.env.GITHUB_ACTIONS ? "Electron's crash command does nothing on GitHub's machines" : false;
+for (const how of ['crash', 'kill']) test(`after a ${how} the page comes back with its tabs and unsaved text, and × closes (#128)`, { skip: how === 'crash' && NO_CRASH_COMMAND }, withFedo({ files: { 'a.md': 'first\n', 'b.md': 'second\n' } }, async (fedo) => {
   await fedo.caretInFirst();
   await fedo.type(' not saved');
   await wait(1500);
-  t.diagnostic(`gone after ${await crash(fedo, how)} ms`);
+  await crash(fedo, how);
   assert.ok(await isBack(fedo, 'second not saved'), await inPage(fedo, TEXT));
   assert.equal(await inPage(fedo, "document.querySelectorAll('.tab').length"), 2);
   const gone = fedo.gone();
   await fedo.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }).catch(() => {});
   assert.notEqual(await Promise.race([gone.then(() => 'closed'), wait(8000)]), undefined);
-})());
+}));
 
 test('a page that crashes again and again asks, and can be closed; the text comes back (#128)', async () => {
   const fedo = await Fedo.start({ files: { 'a.md': 'first\n' } });
