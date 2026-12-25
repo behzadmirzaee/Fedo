@@ -856,11 +856,11 @@ html[dir='ltr'] .sv-outs { justify-content: flex-start; }
 .upd-pill.ready { background: color-mix(in srgb, var(--on) 16%, transparent); color: var(--on); }
 .upd-pill.fail { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 @media (max-width: 760px) { .upd-pill .lb { display: none; } .upd-pill { padding-inline: 8px; } }
-.menu.upd-menu { width: 290px; padding: 14px; }
+.menu.upd-menu { width: 320px; padding: 14px; }
 .upd-pop { display: flex; flex-direction: column; gap: 10px; white-space: normal; }
 .upd-pop b { font-weight: 700; }
 .upd-pop p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.8; }
-.upd-pop .upd-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.upd-pop .upd-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .upd-pop .upd-acts .btn { height: 30px; padding-inline: 14px; }
 .upd-pop .upd-h { display: flex; align-items: center; gap: 10px; }
 .upd-pop .upd-h b { flex: 1; }
@@ -1167,7 +1167,8 @@ body.no-ext-translate.no-ext-google .milkdown-toolbar .divider:has(+ [data-toolb
 .tr-card svg { width: 100%; height: 100%; }
 .tr-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; }
 .tr-langs { flex: 1; display: flex; align-items: center; min-width: 0; }
-.tr-lg { height: 26px; padding: 0 8px; border-radius: 7px; display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted) !important; white-space: nowrap; min-width: 0; }
+.tr-card .tr-lg { padding: 0 8px; }
+.tr-lg { height: 26px; border-radius: 7px; display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted) !important; white-space: nowrap; min-width: 0; }
 .tr-lg .nm { overflow: hidden; text-overflow: ellipsis; }
 .tr-lg small { font-size: 11px; opacity: 0.8; }
 .tr-lg .cv { width: 12px; height: 12px; display: grid; }
@@ -1292,7 +1293,8 @@ body.no-ext-translate.no-ext-google .milkdown-toolbar .divider:has(+ [data-toolb
 .fd-mi .t { flex: 1; }
 .fd-mi small { font-size: 11.5px; color: var(--muted); }
 .fd-mi .ch { width: 14px; height: 14px; color: var(--muted); }
-.fd-sub { position: absolute; width: 250px; padding: 6px; box-sizing: border-box; background: var(--pop); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh-pop); z-index: 2; }
+.fd-sub { position: absolute; width: max-content; min-width: 250px; max-width: min(340px, calc(100vw - 16px)); padding: 6px; box-sizing: border-box; background: var(--pop); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh-pop); z-index: 2; }
+.fd-sub > .fd-hint { width: 0; min-width: 100%; box-sizing: border-box; } /* it wraps in the menu instead of widening it */
 .fd-lv { display: flex; gap: 2px; background: var(--ctl); border-radius: 8px; padding: 2px; margin: 2px 6px 6px; }
 .fd-lv button { flex: 1; height: 28px; border-radius: 6px; color: var(--muted) !important; }
 .fd-lv button.on { background: var(--ctl-2) !important; box-shadow: var(--sh); color: var(--fg) !important; font-weight: 600; }
@@ -1657,7 +1659,7 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-wk small { font-weight: 500; color: var(--muted); margin-inline-start: 6px; }
 
 /* chat card head: face, name, what it is doing; opens the quick switch */
-.fd-chd { display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 10px; margin: -4px -6px; border-radius: 10px; border: 0; background: none; text-align: start; cursor: pointer; min-width: 0; font: inherit; color: inherit; }
+.fd-chd { display: flex; align-items: center; gap: 10px; border-radius: 10px; text-align: start; min-width: 0; }
 .fd-chd:hover, .fd-chd[aria-expanded='true'] { background: var(--ctl); }
 .fd-chd .fc { width: 36px; height: 36px; display: grid; place-items: center; flex: none; color: var(--ai); }
 .fd-chd .fc svg { width: 22px; height: 22px; }
@@ -1667,19 +1669,19 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-chd .cv { width: 16px; height: 16px; display: grid; color: var(--muted); }
 .fd-chd .cv svg { width: 16px; height: 16px; }
 .fd-head { position: relative; }
-.fd-chmenu { position: absolute; top: calc(100% + 4px); inset-inline-start: 6px; z-index: 30; width: 260px; padding: 6px; box-sizing: border-box; border-radius: 14px; background: var(--pop); border: 1px solid var(--line); box-shadow: var(--sh-pop); white-space: nowrap; }
+.fd-chmenu { position: absolute; top: calc(100% + 4px); inset-inline-start: 6px; z-index: 30; width: max-content; min-width: 260px; max-width: calc(100% - 12px); padding: 6px; box-sizing: border-box; border-radius: 14px; background: var(--pop); border: 1px solid var(--line); box-shadow: var(--sh-pop); white-space: nowrap; }
 .fd-chmenu .mi { width: 100%; height: 44px; border: 0; border-radius: 9px; background: none; display: flex; align-items: center; gap: 10px; padding: 0 8px; font: 600 13px var(--font-ui); color: var(--fg); cursor: pointer; text-align: start; }
 .fd-chmenu .mi:hover { background: var(--ctl); }
 .fd-chmenu .mi.on { background: var(--sel, rgba(0, 102, 221, 0.12)); }
 .fd-chmenu .mi .fc { width: 30px; height: 30px; display: grid; }
-.fd-chmenu .mi .t { flex: 1; }
+.fd-chmenu .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fd-chmenu .mi .ck { width: 16px; height: 16px; color: var(--accent); display: grid; }
 .fd-chmenu .mi .ck svg { width: 16px; height: 16px; }
 .fd-chmenu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .fd-chmenu .ft { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px 4px; font-size: 11.5px; color: var(--muted); }
 
 /* chat: the user on the right (blue), the character on the left with its face at the edge */
-.fd-chat { display: flex; flex-direction: column; gap: 12px; }
+.fd-chat { display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 14px; }
 .fd-msg { display: flex; gap: 8px; align-items: flex-start; }
 .fd-msg.me { justify-content: flex-start; padding-inline-end: 36px; }
 .fd-msg.ai { justify-content: flex-end; padding-inline-start: 36px; }
@@ -1693,10 +1695,10 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .fd-diff .fd-you span, .fd-you span { background: var(--accent); color: #fff; }
 
-.fd-head:has(> .fd-chd) { padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-.fd-head > .fd-chd { margin: 0; }
+/* the face stands over the edge of the bubbles below it; its hover background reaches a little further */
+.fd-head:has(> .fd-chd) { padding: 4px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.fd-head > .fd-chd { padding-block: 4px; padding-inline: 6px 8px; margin-inline-start: -4px; }
 .fd-chd .tx b { color: var(--fg); }
-.fd-chat { padding-top: 10px; }
 
 /* the assistant switched off: none of it shows; its name beside the face is optional */
 body.no-ai #btn-fedora, body.no-ai .milkdown-toolbar [data-toolbar-item='nv-ai'], body.no-ai .milkdown-toolbar [data-toolbar-item^='nv-p'],

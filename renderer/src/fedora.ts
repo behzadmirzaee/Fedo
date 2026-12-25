@@ -20,6 +20,7 @@ import { SEND_ICON } from './telegram.js';
 import { el, ICON, fa, relTime } from './ui.js';
 import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
 import { markedText } from './marked-text.js';
+import { submenuLeft } from './submenu-place.js';
 import { dirOfText } from './text-direction.js';
 import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
@@ -790,12 +791,7 @@ export async function openFedora(t, anchor = null, opts: MenuOptions = {}) {
     const br = b.getBoundingClientRect();
     const cr = c.box.getBoundingClientRect();
     sub.style.top = br.top - cr.top - 6 + 'px';
-    // in RTL submenus open to the left; in LTR to the right (flip if no room)
-    if (langDir() === 'ltr') {
-      if (cr.right + sub.offsetWidth + 6 > innerWidth - 8) sub.style.right = 'calc(100% + 6px)';
-      else sub.style.left = 'calc(100% + 6px)';
-    } else if (cr.left - sub.offsetWidth - 6 < 8) sub.style.left = 'calc(100% + 6px)';
-    else sub.style.right = 'calc(100% + 6px)';
+    sub.style.left = submenuLeft(cr, sub.offsetWidth, innerWidth, langDir()) - cr.left - c.box.clientLeft + 'px';
   };
   const st = set();
   const doEdit = (a) => { closeFedora(); runEdit(t, range, a); };
@@ -1556,11 +1552,7 @@ export async function openDocFedora(t, anchor, opts: MenuOptions = {}) {
     c.box.append(sub);
     const br = b.getBoundingClientRect(); const cr = c.box.getBoundingClientRect();
     sub.style.top = Math.max(0, Math.min(br.top - cr.top - 6, innerHeight - cr.top - sub.offsetHeight - 10)) + 'px';
-    if (langDir() === 'ltr') {
-      if (cr.right + sub.offsetWidth + 6 > innerWidth - 8) sub.style.right = 'calc(100% + 6px)';
-      else sub.style.left = 'calc(100% + 6px)';
-    } else if (cr.left - sub.offsetWidth - 6 < 8) sub.style.left = 'calc(100% + 6px)';
-    else sub.style.right = 'calc(100% + 6px)';
+    sub.style.left = submenuLeft(cr, sub.offsetWidth, innerWidth, langDir()) - cr.left - c.box.clientLeft + 'px';
     const f = sub.querySelector('input'); if (f) f.focus();
   };
   const item = (icon, label, run, hasSub?) => {

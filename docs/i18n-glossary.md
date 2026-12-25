@@ -72,7 +72,7 @@ Every English string must use these terms. Same Persian term = same English term
 | Persian | English | Note |
 |---|---|---|
 | فدورا | Fedora | Default assistant name; user can rename it. Never hardcode "Fedora" in strings, use `{name}` |
-| کاراکتر دستیار | Assistant character | کاراکتر خودم = My own character |
+| کاراکتر دستیار | Assistant character | کاراکتر خودم = My character |
 | هوش مصنوعی | AI | Settings section name |
 | کارهای آماده | Quick actions | |
 | پرامپت | Prompt | A saved, reusable item. پرامپت‌های من = My prompts |
