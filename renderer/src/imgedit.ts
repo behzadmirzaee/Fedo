@@ -422,7 +422,7 @@ class Editor {
   sizeSlider() {
     const rtl = langDir() === 'rtl';
     const wrap = el('div', { class: 'ie-wedge', title: t('imgedit.thickness') });
-    wrap.innerHTML = '<svg viewBox="0 0 190 34" aria-hidden="true">'
+    wrap.innerHTML = '<svg viewBox="0 0 190 34" preserveAspectRatio="none" aria-hidden="true">'
       + (rtl ? '<path d="M15 5 L183 14 A3 3 0 0 1 183 20 L15 29 A12 12 0 0 1 15 5Z"/>' : '<path d="M175 5 L7 14 A3 3 0 0 0 7 20 L175 29 A12 12 0 0 0 175 5Z"/>')
       + (rtl ? [183, 127, 71, 15] : [7, 63, 119, 175]).map((x) => `<circle cx="${x}" cy="17" r="1.6"/>`).join('') + '</svg>';
     const thumb = el('span', { class: 'th' });
@@ -430,8 +430,9 @@ class Editor {
     inp.value = String(Math.round(this.size * 1000));
     const place = () => {
       const px = this.sizePx(), d = 8 + (px - 3) * 1.15;
-      if (rtl) { thumb.style.right = 7 + this.size * 168 + 'px'; thumb.style.left = 'auto'; thumb.style.transform = 'translate(50%, -50%)'; }
-      else { thumb.style.left = 7 + this.size * 168 + 'px'; thumb.style.right = 'auto'; thumb.style.transform = 'translate(-50%, -50%)'; }
+      const along = ((7 + this.size * 168) / 190) * 100 + '%'; // the slider gets narrower in a small window
+      if (rtl) { thumb.style.right = along; thumb.style.left = 'auto'; thumb.style.transform = 'translate(50%, -50%)'; }
+      else { thumb.style.left = along; thumb.style.right = 'auto'; thumb.style.transform = 'translate(-50%, -50%)'; }
       thumb.style.width = thumb.style.height = d + 'px';
     };
     inp.addEventListener('input', () => {

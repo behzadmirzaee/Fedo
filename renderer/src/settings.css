@@ -414,6 +414,10 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
 .pref-sketch .group + .group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
 
 /* ---------- a small window ---------- */
+/* six names in a row would touch each other */
+@media (max-width: 880px) {
+  .pref-characters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
   .pref-nav, .pref-modal[dir='ltr'] .pref-nav { width: 58px; padding-inline: 8px; }
   .pref-nav-row { justify-content: center; padding: 0; }
@@ -431,11 +435,13 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
 @media (max-width: 640px) {
   .pref-keys, .pref-exts { grid-template-columns: minmax(0, 1fr); }
   .pref-services { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pref-characters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* a control that does not fit beside its name goes under it */
   .pref-row:not(.pref-slider), .pref-hero { flex-wrap: wrap; }
   :is(.pref-row, .pref-hero) > .pref-tx { flex: 1 1 130px; }
-  :is(.pref-row, .pref-hero) > .pref-end { margin-inline-start: auto; }
+  :is(.pref-row, .pref-hero) > .pref-end { flex: 0 1 auto; flex-wrap: wrap; justify-content: end; margin-inline-start: auto; }
+  .pref-end > .pref-seg { flex: 0 1 auto; min-width: 0; }
+  .pref-end > .pref-seg button { gap: 5px; padding-inline: 8px; }
+  .pref-hero .pref-state { white-space: normal; }
   .pref-sample, .pref-sketch, .pref-item .kb { display: none; }
   .pref-beside { grid-template-columns: minmax(0, 1fr); }
   .pref-tx small { white-space: normal; }

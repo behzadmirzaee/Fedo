@@ -762,6 +762,7 @@ export default {
 
   // ---------- Theme Gallery ----------
   'gallery.allColors': 'همه‌ی رنگ‌ها',
+  'gallery.backToThemes': 'بازگشت به تم‌ها',
   'gallery.bgColor': 'رنگ پس‌زمینه',
   'gallery.clearFilters': 'پاک کردن فیلترها',
   'gallery.colorCountAria': '{name} ({n})',
@@ -771,11 +772,13 @@ export default {
   'gallery.fav': 'افزودن به برگزیده‌ها',
   'gallery.favoritesOnly': 'فقط برگزیده‌ها',
   'gallery.features': 'ویژگی‌ها',
+  'gallery.filter': 'فیلتر',
   'gallery.highContrast': 'کنتراست بالا',
   'gallery.mode': 'حالت',
   'gallery.modeAll': 'همه',
   'gallery.modeLabel': 'حالت تم',
   'gallery.searchPlaceholder': 'جستجوی نام تم…',
+  'gallery.show': 'نمایش {n} تم',
   'gallery.sort.color': 'رنگ',
   'gallery.sort.dark': 'تیره‌ها اول',
   'gallery.sort.light': 'روشن‌ها اول',

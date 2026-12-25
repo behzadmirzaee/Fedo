@@ -762,6 +762,7 @@ export default {
 
   // ---------- Theme Gallery ----------
   'gallery.allColors': 'All colors',
+  'gallery.backToThemes': 'Back to themes',
   'gallery.bgColor': 'Background color',
   'gallery.clearFilters': 'Clear filters',
   'gallery.colorCountAria': '{name} ({n})',
@@ -771,11 +772,13 @@ export default {
   'gallery.fav': 'Add to favorites',
   'gallery.favoritesOnly': 'Favorites only',
   'gallery.features': 'Features',
+  'gallery.filter': 'Filter',
   'gallery.highContrast': 'High contrast',
   'gallery.mode': 'Mode',
   'gallery.modeAll': 'All',
   'gallery.modeLabel': 'Theme mode',
   'gallery.searchPlaceholder': 'Search themes…',
+  'gallery.show': 'Show {n} themes',
   'gallery.sort.color': 'Color',
   'gallery.sort.dark': 'Dark first',
   'gallery.sort.light': 'Light first',
