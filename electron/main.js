@@ -5,12 +5,12 @@ const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
 const { followDisplay } = require('./taskbar-display');
-const { keyFor, hasOwnName } = require('./doc-key');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
 const { openFile } = require('./open-file');
 const { readText } = require('./text-file');
 const { setupSettings } = require('./settings-store');
+const { setupHistory } = require('./history');
 const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
@@ -912,70 +912,7 @@ function startTelegram() {
   });
 }
 
-// ---------- IPC: version history ----------
-// layout: userData/history/<key>/index.json + <id>.md
-const MAX_VERSIONS = 300;
-async function histIndex(p) {
-  const dir = path.join(historyRoot(), keyFor(p));
-  const idx = await readJSON(path.join(dir, 'index.json'), { path: p, versions: [] });
-  return { dir, idx };
-}
-ipcMain.handle('history:list', async (_e, p) => {
-  const { idx } = await histIndex(p);
-  return idx.versions.slice().reverse();
-});
-ipcMain.handle('history:add', async (_e, p, content, kind, label) => {
-  const { dir, idx } = await histIndex(p);
-  const hash = crypto.createHash('sha1').update(content).digest('hex');
-  const last = idx.versions[idx.versions.length - 1];
-  if (last && last.hash === hash) {
-    if (label && !last.label) { last.label = label; await writeJSON(path.join(dir, 'index.json'), idx); }
-    return { skipped: true, id: last.id };
-  }
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  await fsp.mkdir(dir, { recursive: true });
-  await fsp.writeFile(path.join(dir, id + '.md'), content, 'utf8');
-  idx.path = p;
-  idx.versions.push({ id, time: Date.now(), kind, label: label || '', size: content.length, hash });
-  // prune oldest unlabeled versions
-  while (idx.versions.length > MAX_VERSIONS) {
-    const i = idx.versions.findIndex((v) => !v.label);
-    if (i < 0) break;
-    const [old] = idx.versions.splice(i, 1);
-    fsp.unlink(path.join(dir, old.id + '.md')).catch(() => {});
-  }
-  await writeJSON(path.join(dir, 'index.json'), idx);
-  return { id };
-});
-ipcMain.handle('history:read', async (_e, p, id) => {
-  const { dir } = await histIndex(p);
-  return fsp.readFile(path.join(dir, id + '.md'), 'utf8');
-});
-ipcMain.handle('history:label', async (_e, p, id, label) => {
-  const { dir, idx } = await histIndex(p);
-  const v = idx.versions.find((x) => x.id === id);
-  if (v) { v.label = label; await writeJSON(path.join(dir, 'index.json'), idx); }
-});
-ipcMain.handle('history:delete', async (_e, p, id) => {
-  const { dir, idx } = await histIndex(p);
-  idx.versions = idx.versions.filter((x) => x.id !== id);
-  await writeJSON(path.join(dir, 'index.json'), idx);
-  fsp.unlink(path.join(dir, id + '.md')).catch(() => {});
-});
-// keep history when a file is renamed via "save as", and when a document that had no file gets one
-ipcMain.handle('history:move', async (_e, from, to) => {
-  const a = path.join(historyRoot(), keyFor(from));
-  const b = path.join(historyRoot(), keyFor(to));
-  if (a === b || !fs.existsSync(a)) return;
-  const own = hasOwnName(from); // nobody else needs what is kept under its own name
-  const known = await readJSON(path.join(b, 'index.json'), null);
-  if (known && !own) return;
-  await fsp.cp(a, b, { recursive: true, filter: (file) => !known || path.basename(file) !== 'index.json' });
-  const moved = await readJSON(path.join(a, 'index.json'), { versions: [] });
-  const versions = [...(known ? known.versions : []), ...moved.versions].sort((x, y) => x.time - y.time);
-  await writeJSON(path.join(b, 'index.json'), { path: to, versions });
-  if (own) await fsp.rm(a, { recursive: true, force: true });
-});
+setupHistory({ ipcMain, root: historyRoot, readJSON, writeJSON });
 
 // ---------- IPC: settings, session, themes ----------
 setupSettings({ ipcMain, windows: () => BrowserWindow.getAllWindows(), read: (otherwise) => readJSON(settingsFile(), otherwise), write: (settings) => writeJSON(settingsFile(), settings) });

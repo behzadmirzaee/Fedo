@@ -2839,9 +2839,7 @@ async function save(t = active(), as = false, silent = false) {
   await reportSaved(t, oldPath, extras?.telegram).catch(() => {}); // the document is safe on disk whatever happens here
   t.aiNames = null;
   if (!oldPath && markCount(t)) persistMarks(t);
-  await api.historyAdd(p, content, 'save');
-  t.lastSnap = content;
-  t.lastSnapTime = Date.now();
+  if (!silent || !oldPath || timeForVersion(t)) await addSavedVersion(t, p, content, silent);
   addRecent(p);
   renderTabs();
   updateTitle();
@@ -2881,9 +2879,7 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
   t.pane.querySelector(':scope > .doc-note')?.remove();
   const key = docKey(t);
   if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
-  await api.historyAdd(key, content, 'save').catch(() => {});
-  t.lastSnap = content;
-  t.lastSnapTime = Date.now();
+  if (how !== 'automatically' || key !== oldKey || timeForVersion(t)) await addSavedVersion(t, key, content, how === 'automatically').catch(() => {});
   await writeDraft(t);
   saveTabMeta(t);
   renderTabs();
@@ -3053,11 +3049,19 @@ async function renderRecent() {
   markRecentCurrent($('#side-body'), isActivePath);
 }
 
+/** the time between two versions nobody asked for has passed */
+const timeForVersion = (t: Tab): boolean => Date.now() - t.lastSnapTime >= settings.snapshotMinutes * 60000;
+/** autosave runs after every pause: a version each time would push the older ones out within minutes (#132) */
+async function addSavedVersion(t: Tab, key: string, content: string, byItself: boolean) {
+  await api.historyAdd(key, content, byItself ? 'auto' : 'save');
+  t.lastSnap = content;
+  t.lastSnapTime = Date.now();
+}
 // auto snapshots while writing
 setInterval(() => {
   for (const t of tabs) {
     if (t.md === t.lastSnap || (!t.path && !t.md.trim())) continue;
-    if (Date.now() - t.lastSnapTime < settings.snapshotMinutes * 60000) continue;
+    if (!timeForVersion(t)) continue;
     api.historyAdd(docKey(t), t.md, 'auto').then(() => {
       t.lastSnap = t.md;
       t.lastSnapTime = Date.now();
