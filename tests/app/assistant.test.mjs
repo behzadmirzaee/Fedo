@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fedo, SETTLE, until, wait } from '../helpers/app.mjs';
-import { events, refuse, send, startService } from '../helpers/ai-service.mjs';
+import { SSE, events, refuse, send, startService } from '../helpers/ai-service.mjs';
 
 const PARAGRAPH = 'one two three four five six seven eight nine ten';
 
@@ -121,3 +121,45 @@ test('an explanation that is cut can be continued (#124)', withService({
   assert.ok(await cardSays(fedo, 'It means one thing.'), await card(fedo).innerText());
   assert.doesNotMatch(await card(fedo).innerText(), /not complete/);
 }));
+
+/** a service that sends its answer in many small pieces; `open` counts the answers still on their way */
+function slowly(pieces) {
+  const service = { sent: 0, stopped: 0 };
+  service.reply = (_question, response) => {
+    response.writeHead(200, SSE);
+    let i = 0;
+    const timer = setInterval(() => {
+      if (i++ === pieces) { response.write('data: [DONE]\n\n'); response.end(); clearInterval(timer); return; }
+      service.sent++;
+      response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: `word${i} ` } }] })}\n\n`);
+    }, 60);
+    response.on('close', () => { clearInterval(timer); if (i <= pieces) service.stopped++; });
+  };
+  return service;
+}
+for (const [what, action] of [['a new document', 'Developer doc'], ['suggestions in the document', 'Clean up']]) {
+  const slow = slowly(60);
+  test(`closing the tab ends the request behind ${what} (#154)`, withService({ reply: slow.reply, files: { 'b.md': 'b\n', 'a.md': `${PARAGRAPH}\n` } }, async (fedo) => {
+    await fedo.open('a.md');
+    const before = (await fedo.tabs()).length;
+    await onDocument(fedo, action);
+    await until(() => slow.sent > 8);
+    if (action === 'Developer doc') assert.equal((await fedo.tabs()).length, before + 1);
+    await fedo.key('Control+w');
+    assert.ok(await until(() => slow.stopped === 1, Boolean, 3000));
+    const { sent } = slow;
+    await wait(800);
+    assert.equal(slow.sent, sent);
+  }));
+}
+test('going to another tab does not end it (#154)', async () => {
+  const slow = slowly(25);
+  await withService({ reply: slow.reply, files: { 'b.md': 'b\n', 'a.md': `${PARAGRAPH}\n` } }, async (fedo) => {
+    await fedo.open('a.md');
+    await onDocument(fedo, 'Developer doc');
+    await until(() => slow.sent > 5);
+    await fedo.open('b.md');
+    assert.ok(await until(() => slow.sent === 25));
+    assert.equal(slow.stopped, 0);
+  })();
+});

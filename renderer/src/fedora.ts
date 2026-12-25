@@ -148,12 +148,21 @@ const dots = () => el('span', { class: 'fd-dots', 'aria-hidden': 'true' }, el('i
 const workFig = (size = 44) => el('span', { class: 'fd-wring', style: `width:${size}px;height:${size}px` }, el('span', { class: 'fd-workfig', html: fullHTML(set(), 'fd-bob') }));
 const workLine = (kind) => [el('span', { class: 'fd-work-tx', 'data-kind': kind }, workText(kind)), dots()];
 /** the floating «in progress» bar at the bottom centre of a tab; returns a function that removes it */
+/** what is being written for each tab: closing the tab ends it like the «stop» button */
+const works = new WeakMap<object, Set<() => void>>();
+function addWork(t, stop: () => void): () => void {
+  const running = works.get(t) ?? new Set();
+  works.set(t, running.add(stop));
+  return () => { running.delete(stop); };
+}
+export function stopWorks(t) { for (const stop of [...works.get(t) ?? []]) stop(); }
 function startWork(t, kind, stop) {
   if (!t || !t.pane) return () => {};
+  const over = addWork(t, () => { if (stop) stop(); });
   const bar = el('div', { class: 'fd-workbar', role: 'status', 'aria-live': 'polite' }, workFig(44), ...workLine(kind),
     el('button', { class: 'fd-btn sm', onclick: () => stop && stop() }, tr('common.stop')));
   floatBox(t).append(bar);
-  return () => bar.remove();
+  return () => { over(); bar.remove(); };
 }
 /** the short model name for the chat header */
 const modelShort = () => {
@@ -1866,6 +1875,8 @@ async function runReview(t, action, presetMd = null) {
   reviewBar(t, rv);
   let stopped = false;
   rv.cancel = () => { stopped = true; if (rv.job) rv.job.cancel(); };
+  let closed = false; // the tab and its editor are gone
+  const over = addWork(t, () => { closed = true; rv.cancel(); });
   const sys = editSystem() + '\nThe text is several blocks (paragraphs, headings, list items) separated by blank lines. Keep exactly the same blocks in the same order, one for one, separated by blank lines.';
   for (let i = 0; i < groups.length && !stopped; i++) {
     const g = reviewOf(t).groups.find((x) => x.id === ids[i]);
@@ -1913,6 +1924,8 @@ async function runReview(t, action, presetMd = null) {
     rv.done++;
     rv.paint();
   }
+  over();
+  if (closed) { reviewRun.delete(t); return; }
   rv.busy = false;
   if (reviewRun.get(t) === rv) { rv.paint(); rv.maybeEnd(); }
 }
@@ -2025,7 +2038,8 @@ async function runOutput(src, kind, o) {
   const bar = el('div', { class: 'fd-srcbar', dir: langDir() });
   floatBox(t).append(bar);
   const srcLink = el('button', { class: 'fd-link', onclick: () => C.activate(src) }, docTitle(src));
-  let job = null; let stopped = false;
+  let job = null; let stopped = false; let closed = false;
+  addWork(t, () => { closed = true; stopped = true; if (job) job.cancel(); });
   const paintBar = (s: OutputProgress) => {
     const wk = { summary: 'summary', explain: 'explain', translate: 'translate', prompt: 'prompt' }[kind] || 'rewrite';
     bar.replaceChildren(...[s.working ? workFig(36) : el('span', { class: 'ic', html: aiIconHTML() }),
@@ -2048,10 +2062,11 @@ async function runOutput(src, kind, o) {
   };
   let shown = ''; let timer = 0;
   const show = (text, now?) => {
+    if (closed) return;
     shown = text;
     if (now) { clearTimeout(timer); timer = 0; setMarkdown(t.crepe, text); return; }
     if (timer) return;
-    timer = setTimeout(() => { timer = 0; setMarkdown(t.crepe, shown); }, 280);
+    timer = setTimeout(() => { timer = 0; if (!closed) setMarkdown(t.crepe, shown); }, 280);
   };
   const end = () => { t.aiOut = { kind, icon: o.icon, working: false }; C.renderTabs(); };
   const runOutputInto = async () => {

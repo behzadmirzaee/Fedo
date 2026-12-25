@@ -31,7 +31,7 @@ import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
-  markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
+  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
@@ -215,6 +215,8 @@ function buildLayout() {
   historyPanel = createHistoryPanel(history, {
     getTab: active,
     getContent: () => (active() ? active().md : ''),
+    // versions can be read and named in safe mode, but the document stays as it is
+    isLocked: () => { if (!active()?.locked) return false; showLockedToast(); return true; },
     restore: restoreVersion,
     ai: { count: (t) => (t && t.crepe ? markCount(t) : 0), icon: () => aiIconHTML(settings), name: () => aiName(settings), render: (t, repaint) => marksPanel(t, repaint) },
     snapshotNow: async () => {
@@ -1655,6 +1657,7 @@ async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }
   if (unsaved && tabs.length === 1) { await requestClose(); return true; }
   const kept = unsaved && await shelve(t);
   if (unsaved && !kept && !(await askBeforeLosing(t))) return false;
+  stopWorks(t); // what Fedora is writing for this tab is paid for
   rememberPos(t);
   if (moved && (keepDraft || !t.path)) clearTimeout(t.draftTimer); // the other window goes on with the same draft
   else if (kept) { clearTimeout(t.draftTimer); dropTabMeta(t.draftId); }
@@ -2951,6 +2954,7 @@ function setContent(t, md, { asSaved = false } = {}) {
 
 async function restoreVersion(text) {
   const t = active();
+  if (t.locked) return;
   catchUp(t);
   await api.historyAdd(docKey(t), t.md, 'restore');
   setContent(t, text);

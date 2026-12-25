@@ -13,7 +13,7 @@ const KIND = {
   restore: 'history.kind.restore', manual: 'history.kind.manual', external: 'history.kind.external', ai: 'history.kind.ai',
 };
 
-export function createHistoryPanel(root, { getTab, getContent, restore, snapshotNow, ai = null }) {
+export function createHistoryPanel(root, { getTab, getContent, isLocked, restore, snapshotNow, ai = null }) {
   let versions = [];
   let selected = null;
   let compare = 'current'; // 'current' | 'prev'
@@ -161,8 +161,8 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
   const asked = (v) => ({ time: v.time, label: v.label, kind: KIND[v.kind] ? t(KIND[v.kind]) : v.kind });
   async function doRestore() {
     const v = versions.find((x) => x.id === selected);
-    if (!v) return;
-    if (!await askRestoreVersion(asked(v))) return;
+    if (!v || isLocked()) return;
+    if (!await askRestoreVersion(asked(v)) || isLocked()) return;
     await restore(await read(v.id));
     toast(t('history.restoredShort'), 'ok', { sub: getTab().path ? t('history.restoredHint') : undefined });
     refresh();
