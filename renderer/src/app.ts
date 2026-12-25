@@ -2738,7 +2738,8 @@ async function exportTo(t, list, look: ExportLook) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
-      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
+      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false,
+        pictureAt: (src) => resolveImage(t, src), picturesBeside: async (page) => { if (t.path && !samePath(dirname(t.path), dirname(p))) await carryImages(t.path, p, textOf(t)); return (await settlePictures(p, page)).content; } });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase() }), 'err', { sub: reasonOf(e) }); }
   }
