@@ -663,6 +663,7 @@ export default {
   'file.showInFolder': 'نمایش در پوشه',
 
   // ---------- Find & Replace ----------
+  'fileError.notText': 'این فایل متنی نیست',
   'find.all': 'همه',
   'find.applyAll': 'اعمال همه',
   'find.close': 'بستن',
@@ -1500,7 +1501,11 @@ export default {
 
   // ---------- Toasts ----------
   'toast.allTextCopied': 'همه‌ی متن سند کپی شد',
+  'toast.damagedText': 'چند حرف این فایل خواندنی نیست',
+  'toast.damagedTextHint': 'با ذخیره، جای آن‌ها علامت � می‌ماند',
   'toast.fileNotOpened': '«{name}» باز نشد',
+  'toast.oldEncoding': 'این فایل با کدگذاری {name} بود',
+  'toast.oldEncodingHint': 'با ذخیره به UTF-8 تبدیل می‌شود',
   'unsaved.back': 'تغییرات ذخیره‌نشده‌ی شما هم برگشت.',
   'unsaved.toFile': 'برگشت به نسخه‌ی فایل',
   'recent.inBoth': 'در فدو و تلگرام',

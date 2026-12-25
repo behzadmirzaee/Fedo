@@ -110,7 +110,8 @@ interface FedoApi {
   openDialog(): Promise<string[]>;
   openFolderDialog(): Promise<string | null>;
   saveDialog(name: string, filters?: unknown): Promise<string | null>;
-  readFile(path: string): Promise<{ content: string; mtime: number }>;
+  /** `encoding` is missing in the browser preview */
+  readFile(path: string): Promise<{ content: string; mtime: number; encoding?: 'utf-8' | 'utf-16' | 'windows-1256' | 'damaged' }>;
   writeFile(path: string, content: string): Promise<{ mtime: number }>;
   stat(path: string): Promise<FedoFileStat>;
   makeZip(out: string, entries: { name: string; text?: string; path?: string; remove?: boolean }[]): Promise<{ ok: boolean; error?: string }>;

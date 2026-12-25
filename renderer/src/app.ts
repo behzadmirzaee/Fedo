@@ -51,6 +51,7 @@ import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { addressOf, decodeAddress, pictureAddresses, plainAddress, serverOf } from './local-address.js';
 import { webAddressOf } from './web-address.js';
+import { inFormOf } from './text-form.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -2300,9 +2301,15 @@ async function openPath(p, { activate = true, group = null, changes = true } = {
   if (reuse) await closeTab(reuse);
   api.historyAdd(p, t.md, 'open').catch(() => {});
   if (telegramConnected()) api.tgOpened(p).catch(() => {});
+  tellEncoding(file.encoding);
   addRecent(p);
   if (changes) await bringChangesBack(t);
   return t;
+}
+/** a file that is not UTF-8 becomes UTF-8 when it is saved */
+function tellEncoding(encoding: string | undefined) {
+  if (encoding === 'damaged') toast(tr('toast.damagedText'), 'warn', { sub: tr('toast.damagedTextHint') });
+  else if (encoding && encoding !== 'utf-8') toast(tr('toast.oldEncoding', { name: encoding === 'utf-16' ? 'UTF-16' : 'Windows-1256' }), 'info', { sub: tr('toast.oldEncodingHint') });
 }
 async function openDialog() {
   const files = await api.openDialog();
@@ -2802,8 +2809,9 @@ async function save(t = active(), as = false, silent = false) {
   // opened from Telegram: its pictures get a place beside the file first
   const fromTelegram = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
   const { content, left: picturesLeft } = await settlePictures(p, fromTelegram);
+  const onDisk = inFormOf(t.diskContent, content);
   try {
-    const r = await api.writeFile(p, content);
+    const r = await api.writeFile(p, onDisk);
     t.mtime = r.mtime;
   } catch (e) {
     toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t, as))] });
@@ -2817,7 +2825,7 @@ async function save(t = active(), as = false, silent = false) {
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
   t.baseline = content;
-  t.diskContent = content;
+  t.diskContent = onDisk;
   // typed while the file was being written: that text is not in it
   const typedMeanwhile = docOf(t) !== docWritten;
   t.md = typedMeanwhile ? currentText(t) : content;
@@ -2841,7 +2849,7 @@ async function save(t = active(), as = false, silent = false) {
   saveSession();
   if (extras) {
     const files = [];
-    for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 'err', { sub: reasonOf(e) }); } }
+    for (const c of extras.copies || []) { try { await api.writeFile(c, onDisk); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 'err', { sub: reasonOf(e) }); } }
     files.push(...await exportTo(t, extras.exports || [], extras.memory ?? exportLook()));
     announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length, telegramConnected() && tabSynced(t));
   }

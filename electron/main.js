@@ -9,6 +9,7 @@ const { keyFor, hasOwnName } = require('./doc-key');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
 const { openFile } = require('./open-file');
+const { readText } = require('./text-file');
 const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
@@ -655,9 +656,9 @@ ipcMain.handle('file:save-dialog', async (e, suggested) => {
   return r.canceled ? null : r.filePath;
 });
 ipcMain.handle('file:read', async (_e, p) => {
-  const content = await fsp.readFile(p, 'utf8');
+  const text = readText(await fsp.readFile(p));
   const st = await fsp.stat(p);
-  return { content, mtime: st.mtimeMs };
+  return { ...text, mtime: st.mtimeMs };
 });
 ipcMain.handle('file:write', async (_e, p, content) => {
   await fsp.mkdir(path.dirname(p), { recursive: true });

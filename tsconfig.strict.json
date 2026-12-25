@@ -51,6 +51,7 @@
     "renderer/src/link-definitions.ts",
     "renderer/src/local-address.ts",
     "renderer/src/web-address.ts",
+    "renderer/src/text-form.ts",
     "renderer/src/translate-pieces.ts",
     "renderer/src/cut-answer.ts",
     "renderer/src/definition-lines.ts",

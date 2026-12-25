@@ -663,6 +663,7 @@ export default {
   'file.showInFolder': 'Show in folder',
 
   // ---------- Find & Replace ----------
+  'fileError.notText': 'This isn’t a text file',
   'find.all': 'All',
   'find.applyAll': 'Apply all',
   'find.close': 'Close',
@@ -1500,7 +1501,11 @@ export default {
 
   // ---------- Toasts ----------
   'toast.allTextCopied': 'Copied all document text',
+  'toast.damagedText': 'Some letters of this file can’t be read',
+  'toast.damagedTextHint': 'After saving, � stays in their place',
   'toast.fileNotOpened': '“{name}” did not open',
+  'toast.oldEncoding': 'This file was in {name}',
+  'toast.oldEncodingHint': 'Saving converts it to UTF-8',
   'unsaved.back': 'Your unsaved changes are back too.',
   'unsaved.toFile': 'Go back to the file',
   'recent.inBoth': 'In Fedo and Telegram',
