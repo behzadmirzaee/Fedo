@@ -205,6 +205,7 @@ document.addEventListener('click', (e) => {
  * any row can have `context: () => items`, a menu of its own for the right-click
  * items: 'sep' | {header} | {label, icon, key, run, checked, disabled, danger, badge, sub:[...], style}
  *   | {label, icon, key, switch: () => bool, run}        a switch row: toggles in place, the menu stays open
+ *     more: () => items                                  rows that stand under the switch while it is on
  *   | {label, icon, stepper: {value: () => text, up, down}}  inline + value − (plus on the right)
  *   | {tiles: [{icon, label, run, title}]}                quick-action tiles
  *   | {grid: [{html, title, run, active, mirror, disabled}]}
@@ -293,7 +294,7 @@ function buildMenu(items, level, detached = false) {
       m.classList.contains('has-icons') ? el('span', { class: 'ic', html: it.icon || '' }) : null,
       el('span', { class: 'lb', style: it.style || null }, it.label),
       it.badge ? el('span', { class: 'badge' }, it.badge) : null,
-      it.count ? el('span', { class: 'ct' }, it.count) : null,
+      it.count ? el('span', { class: 'ct' + (it.quiet ? ' quiet' : '') }, it.count) : null,
       it.tag ? el('span', { class: 'mtag' }, it.tag) : null,
       it.key ? kbd(it.key) : null,
       it.checked ? el('span', { class: 'tick', html: ICON.check }) : null,
@@ -335,12 +336,14 @@ function buildMenu(items, level, detached = false) {
     } else if (it.switch) {
       const sw = el('span', { class: 'tg' + (it.switch() ? ' on' : ''), role: 'switch', 'aria-checked': String(!!it.switch()) });
       mi.append(sw);
+      if (it.more) { mi.classList.add('has-more'); mi.dataset.rows = String(it.more().length); }
       mi.addEventListener('mouseenter', () => closeSubs(mi));
       mi.addEventListener('click', async () => {
         await it.run();
         const on = !!it.switch();
         sw.classList.toggle('on', on);
         sw.setAttribute('aria-checked', String(on));
+        if (it.more) { showMore(mi, on ? moreRows(it, level) : []); keepInWindow(m); }
       });
     } else if (it.sub) {
       const open = () => {
@@ -362,6 +365,7 @@ function buildMenu(items, level, detached = false) {
       mi.addEventListener('click', () => { closeMenu(); it.run(); });
     }
     m.append(mi);
+    if (it.more && it.switch()) showMore(mi, moreRows(it, level));
   }
   // reaching the submenu cancels any pending switch in the parent menu
   if (detached) return m;
@@ -369,6 +373,31 @@ function buildMenu(items, level, detached = false) {
   document.body.append(m);
   openMenus.push(m);
   return m;
+}
+const moreRows = (it, level: number): Element[] => [...buildMenu(it.more(), level, true).children];
+/** the rows that stand under a switch while it is on; the switch itself does not move */
+const rowsUnder = new WeakMap<Element, Element[]>();
+function showMore(row: Element, rows: Element[]): void {
+  for (const old of rowsUnder.get(row) ?? []) old.remove();
+  rowsUnder.set(row, rows);
+  row.after(...rows);
+  row.classList.toggle('opened', rows.length > 0);
+}
+/** the height a menu's closed switch would add: kept free from the start, so opening it moves nothing */
+function roomToGrow(menu: HTMLElement): number {
+  const closed = menu.querySelector<HTMLElement>('.has-more:not(.opened)');
+  return closed ? Number(closed.dataset.rows) * closed.offsetHeight : 0;
+}
+/** next to a card instead of over it, when there is room */
+export function standBeside(menu: HTMLElement, card: HTMLElement): void {
+  const { width } = menu.getBoundingClientRect(), { left, right } = card.getBoundingClientRect();
+  const x = langDir() === 'rtl' ? right + 6 : left - 6 - width;
+  if (x >= 14 && x + width <= window.innerWidth - 14) menu.style.left = `${x}px`;
+}
+/** a menu that has grown past the bottom of the window moves up */
+function keepInWindow(menu: HTMLElement): void {
+  const { top, height } = menu.getBoundingClientRect();
+  menu.style.top = `${Math.max(10, Math.min(top, window.innerHeight - height - 10))}px`;
 }
 /**
  * place menu at x (right edge in RTL, left edge in LTR), flipping to `altX` if there is no room.
@@ -386,7 +415,7 @@ function place(m, x, y, altX, end = false) {
   }
   left = Math.min(Math.max(14, left), window.innerWidth - r.width - 14);
   m.style.left = left + 'px';
-  m.style.top = Math.max(10, Math.min(y, window.innerHeight - r.height - 10)) + 'px';
+  m.style.top = Math.max(10, Math.min(y, window.innerHeight - r.height - roomToGrow(m) - 10)) + 'px';
 }
 export function showMenu(items, x, y, onClose = null, end = false) {
   closeMenu();

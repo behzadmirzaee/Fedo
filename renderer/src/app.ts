@@ -33,7 +33,8 @@ import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICO
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
-import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples, PRESETS } from './search.js';
+import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples } from './search.js';
+import { quickFixMenu } from './quick-fixes.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
@@ -64,9 +65,9 @@ import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
-import { el, ICON, showMenu, closeMenu, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
+import { el, ICON, showMenu, standBeside, closeMenu, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, saveToast, toast, undoAction } from './toast.js';
-import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOpenFile, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
+import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOpenFile, askOverwrite, askPreset, askReplaceAll, askVersionName, matchCount } from './questions.js';
 import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { fileError } from './file-error.js';
@@ -4002,7 +4003,7 @@ function scopeItems() {
 function menuAt(anchor: HTMLElement, items: unknown[]) {
   const r = anchor.getBoundingClientRect();
   anchor.classList.add('on');
-  showMenu(items, langDir() === 'rtl' ? r.right : r.left, r.bottom + 6, () => anchor.classList.remove('on'));
+  return showMenu(items, langDir() === 'rtl' ? r.right : r.left, r.bottom + 6, () => anchor.classList.remove('on'));
 }
 function openScopeMenu(anchor: HTMLElement) { menuAt(anchor, scopeItems()); }
 function openFindMore(anchor: HTMLElement) {
@@ -4222,17 +4223,22 @@ function presetCount(t: Tab, p) {
 const presetTabs = () => (findScope === 'all' ? tabs.filter((t) => !t.locked) : [findOwner || active()].filter(Boolean));
 function presetItems() {
   const list = presetTabs();
-  return [
-    { header: tr('find.presetsHeader') },
-    ...PRESETS.map((p) => {
-      const counts = list.map((t) => presetCount(t, p));
-      const n = counts.every((c) => c == null) ? null : counts.reduce((a, c) => a + (c || 0), 0);
-      return { label: p.label, count: n == null ? null : n ? tr('find.nItems', { n: fa(n) }) : tr('find.notInText'), disabled: n === 0, run: () => runPreset(p) };
-    }),
-    { note: findScope === 'all' ? tr('find.presetsScopeNote') : tr('find.presetsNote') },
-  ];
+  return quickFixMenu({
+    countOf: (fix) => {
+      const counts = list.map((t) => presetCount(t, fix));
+      return counts.every((c) => c == null) ? null : counts.reduce((a, c) => a + (c || 0), 0);
+    },
+    matches: matchCount,
+    run: runPreset,
+    isPersianOpen: () => settings.persianFixes,
+    togglePersian: () => updateSettings({ persianFixes: !settings.persianFixes }),
+    note: tr(findScope === 'all' ? 'find.presetsScopeNote' : 'find.presetsNote'),
+  });
 }
-function openPresetMenu(anchor: HTMLElement) { menuAt(anchor, presetItems()); }
+function openPresetMenu(anchor: HTMLElement) {
+  const menu = menuAt(anchor, presetItems());
+  if (menu.getBoundingClientRect().top < anchor.getBoundingClientRect().bottom) standBeside(menu, $('#findbar'));
+}
 async function runPreset(p) {
   const list = presetTabs();
   if (!list.length) return;
@@ -4249,10 +4255,10 @@ async function runPreset(p) {
   const jobs = list.filter((t) => t.mode !== 'source').map((t) => ({ t, edits: pmCollectEdits(getView(t.crepe), p.rule) })).filter((j) => j.edits.length);
   const n = jobs.reduce((a, j) => a + j.edits.length, 0);
   if (!n) { toast(tr('find.presetNone'), 'info', { icon: ICON.search }); return; }
-  if (!await askPreset(n, p, pmSamples(getView(jobs[0].t.crepe), jobs[0].edits))) return;
+  if (!await askPreset(n, p, p.unseen ? [] : pmSamples(getView(jobs[0].t.crepe), jobs[0].edits))) return;
   for (const j of jobs) pmApplyEdits(getView(j.t.crepe), j.edits);
   runFind();
-  const text = tr('find.fixedToast', { n: fa(n) });
+  const text = tr('find.fixedToast', { n: matchCount(n) });
   if (jobs.length === 1) announceReplaced(jobs[0].t, text);
   else { focusEditor(owner); toast(text, 'ok', { sub: undoEachText() }); }
 }

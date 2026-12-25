@@ -81,6 +81,9 @@ const becomesRow = (from: string, to: string): HTMLElement => el('div', { class:
 const becomes = (from: string, to: string): HTMLElement => messageCard(becomesRow(from, to));
 const applyButtons = (label: string, danger: boolean): DialogButton<boolean>[] => [cancel(false), { label, value: true, primary: !danger, danger }];
 
+/** «1 match», «3 matches» */
+export const matchCount = (count: number): string => tr(count === 1 ? 'find.oneItem' : 'find.nItems', { n: fa(count) });
+
 export interface Replacement {
   from: string;
   /** empty: the matches are deleted */
@@ -102,10 +105,10 @@ export function askReplaceAll({ from, to, docs, locked }: Replacement): Promise<
   const [before = '', after = ''] = tr('find.undoPerDoc').split('{key}');
   return modal({ title: tr(to ? 'find.replaceAllDocsTitle' : 'find.deleteAllDocsTitle', { n: total, d: fa(docs.length) }), text: [before, kbd('Ctrl+Z'), after], body: [becomes(from, to), list], buttons });
 }
-/** `changes`: the first of what would change in the document */
+/** `changes`: the first of what would change in the document; none when it cannot be seen */
 export function askPreset(count: number, { label, sample }: { label: string; sample: string }, changes: readonly TextChange[]): Promise<boolean> {
   const isPair = sample.split(/\s[←→]\s/).length === 2;
-  return modal({ title: tr('find.fixTitle', { n: fa(count) }), text: isPair ? label : tr('find.presetText', { label, sample }), body: messageCard(...changes.map(({ from, to }) => becomesRow(from, to))), buttons: applyButtons(tr('find.applyAll'), false) });
+  return modal({ title: tr('find.fixTitle', { n: matchCount(count) }), text: isPair ? label : tr('find.presetText', { label, sample }), body: changes.length ? messageCard(...changes.map(({ from, to }) => becomesRow(from, to))) : [], buttons: applyButtons(tr('find.applyAll'), false) });
 }
 
 // ---------- versions ----------

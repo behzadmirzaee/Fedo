@@ -4,8 +4,8 @@ import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { StateField, StateEffect } from '@codemirror/state';
 import { EditorView, Decoration as CMDeco } from '@codemirror/view';
-import { t } from './i18n.js';
-import { LATIN_NUMBER, SPACE_BEFORE_SIGN, changeInWords, persianNumber } from './text-fixes.js';
+import type { FixRule } from './quick-fixes.js';
+import { HIDDEN_PART, changeInWords } from './text-fixes.js';
 
 const MAX_MATCHES = 20000;
 const DIGIT_OF = (d) => { const c = d.charCodeAt(0); return c >= 0x06F0 ? c - 0x06F0 : c >= 0x0660 ? c - 0x0660 : c - 48; };
@@ -40,7 +40,7 @@ function pmMatches(doc, regex) {
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return out.length < MAX_MATCHES;
     let text = '';
-    node.forEach((ch) => { text += ch.isText ? ch.text : '￼'.repeat(ch.nodeSize); });
+    node.forEach((ch) => { text += ch.isText ? ch.text : HIDDEN_PART.repeat(ch.nodeSize); });
     scan(text, regex, pos + 1, out);
     return false;
   });
@@ -141,26 +141,26 @@ export function pmEngine(view) {
   };
 }
 
-/**
- * Preset clean-ups. Text inside code, inline code and links is never touched.
- * rule: { regex, replace(match, ctx) → string|null, when?(blockText) → bool }
- */
-export function pmCollectEdits(view, rule) {
+/** Every place a ready-made fix would change. Text inside code, inline code and links is never touched. */
+export function pmCollectEdits(view, rule: FixRule) {
   const edits = [];
   view.state.doc.descendants((node, pos) => {
     if (node.type.spec.code) return false;
     if (!node.isTextblock) return true;
-    let blockText = '';
-    node.forEach((ch) => { if (ch.isText) blockText += ch.text; });
+    let blockText = '', block = '';
+    const isOpen = (ch) => ch.isText && !ch.marks.some((mk) => /code|link/i.test(mk.type.name));
+    node.forEach((ch) => {
+      if (ch.isText) blockText += ch.text;
+      block += isOpen(ch) ? ch.text : HIDDEN_PART.repeat(ch.nodeSize);
+    });
     if (rule.when && !rule.when(blockText)) return false;
     node.forEach((ch, offset) => {
-      if (!ch.isText) return;
-      if (ch.marks.some((mk) => /code|link/i.test(mk.type.name))) return;
+      if (!isOpen(ch)) return;
       rule.regex.lastIndex = 0;
       let m;
       while ((m = rule.regex.exec(ch.text))) {
         if (!m[0].length) { rule.regex.lastIndex++; continue; }
-        const rep = rule.replace(m, { text: ch.text, index: m.index });
+        const rep = rule.replace(m, { block, at: offset + m.index });
         if (rep == null || rep === m[0]) continue;
         const from = pos + 1 + offset + m.index;
         edits.push({ from, to: from + m[0].length, text: rep });
@@ -175,7 +175,7 @@ export function pmSamples(view, edits, most = 3) {
   const samples = new Map();
   for (const { from, to, text } of edits) {
     const $from = view.state.doc.resolve(from);
-    const inBlock = $from.parent.textBetween(0, $from.parent.content.size, null, '\uFFFC');
+    const inBlock = $from.parent.textBetween(0, $from.parent.content.size, null, HIDDEN_PART);
     const at = $from.parentOffset;
     const change = changeInWords(inBlock, at, at + to - from, text);
     samples.set(change.from, change);
@@ -270,42 +270,3 @@ export function cmEngine(view) {
     },
   };
 }
-
-// ---------------------------------------------------------------- preset actions
-const PERSIAN_ONLY = /[پچژگیک]/; // پ چ ژ گ ی ک: the block is Persian, not Arabic
-const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
-const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-// eslint-disable-next-line no-misleading-character-class -- the combining marks are matched on their own
-const ARABIC_ONLY = /[\u0629\u0649\u0625\u0623\u064B-\u0650]/; // ة ى إ أ and Arabic vowel marks
-// Persian if it has letters only Persian uses, or is right-to-left without Arabic-only letters
-const isPersian = (t) => PERSIAN_ONLY.test(t) || (RTL.test(t) && !ARABIC_ONLY.test(t) && !/[\u064A\u0643]/.test(t));
-export const PRESETS = [
-  {
-    id: 'heh-hamza', get label() { return t('find.preset.hehHamza'); }, get sample() { return t('find.preset.hehHamzaSample'); },
-    rule: { regex: /هٔ|ۀ/g, replace: () => 'ه' },
-  },
-  {
-    id: 'arabic-yk', get label() { return t('find.preset.arabicYk'); }, get sample() { return t('find.preset.arabicYkSample'); },
-    rule: { regex: /[يك]/g, replace: (m) => (m[0] === 'ي' ? 'ی' : 'ک'), when: (t) => PERSIAN_ONLY.test(t) },
-  },
-  {
-    id: 'digits-fa', get label() { return t('find.preset.digitsFa'); }, get sample() { return t('find.preset.digitsFaSample'); },
-    rule: {
-      regex: LATIN_NUMBER, replace: (m) => persianNumber(m[0]),
-      when: isPersian,
-    },
-  },
-  {
-    id: 'digits-en', get label() { return t('find.preset.digitsEn'); }, get sample() { return t('find.preset.digitsEnSample'); },
-    rule: { regex: /[۰-۹٠-٩]+/g, replace: (m) => m[0].replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d))).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)), when: (t) => !RTL.test(t.replace(/[۰-۹٠-٩]/g, '')) },
-  },
-  {
-    id: 'double-space', get label() { return t('find.preset.doubleSpace'); }, get sample() { return t('find.preset.doubleSpaceSample'); },
-    rule: { regex: / {2,}/g, replace: () => ' ' },
-  },
-  {
-    id: 'space-before-punct', get label() { return t('find.preset.spaceBeforePunct'); }, get sample() { return t('find.preset.spaceBeforePunctSample'); },
-    rule: { regex: SPACE_BEFORE_SIGN, replace: () => '', when: (t) => RTL.test(t) },
-  },
-  { id: 'find-emdash', get label() { return t('find.preset.emDash'); }, get sample() { return t('find.preset.emDashSample'); }, find: '\u2014', get name() { return t('find.preset.emDashName'); } },
-];

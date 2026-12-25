@@ -18,7 +18,7 @@ export const DEFAULTS = {
   theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
   autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
   sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, outlineNumbers: true, outlineNumFormat: 'digits', outlineLines: 2, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false, hiddenItems: [],
-  autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
+  autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md', persianFixes: false,
   userDefaults: null,
   extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true, imgFrame: true,
   extTranslate: true, extGoogle: true, trTo: 'auto', trAlts: true, trAltClick: true, trRecent: [],
