@@ -12,6 +12,7 @@ const { readText } = require('./text-file');
 const { setupSettings } = require('./settings-store');
 const { setupHistory } = require('./history');
 const { setupWatching } = require('./watch-files');
+const { writeDocument } = require('./write-file');
 const { keepAnswering } = require('./page-crash');
 const { picturesOf, settle } = require('./telegram/bundle');
 
@@ -671,7 +672,7 @@ ipcMain.handle('file:read', async (_e, p) => {
 });
 ipcMain.handle('file:write', async (_e, p, content) => {
   await fsp.mkdir(path.dirname(p), { recursive: true });
-  await fsp.writeFile(p, content, 'utf8');
+  await writeDocument(p, content);
   const st = await fsp.stat(p);
   return { mtime: st.mtimeMs };
 });

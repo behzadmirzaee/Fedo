@@ -2818,26 +2818,34 @@ async function save(t = active(), as = false, silent = false) {
   catchUp(t);
   const docWritten = docOf(t);
   const written = textOf(t);
+  // another program's text is never written over without a word, also when the system did not tell of it (#138)
+  if (samePath(oldPath, p) && await tookFromDisk(t)) return true;
+  // if everything stops while the file is being written, the whole text is still here
+  if (samePath(oldPath, p) && t.dirty) await writeDraft(t).catch(() => {});
   // opened from Telegram: its pictures get a place beside the file first
   const fromTelegram = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
   const { content, left: picturesLeft } = await settlePictures(p, fromTelegram);
   const onDisk = inFormOf(t.diskContent, content);
+  beingWritten.add(t);
   try {
     const r = await api.writeFile(p, onDisk);
     t.mtime = r.mtime;
+    t.diskContent = onDisk;
+    if (samePath(oldPath, p)) beingWritten.delete(t);
   } catch (e) {
+    beingWritten.delete(t);
     toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t, as))] });
     return false;
   }
   // a file has one tab: the text of the other one stays in the file's versions (#150)
   if (!samePath(oldPath, p)) for (const other of othersWith(p, t)) { catchUp(other); await closeTab(other, { moved: true }); }
   if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
-  if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
+  if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p).catch(() => {}); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
   if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
+  beingWritten.delete(t); // under a new name it had the old path until now
   t.baseline = content;
-  t.diskContent = onDisk;
   // typed while the file was being written: that text is not in it
   const typedMeanwhile = docOf(t) !== docWritten;
   t.md = typedMeanwhile ? currentText(t) : content;
@@ -2963,28 +2971,49 @@ async function restoreVersion(text) {
 
 // external edits
 async function onExternalChange(p) {
-  for (const t of tabs.filter((x) => samePath(x.path, p))) {
-    const st = await api.stat(p);
-    if (!st.exists || st.mtime === t.mtime) continue;
-    const { content, mtime } = await api.readFile(p);
-    t.mtime = mtime;
-    if (content === t.diskContent) continue;
-    t.diskContent = content;
-    if (!t.dirty) {
-      if (t.md !== t.lastSnap) await api.historyAdd(p, t.md, 'auto');
-      setContent(t, content, { asSaved: true });
-      await api.historyAdd(p, t.md, 'external');
-      t.lastSnap = t.md;
-      toast(tr('toast.externalUpdated', { name: basename(p) }), 'info', { icon: ICON.refresh });
-    } else await askMineOrDisk(t);
-  }
+  // a file that is being saved right now changes because of us
+  for (const t of tabs.filter((x) => samePath(x.path, p) && !beingWritten.has(x))) await tookFromDisk(t);
 }
-/** the file changed outside Fedo while the document has unsaved changes: which of the two stays? */
-async function askMineOrDisk(t: Tab) {
-  const loadDisk = await askMineOrNew(basename(t.path), t.mtime);
-  if (!loadDisk) return;
-  await api.historyAdd(t.path, t.md, 'auto');
+const beingWritten = new WeakSet<Tab>();
+/** when the file was changed by another program: true if the document now shows that text */
+async function tookFromDisk(t: Tab): Promise<boolean> {
+  if (!await changedOnDisk(t)) return false;
+  if (t.dirty) return askMineOrDisk(t);
+  if (t.md !== t.lastSnap) await api.historyAdd(t.path, t.md, 'auto');
   setContent(t, t.diskContent, { asSaved: true });
+  await api.historyAdd(t.path, t.md, 'external');
+  t.lastSnap = t.md;
+  toast(tr('toast.externalUpdated', { name: basename(t.path) }), 'info', { icon: ICON.refresh });
+  return true;
+}
+/** Whether the file has another text than when Fedo last read or wrote it. That text becomes the tab's `diskContent`. */
+async function changedOnDisk(t: Tab): Promise<boolean> {
+  const st = await api.stat(t.path);
+  if (!st.exists || st.mtime === t.mtime) return false;
+  const file = await api.readFile(t.path).catch(() => null); // unreadable: saving will say so
+  if (!file) return false;
+  t.mtime = file.mtime;
+  if (file.content === t.diskContent) return false;
+  t.diskContent = file.content;
+  return true;
+}
+/** one question at a time for each document */
+const beingAsked = new WeakMap<Tab, Promise<boolean>>();
+/** the file changed outside Fedo while the document has unsaved changes: which of the two stays? true: the one on the disk */
+function askMineOrDisk(t: Tab): Promise<boolean> {
+  const asked = beingAsked.get(t);
+  if (asked) return asked;
+  const answer = pickMineOrDisk(t).finally(() => beingAsked.delete(t));
+  beingAsked.set(t, answer);
+  return answer;
+}
+async function pickMineOrDisk(t: Tab): Promise<boolean> {
+  const loadDisk = await askMineOrNew(basename(t.path), t.mtime);
+  // the one that goes stays among the versions
+  await api.historyAdd(t.path, loadDisk ? t.md : t.diskContent, loadDisk ? 'auto' : 'external').catch(() => {});
+  if (!loadDisk) return false;
+  setContent(t, t.diskContent, { asSaved: true });
+  return true;
 }
 
 function addRecent(p) {
@@ -5158,6 +5187,13 @@ let booted = false;
 const earlyOpen = [];
 api.onOpenPath((p) => (booted ? openPath(p) : earlyOpen.push(p)));
 api.onFileChanged((p) => onExternalChange(p));
+// a drive on the network may not tell of changes: look when the person comes back to this window (#138)
+let lookedAt = 0;
+window.addEventListener('focus', () => {
+  if (!booted || Date.now() - lookedAt < 3000) return;
+  lookedAt = Date.now();
+  for (const path of new Set(tabs.map((t) => t.path).filter(Boolean))) void onExternalChange(path).catch(() => {});
+});
 api.onUiLangChanged(async () => {
   // take the new uiLang from disk, or this window's next settings save would write the old language back
   const disk = await api.getSettings().catch(() => null);
