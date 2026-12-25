@@ -4672,6 +4672,8 @@ function THEME_META() {
   return themeMeta;
 }
 /** «تم‌های بیشتر»: filters in a side panel, the themes beside it */
+const FILTER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/></svg>';
+const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>';
 function openThemeGallery(onChange?) {
   // filters and order start fresh every time the gallery opens; a picked colour lists light to dark
   const st = { mode: 'all', hue: 'all', hc: false, fav: false, sort: null };
@@ -4684,7 +4686,12 @@ function openThemeGallery(onChange?) {
   const allBtn = el('button', { class: 'tg-all', type: 'button' });
   const tiles = el('div', { class: 'tg-tiles', role: 'radiogroup', 'aria-label': tr('gallery.bgColor') });
   const feats = el('div', { class: 'tg-feats' });
-  const clear = el('button', { class: 'tg-clear', type: 'button' }, tr('gallery.clearFilters'));
+  const clearButton = () => el('button', { class: 'tg-clear', type: 'button', onclick: () => { Object.assign(st, { mode: 'all', hue: 'all', hc: false, fav: false, sort: null }); q.value = ''; refresh(); } }, tr('gallery.clearFilters'));
+  // beside the count and over the filter page in a small window, under the filters in a wide one
+  const clears = [clearButton(), clearButton(), clearButton()];
+  const filterCount = el('span', { class: 'tg-num' });
+  const filterBtn = el('button', { class: 'tg-filter', type: 'button', onclick: () => { showFilters(true); } }, el('span', { class: 'ic', html: FILTER_ICON }), el('span', {}, tr('gallery.filter')), filterCount);
+  const showBtn = el('button', { class: 'tg-show', type: 'button', onclick: () => { showFilters(false); } });
   const count = el('span', { class: 'tg-count' });
   const sortBtn = el('button', { class: 'tg-sort', type: 'button', 'aria-haspopup': 'menu' });
   const grid = el('div', { class: 'tg-grid' });
@@ -4717,7 +4724,11 @@ function openThemeGallery(onChange?) {
       onclick: () => { st[key] = !st[key]; refresh(); } }, el('span', { class: 'cb' + (st[key] ? ' on' : '') }), el('span', { class: 'ic', html: icon }), el('span', { class: 'grow' }, label)));
     feat('hc', tr('gallery.highContrast'), '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>');
     feat('fav', tr('gallery.favoritesOnly'), STAR);
-    clear.hidden = !filtered();
+    for (const button of clears) button.hidden = !filtered();
+    const active = [st.mode !== 'all', st.hue !== 'all', st.hc, st.fav].filter(Boolean).length;
+    filterBtn.classList.toggle('on', active > 0);
+    filterCount.hidden = !active;
+    filterCount.textContent = fa(active);
     sortBtn.innerHTML = '';
     sortBtn.append(el('span', { class: 'ic', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14M4 16l3 3l3-3M14 7h6M14 12h4M14 17h2"/></svg>' }),
       el('span', { class: 'k' }, tr('gallery.sortBy')), el('span', {}, SORTS.find((x) => x[0] === sortOf())[1]), el('span', { class: 'ic chev', html: ICON.chevDown }));
@@ -4728,9 +4739,8 @@ function openThemeGallery(onChange?) {
     const m = showMenu(SORTS.map(([k, label]) => ({ label, checked: sortOf() === k, run: () => { st.sort = k; refresh(); } })), r.left, r.bottom + 6);
     m.style.zIndex = '2100'; // above the gallery's overlay
     m.style.minWidth = Math.max(200, r.width) + 'px';
-    m.style.left = r.left + 'px'; m.style.right = 'auto'; m.style.top = r.bottom + 6 + 'px';
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.right = 'auto'; m.style.top = r.bottom + 6 + 'px';
   });
-  clear.addEventListener('click', () => { Object.assign(st, { mode: 'all', hue: 'all', hc: false, fav: false, sort: null }); q.value = ''; refresh(); });
   const paint = () => {
     const nq = q.value.trim().toLowerCase();
     const sort = sortOf();
@@ -4745,6 +4755,8 @@ function openThemeGallery(onChange?) {
     }[sort];
     const list = MORE_THEMES.filter((t) => pass(t, false, nq)).sort(by);
     count.textContent = filtered() || nq ? tr('gallery.countOf', { n: fa(list.length), total: fa(MORE_THEMES.length) }) : tr('gallery.count', { n: fa(list.length) });
+    showBtn.textContent = tr('gallery.show', { n: fa(list.length) });
+    showBtn.toggleAttribute('disabled', !list.length);
     grid.innerHTML = '';
     if (!list.length) { grid.append(el('div', { class: 'tg-empty' }, tr('gallery.empty'))); return; }
     for (const t of list) {
@@ -4771,7 +4783,7 @@ function openThemeGallery(onChange?) {
   const onKey = (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (document.querySelector('.menu')) closeMenu(); else close();
+    if (document.querySelector('.menu')) closeMenu(); else if (filtersOpen()) showFilters(false); else close();
   };
   const lbl = (t) => el('span', { class: 'tg-lbl' }, t);
   const side = el('aside', { class: 'tg-side' },
@@ -4779,11 +4791,21 @@ function openThemeGallery(onChange?) {
     el('div', { class: 'tg-sec' }, lbl(tr('gallery.mode')), modeSeg),
     el('div', { class: 'tg-sec' }, lbl(tr('gallery.bgColor')), allBtn, tiles),
     el('div', { class: 'tg-sec' }, lbl(tr('gallery.features')), feats),
-    clear);
-  const main = el('div', { class: 'tg-main' }, el('div', { class: 'tg-top' }, count, el('span', { class: 'grow' }), sortBtn), grid);
+    clears[0]);
+  const main = el('div', { class: 'tg-main' }, el('div', { class: 'tg-top' }, count, clears[1], el('span', { class: 'grow' }), sortBtn), grid);
+  const backBtn = el('button', { class: 'tg-x', type: 'button', title: tr('gallery.backToThemes'), 'aria-label': tr('gallery.backToThemes'), html: BACK_ICON, onclick: () => { showFilters(false); } });
+  // in a small window the filters are a page of their own, over the themes (chrome.css)
+  const smallWindow = matchMedia('(max-width: 719px)');
+  const filtersOpen = () => smallWindow.matches && box.classList.contains('filtering');
+  const showFilters = (open: boolean) => {
+    box.classList.toggle('filtering', open);
+    if (open) backBtn.focus(); else filterBtn.focus();
+  };
   const box = el('div', { class: 'modal theme-gallery', dir: langDir(), role: 'dialog', 'aria-label': tr('gallery.title') },
     el('div', { class: 'tg-head' }, el('h3', {}, tr('gallery.title')), el('span', { class: 'grow' }), el('button', { class: 'tg-x', title: tr('common.close'), 'aria-label': tr('common.close'), html: ICON.x, onclick: close })),
-    el('div', { class: 'tg-body' }, side, main));
+    el('div', { class: 'tg-head tg-fhead' }, backBtn, el('h3', {}, tr('gallery.filter')), el('span', { class: 'grow' }), clears[2]),
+    el('div', { class: 'tg-body' }, side, filterBtn, main),
+    el('div', { class: 'tg-foot' }, showBtn));
   const ov = el('div', { class: 'overlay' }, box);
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
   window.addEventListener('keydown', onKey, true);
