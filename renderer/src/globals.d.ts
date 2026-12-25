@@ -115,6 +115,8 @@ interface FedoApi {
   stat(path: string): Promise<FedoFileStat>;
   makeZip(out: string, entries: { name: string; text?: string; path?: string; remove?: boolean }[]): Promise<{ ok: boolean; error?: string }>;
   reveal(path: string): Promise<boolean>;
+  /** gives pictures from Fedo's own folder a place beside the document; `left` could not be copied */
+  settleImages(docPath: string, content: string): Promise<{ content: string; left: number }>;
   copyRelative(fromDir: string, toDir: string, rels: string[]): Promise<{ copied: number; missing: string[] }>;
   copyFile(path: string): Promise<boolean>;
   /** puts `content` on the clipboard as a file called `name` */

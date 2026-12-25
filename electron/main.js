@@ -9,6 +9,7 @@ const { keyFor, hasOwnName } = require('./doc-key');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
 const { openFile } = require('./open-file');
+const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
 
@@ -721,14 +722,21 @@ ipcMain.handle('file:copy-relative', async (_e, fromDir, toDir, rels) => {
     const src = path.resolve(fromDir, rel), dst = path.resolve(toDir, rel);
     if (!dst.startsWith(root + path.sep)) continue; // never outside the new folder (../ paths)
     try {
-      if (!fs.existsSync(src)) { missing.push(rel); continue; }
       if (fs.existsSync(dst)) continue;
+      if (!fs.existsSync(src)) { missing.push(rel); continue; }
       await fsp.mkdir(path.dirname(dst), { recursive: true });
       await fsp.copyFile(src, dst);
       copied++;
     } catch { missing.push(rel); }
   }
   return { copied, missing };
+});
+// a picture pasted before the document had a file waits in Fedo's own folder. On saving it gets a copy in assets/ beside
+// the document, and the text points there. The first one stays: drafts, history and closed tabs may still show it.
+ipcMain.handle('file:settle-images', async (_e, docPath, md) => {
+  const store = path.join(userDir(), 'images');
+  const content = await settle(String(md), { images: [], store, folder: path.dirname(docPath) }).catch(() => String(md));
+  return { content, left: [...picturesOf(content, null).keys()].filter((file) => path.dirname(file) === store).length };
 });
 // selection translator: Google Translate's public endpoint (no key). Runs here, not in the page, so the
 // request uses Electron's network stack and with it the system proxy / VPN.

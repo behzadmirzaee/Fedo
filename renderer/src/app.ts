@@ -5,7 +5,7 @@ import {
   createSource, setForcedDir, sourceHeadings, getEditorHTML, headingBackspace,
   readOnlyComp,
 } from './editor.js';
-import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
+import { TextSelection, AllSelection, NodeSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
 import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
@@ -593,10 +593,19 @@ function showSelectionCount(text) {
   const { words, chars } = countWords(text);
   setSteadyText(n, tr('status.selection', { words: fa(words), chars: fa(chars) }));
 }
+/** The caret goes on after the pictures. It used to stay on the last one, and the next picture took its place. */
+function insertPictures(t, addresses: string[]) {
+  t.crepe.editor.action(insert(addresses.map((address) => `![](${address})`).join('\n\n')));
+  const { state, dispatch } = getView(t.crepe);
+  const { selection, doc, schema, tr: change } = state;
+  if (!(selection instanceof NodeSelection) || !/image/.test(selection.node.type.name)) return;
+  if (!doc.resolve(selection.to).nodeAfter?.isTextblock) change.insert(selection.to, schema.nodes.paragraph.create());
+  dispatch(change.setSelection(TextSelection.create(change.doc, selection.to + 1)).scrollIntoView());
+}
 async function insertImageFromDisk(t) {
   const r = await api.pickImage(t.path);
   if (!r) return;
-  t.crepe.editor.action(insert(`![](${r.relative ? addressOf(r.relative) : fileAddress(r.absolute)})`));
+  insertPictures(t, [r.relative ? addressOf(r.relative) : fileAddress(r.absolute)]);
   getView(t.crepe).focus();
 }
 async function uploadImage(t, file) {
@@ -2788,7 +2797,8 @@ async function save(t = active(), as = false, silent = false) {
   const docWritten = docOf(t);
   const written = textOf(t);
   // opened from Telegram: its pictures get a place beside the file first
-  const content = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
+  const fromTelegram = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
+  const { content, left: picturesLeft } = await settlePictures(p, fromTelegram);
   try {
     const r = await api.writeFile(p, content);
     t.mtime = r.mtime;
@@ -2809,7 +2819,9 @@ async function save(t = active(), as = false, silent = false) {
   t.dirty = t.md !== t.baseline;
   if (t.dirty) scheduleDraft(t); else dropDraft(t);
   t.pane.querySelector(':scope > .doc-note')?.remove();
-  if (content !== written && !typedMeanwhile) setContent(t, content, { asSaved: true });
+  if (content !== written && !typedMeanwhile) movePictures(t, written, content);
+  if (picturesLeft && picturesLeft !== t.picturesLeft) toast(tr('save.imagesNotCarried', { n: fa(picturesLeft) }), 'warn', { sub: tr('save.imagesNotCarriedHint') });
+  t.picturesLeft = picturesLeft;
   await reportSaved(t, oldPath, extras?.telegram).catch(() => {}); // the document is safe on disk whatever happens here
   t.aiNames = null;
   if (!oldPath && markCount(t)) persistMarks(t);
@@ -2873,6 +2885,22 @@ async function announceTelegram(t: Tab, first: boolean) {
     else if (t.id === activeId) updateStatus(tr('telegram.status.updated'));
   } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
   else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
+}
+/** pictures pasted before the document had a file go beside it (#149) */
+const settlePictures = (path: string, md: string) =>
+  (/[\\/]images[\\/]/.test(md) ? api.settleImages(path, md).catch(() => ({ content: md, left: 0 })) : { content: md, left: 0 });
+/** the text got new picture addresses on saving: only those change in the editor, so the caret and undo stay */
+function movePictures(t, before: string, after: string) {
+  const [from, to] = [pictureAddresses(before), pictureAddresses(after)];
+  if (t.mode !== 'source' && from.length === to.length) {
+    const { state, dispatch } = getView(t.crepe);
+    const { tr: change } = state;
+    const moved = new Map(from.map((raw, i) => [plainAddress(raw), plainAddress(to[i])]));
+    state.doc.descendants((n, p) => { if (/image/.test(n.type.name) && moved.has(n.attrs.src)) change.setNodeAttribute(p, 'src', moved.get(n.attrs.src)); });
+    dispatch(change.setMeta('addToHistory', false));
+    if (documentMarkdown(t.crepe) === after) { contentChanged(t, after); return; }
+  }
+  setContent(t, after, { asSaved: true });
 }
 /** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
 async function carryImages(oldPath, newPath, md) {
@@ -5072,10 +5100,9 @@ function setupPaste() {
     const files = [...(e.clipboardData.files || [])].filter((f) => /^image\//.test(f.type));
     if (!files.length) return;
     e.preventDefault(); e.stopPropagation();
-    for (const f of files) {
-      const src = await uploadImage(t, f);
-      t.crepe.editor.action(insert(`![](${src.replace(/ /g, '%20')})`));
-    }
+    const addresses = [];
+    for (const f of files) addresses.push((await uploadImage(t, f)).replace(/ /g, '%20'));
+    insertPictures(t, addresses);
   }, true);
 }
 

@@ -76,6 +76,8 @@ export interface Tab {
   title: string | null;
   lastSnap: string;
   lastSnapTime: number;
+  /** pictures of Fedo's own folder that could not be put beside the file, as told last */
+  picturesLeft?: number;
   saveTimer: number | null;
   draftId: DraftId | null;
   groupId: GroupId | null;
