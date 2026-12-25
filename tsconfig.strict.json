@@ -29,6 +29,7 @@
     "renderer/src/dom.ts",
     "renderer/src/fedora-types.ts",
     "renderer/src/find-scope.ts",
+    "renderer/src/focus-back.ts",
     "renderer/src/fonts.ts",
     "renderer/src/front-matter.ts",
     "renderer/src/fuzzy.ts",

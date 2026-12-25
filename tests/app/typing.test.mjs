@@ -108,3 +108,15 @@ test('closing the window right after typing keeps the text', async () => {
     assert.equal(again.read('a.md'), 'hello\n');
   } finally { await again.quit(); }
 });
+
+test('save all right after typing keeps the last letters (#180)', withFedo({ files: { 'a.md': 'hello\n', 'b.md': 'other\n' } }, async (fedo) => {
+  for (const name of ['a.md', 'b.md']) {
+    await fedo.open(name);
+    await fedo.caretInFirst();
+    await wait(SETTLE);
+    await fedo.type(' X');
+  }
+  await fedo.key('Control+Alt+s');
+  await until(async () => (await fedo.tabs()).every((tab) => !tab.dirty) && fedo.read('b.md') !== 'other\n', Boolean, 3000);
+  assert.deepEqual([fedo.read('a.md'), fedo.read('b.md')], ['hello X\n', 'other X\n']);
+}));

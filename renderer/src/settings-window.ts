@@ -1,5 +1,6 @@
 // The settings window: the list of pages with its search on one side, the open page on the other.
 // Every page is drawn when it opens, so it always shows the settings as they are now.
+import { keepFocus } from './focus-back.js';
 import { t as tr, langDir } from './i18n.js';
 import { fitSettingsInk } from './settings-ink.js';
 import { drawSetting, goArrow, keepTabInside, prefButton, prefCard, prefIconButton } from './settings-kit.js';
@@ -56,7 +57,7 @@ export interface SettingsWindowOptions {
 const covered = (): boolean => pickerOpen() || document.querySelector('.menu, .fd-mpop, .ex-sheet-wrap') !== null;
 
 function buildWindow({ pages: makePages, watch }: SettingsWindowOptions, closed: () => void): OpenWindow {
-  const cameFrom = document.activeElement;
+  const focusBack = keepFocus();
   /** where each page was left, for coming back from one of its inner pages */
   const scrolls = new Map<string, number>();
   let current = '';
@@ -157,7 +158,7 @@ function buildWindow({ pages: makePages, watch }: SettingsWindowOptions, closed:
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
     closed();
-    if (cameFrom instanceof HTMLElement && cameFrom.isConnected) cameFrom.focus({ preventScroll: true });
+    focusBack();
   }
   function onKey(e: KeyboardEvent): void {
     if (covered() || [...document.querySelectorAll('.overlay')].pop() !== overlay) return;
