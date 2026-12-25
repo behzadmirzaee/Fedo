@@ -1301,7 +1301,7 @@ body.no-ext-translate.no-ext-google .milkdown-toolbar .divider:has(+ [data-toolb
 .fd-ck { display: flex !important; align-items: center; gap: 8px; padding: 4px 10px 4px !important; font-size: 12.5px; }
 .fd-ck .bx { width: 16px; height: 16px; border-radius: 5px; box-shadow: 0 0 0 1.5px var(--muted) inset; display: grid; place-items: center; color: transparent; }
 .fd-ck .bx svg { width: 11px; height: 11px; stroke-width: 2.4; }
-.fd-ck.on .bx { background: var(--accent); box-shadow: none; color: #fff; }
+.fd-ck.on .bx { background: var(--accent); box-shadow: none; color: var(--accent-fg); }
 .fd-hint { font-size: 11.5px; color: var(--muted); padding: 2px 10px 6px; line-height: 1.8; white-space: normal; }
 .fd-foot { display: flex; align-items: center; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
 .fd-menu .fd-foot { justify-content: space-between; padding: 8px 10px 4px; margin-top: 4px; font-size: 11.5px; color: var(--muted); }
@@ -1317,7 +1317,7 @@ body.no-ext-translate.no-ext-google .milkdown-toolbar .divider:has(+ [data-toolb
 .fd-btn { height: 32px; padding: 0 12px !important; border-radius: 9px; background: var(--ctl-2) !important; box-shadow: var(--sh); display: inline-flex !important; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; flex: none; }
 .fd-btn .ic { width: 15px; height: 15px; }
 .fd-btn:hover { background: color-mix(in srgb, var(--fg) 5%, var(--ctl-2)) !important; }
-.fd-btn.primary { background: var(--accent) !important; color: #fff !important; box-shadow: none; }
+.fd-btn.primary { background: var(--accent) !important; color: var(--accent-fg) !important; box-shadow: none; }
 .fd-btn.primary:hover { background: color-mix(in srgb, #000 10%, var(--accent)) !important; }
 .fd-btn.ghost { background: none !important; box-shadow: none; color: var(--muted) !important; }
 .fd-btn.ghost:hover { background: var(--ctl) !important; color: var(--fg) !important; }
@@ -1616,8 +1616,8 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-sug-v { height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 12px var(--font-ui); cursor: pointer; white-space: nowrap; }
 .fd-sug-v.on { background: var(--ctl-2); box-shadow: var(--sh); color: var(--fg); font-weight: 600; }
 .fd-sug-b.no { background: none; box-shadow: none; }
-.fd-sug-b.ok { background: var(--accent); color: #fff; box-shadow: none; }
-.fd-sug-b.ok:hover { color: #fff; background: color-mix(in srgb, #000 10%, var(--accent)); }
+.fd-sug-b.ok { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+.fd-sug-b.ok:hover { color: var(--accent-fg); background: color-mix(in srgb, #000 10%, var(--accent)); }
 .fd-sug-fin[hidden], .fd-sug-txt[hidden] { display: none; }
 .fd-sug-fin { font-size: var(--text-size, 16px); line-height: 1.95; color: var(--fg); }
 .fd-sug-fin .fd-ans { font-size: inherit; line-height: inherit; padding: 0; }
@@ -1686,14 +1686,14 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-msg.me { justify-content: flex-start; padding-inline-end: 36px; }
 .fd-msg.ai { justify-content: flex-end; padding-inline-start: 36px; }
 .fd-msg .bub { border-radius: 12px; padding: 8px 12px; font-size: 13.5px; line-height: 1.85; min-width: 0; max-width: 100%; box-sizing: border-box; }
-.fd-msg.me .bub { background: var(--accent); color: #fff; white-space: pre-wrap; }
+.fd-msg.me .bub { background: var(--accent); color: var(--accent-fg); white-space: pre-wrap; }
 .fd-msg.ai .bub { background: var(--ctl); }
 .fd-msg.ai .bub .fd-ans { padding: 0; }
 .fd-msg .fc { width: 26px; height: 26px; display: grid; place-items: center; flex: none; color: var(--ai); }
 .fd-msg .fc svg { width: 18px; height: 18px; }
 .fd-msg .fd-wring.sm { width: 26px; height: 26px; }
 .fd-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.fd-diff .fd-you span, .fd-you span { background: var(--accent); color: #fff; }
+.fd-diff .fd-you span, .fd-you span { background: var(--accent); color: var(--accent-fg); }
 
 /* the face stands over the edge of the bubbles below it; its hover background reaches a little further */
 .fd-head:has(> .fd-chd) { padding: 4px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
@@ -1733,7 +1733,7 @@ body.ai-noname #btn-fedora:has(.fd-face) { padding: 0 3px; }
 .sv-zip-pdf .mut { color: var(--muted); }
 .sv-ck { width: 18px; height: 18px; border-radius: 6px; border: 1.5px solid var(--muted); display: grid; place-items: center; flex: none; padding: 0; color: transparent; box-sizing: border-box; }
 .sv-ck svg { width: 12px; height: 12px; stroke-width: 2.4; }
-.sv-ck.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sv-ck.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 
 /* export colours in the save window: a small swatch before each option */
 .sv-theme button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 10px 12px; }
