@@ -37,6 +37,7 @@ export class Fedo {
       executablePath: electronPath,
       args: ['--no-sandbox', `--user-data-dir=${fedo.profile}`, ROOT, ...open.map((name) => fedo.path(name))],
     });
+    fedo.process = fedo.app.process();
     fedo.page = await fedo.app.firstWindow();
     fedo.errors = [];
     fedo.page.on('pageerror', (error) => fedo.errors.push(error.message));
@@ -55,17 +56,20 @@ export class Fedo {
   }
 
   async quit({ keep = false } = {}) {
-    await this.app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-    await this.app.close().catch(() => {});
+    await Promise.race([this.app.evaluate(({ app }) => app.exit(0)).then(() => this.app.close()).catch(() => {}), wait(5000)]);
+    if (this.process.exitCode === null) this.process.kill('SIGKILL'); // after a crash the test tool may wait for a page that is gone
     if (!keep) rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
+  /** resolves when the app has ended */
+  gone() { return new Promise((done) => { if (this.process.exitCode !== null) done(); else this.process.once('exit', done); }); }
+
   /** closes the window the way a person does, and waits until the app is gone */
   async closeWindow() {
-    const gone = new Promise((done) => { this.app.process().once('exit', done); });
+    const gone = this.gone();
     await this.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }).catch(() => {});
     await Promise.race([gone, wait(8000)]);
-    await this.app.close().catch(() => {});
+    await Promise.race([this.app.close().catch(() => {}), wait(3000)]);
   }
 
   // ---------- documents ----------

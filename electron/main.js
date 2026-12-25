@@ -11,6 +11,8 @@ const { openFile } = require('./open-file');
 const { readText } = require('./text-file');
 const { setupSettings } = require('./settings-store');
 const { setupHistory } = require('./history');
+const { setupWatching } = require('./watch-files');
+const { keepAnswering } = require('./page-crash');
 const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
@@ -187,10 +189,13 @@ function createWindow(opts = {}) {
   });
   win.webContents.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
 
+  const page = keepAnswering({ win, dialog, isEnglish: isEnUi, isQuitting: () => quitting, lost: () => { st.lost = true; } });
   win.on('close', (e) => {
     if (st.forceClose) return;
+    if (page.isGone()) { st.lost = true; return; }
     e.preventDefault();
     win.webContents.send('request-close');
+    page.checkAnswering();
   });
   // remember where the window is, so it comes back in the same place
   const moved = () => { if (winSessions.has(win.id)) writeSessionSoon(); };
@@ -241,11 +246,14 @@ function createWindow(opts = {}) {
   // Windows is shutting down or restarting: every window is closing, none of them "by hand"
   win.on('query-session-end', () => markQuitting());
   win.on('session-end', () => markQuitting());
+  const pageId = win.webContents.id;
   win.on('closed', () => {
     windows.delete(win.id);
+    watching.release(pageId);
     if (!windows.size && telegram) telegram.lastWindowClosed();
-    // closed by hand while other windows stay open: it is not brought back next time
-    if (!quitting && windows.size > 0 && winSessions.delete(win.id)) writeSession();
+    // closed by hand while other windows stay open: it is not brought back next time. One whose page was gone could not
+    // put its documents away, so it is.
+    if (!quitting && !st.lost && windows.size > 0 && winSessions.delete(win.id)) writeSession();
     if (mainId === win.id) {
       // another window takes over as the main one
       const next = [...windows.values()][0];
@@ -877,26 +885,7 @@ async function walk(dir, depth) {
 }
 ipcMain.handle('file:tree', async (_e, dir) => walk(dir, 6));
 
-// external change watching
-const watchers = new Map(); // path -> { w, users: Set<webContents id> }
-ipcMain.handle('file:watch', (e, p) => {
-  const cur = watchers.get(p);
-  if (cur) { cur.users.add(e.sender.id); return; }
-  try {
-    let t = null;
-    const w = fs.watch(p, () => {
-      clearTimeout(t);
-      t = setTimeout(() => { for (const st of windows.values()) if (!st.win.isDestroyed()) st.win.webContents.send('file-changed', p); }, 300);
-    });
-    watchers.set(p, { w, users: new Set([e.sender.id]) });
-  } catch {}
-});
-ipcMain.handle('file:unwatch', (e, p) => {
-  const cur = watchers.get(p);
-  if (!cur) return;
-  cur.users.delete(e.sender.id);
-  if (!cur.users.size) { cur.w.close(); watchers.delete(p); }
-});
+const watching = setupWatching({ ipcMain, changed: (file) => { for (const { win } of windows.values()) if (!win.isDestroyed()) win.webContents.send('file-changed', file); } });
 
 // ---------- Fedora (AI assistant) ----------
 require('./ai').setup({ ipcMain, net, safeStorage, app });
