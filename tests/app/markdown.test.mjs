@@ -58,6 +58,8 @@ const SAME_FILE = {
   'bold written with underscores': '__ضخیم__ و _کج_\n',
   'links and pictures': '[متن](https://a.com) و <https://a.com/x>\n\n![زیرنویس](a.png)\n',
   'front matter': '---\ntitle: x\ntags: [a]\n---\n\nمتن\n',
+  'front matter with keys Fedo does not edit (#144)': '---\n# note\n"title": x\nog:title: y\n$schema: z\n---\n\nمتن\n',
+  'empty front matter (#144)': '---\n---\n\nمتن\n',
   'raw HTML': '<details>\n<summary>عنوان</summary>\n\nمتن\n\n</details>\n',
   'prices': 'از $5 تا $10 است\n',
 };
@@ -67,6 +69,14 @@ for (const [what, content] of Object.entries(SAME_FILE)) {
     assert.equal(await fedo.resave(name, content), content);
   });
 }
+
+test('every key of the front matter is in the properties box (#144)', async () => {
+  fedo.write('properties.md', '---\ntitle: x\nog:title: y\n---\n\nمتن\n');
+  await fedo.open('properties.md');
+  const rows = await fedo.page.evaluate(() => [...document.querySelectorAll('.pane.active .fm-box tr')].map((row) => [row.cells[0].textContent, row.cells[1].textContent, row.classList.contains('fm-readonly')]));
+  assert.deepEqual(rows, [['title', 'x', false], ['og:title', 'y', true]]);
+  assert.equal(await fedo.text(), 'متن');
+});
 
 test('a reference link still becomes a link, and its definition goes into it', async () => {
   const saved = await fedo.resave('reference.md', 'see [this][1] and [2]\n\n[1]: https://a.com\n[2]: https://b.com\n[3]: https://c.com\n');
