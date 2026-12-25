@@ -1879,7 +1879,7 @@ function emojiTools() {
 function selectedText(t) {
   const v = getView(t.crepe);
   const { from, to, empty, ranges } = v.state.selection;
-  return empty ? null : { v, from, to, ranges: ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos })), text: selectedTextOf(v.state, '\n', ' ') };
+  return empty ? null : { v, from, to, ranges: ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos })).sort((a, b) => a.from - b.from), text: selectedTextOf(v.state, '\n', ' ') };
 }
 function translateSelection(t, anchor = null) {
   if (!t || t.mode !== 'wysiwyg' || settings.extTranslate === false) return false;
@@ -5189,11 +5189,14 @@ api.onOpenPath((p) => (booted ? openPath(p) : earlyOpen.push(p)));
 api.onFileChanged((p) => onExternalChange(p));
 // a drive on the network may not tell of changes: look when the person comes back to this window (#138)
 let lookedAt = 0;
-window.addEventListener('focus', () => {
-  if (!booted || Date.now() - lookedAt < 3000) return;
-  lookedAt = Date.now();
-  for (const path of new Set(tabs.map((t) => t.path).filter(Boolean))) void onExternalChange(path).catch(() => {});
-});
+let looking = false;
+async function lookForChanges() {
+  if (!booted || looking || Date.now() - lookedAt < 3000) return;
+  looking = true;
+  // one after the other: a drive that does not answer must not keep the others, or a save, waiting
+  try { for (const path of new Set(tabs.map((t) => t.path).filter(Boolean))) await onExternalChange(path).catch(() => {}); } finally { looking = false; lookedAt = Date.now(); }
+}
+window.addEventListener('focus', () => { void lookForChanges(); });
 api.onUiLangChanged(async () => {
   // take the new uiLang from disk, or this window's next settings save would write the old language back
   const disk = await api.getSettings().catch(() => null);

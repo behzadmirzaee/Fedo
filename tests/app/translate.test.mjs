@@ -71,3 +71,17 @@ test('nothing changes when a later part fails (#146)', withFedo({ files: { 'a.md
   assert.ok(await until(() => fedo.page.locator('.tr-notice').count()));
   assert.equal(await fedo.page.locator('.tr-qa').count(), 0);
 }));
+
+test('selected cells of a table are translated in place, whichever way they were selected (#146)', withFedo({ files: { 'a.md': '| one | two | three |\n| --- | --- | ----- |\n| four | five | six |\n| seven | eight | nine |\n' } }, async (fedo) => {
+  await loudGoogle(fedo);
+  const cell = async (text) => { const { x, y, width, height } = await fedo.page.locator('.pane.active td, .pane.active th', { hasText: new RegExp(`^${text}$`) }).first().boundingBox(); return [x + width / 2, y + height / 2]; };
+  const { mouse } = fedo.page;
+  await mouse.move(...await cell('nine'));
+  await mouse.down();
+  await mouse.move(...await cell('six'), { steps: 5 });
+  await mouse.move(...await cell('five'), { steps: 8 });
+  await mouse.up();
+  await translate(fedo, 'Replace');
+  await fedo.save();
+  assert.equal(fedo.read('a.md').replace(/ +/g, ' ').replace(/-+/g, '-'), '| one | two | three |\n| - | - | - |\n| four | FIVE | SIX |\n| seven | EIGHT | NINE |\n');
+}));

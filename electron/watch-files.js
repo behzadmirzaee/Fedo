@@ -14,6 +14,15 @@ const TRY_AGAIN = { first: 5000, longest: 60000 };
 function setupWatching({ ipcMain, changed, times = TRY_AGAIN }) {
   /** @type {Map<string, Watched>} */
   const files = new Map();
+  // one at a time: a drive that does not answer must not take up everything that reads and writes files
+  /** @type {Promise<unknown>} */
+  let asking = Promise.resolve();
+  /** @param {string} file */
+  const isThere = (file) => {
+    const answer = asking.then(() => fs.promises.stat(file));
+    asking = answer.catch(() => {});
+    return answer;
+  };
 
   /** @param {string} file @param {Watched} entry */
   function start(file, entry) {
@@ -36,7 +45,7 @@ function setupWatching({ ipcMain, changed, times = TRY_AGAIN }) {
   function later(file, entry) {
     entry.retry = setTimeout(() => {
       // asked in the background first: watching a drive that does not answer would hold the whole app up
-      void fs.promises.stat(file).then(() => {
+      void isThere(file).then(() => {
         if (files.get(file) !== entry) return;
         start(file, entry);
         entry.wait = times.first;
