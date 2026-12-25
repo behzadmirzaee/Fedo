@@ -232,7 +232,7 @@ interface Window {
   __fd?: unknown;
   /** legacy fallback for paste events without their own clipboard */
   clipboardData?: DataTransfer;
-  __ai?: { key?: string; reply?: (job: unknown) => string | { error: unknown }; delay?: number; fallback?: boolean };
+  __ai?: { key?: string; reply?: (job: unknown) => string | { error: unknown }; delay?: number; fallback?: boolean; cut?: 'limit' | 'closed' };
   __aiJobs?: unknown[];
   __aiCancel?: string;
   __marks?: Record<string, unknown[]>;

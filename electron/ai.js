@@ -17,6 +17,8 @@ const ANTHROPIC_HEADERS = (key) => ({ 'x-api-key': key, 'anthropic-version': '20
 /** a local server (Ollama, LM Studio …) needs no key */
 const isLocal = (u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(u || '').trim());
 const TIMEOUT = 90000; // no data for this long → give up
+/** Claude wants a limit for its answer: about as long as the text it was given, within what current models allow */
+const CLAUDE_TOKENS = { least: 8192, most: 32000 };
 
 // ---------- errors ----------
 // kind: badkey | region | quota | busy | model | offline | timeout | blocked | nokey | http
@@ -108,9 +110,46 @@ function createClient(fetchImpl) {
     }
   }
 
+  const refusal = (status, text) => Object.assign(new Error('http ' + status), { ai: errorOf(status, text) });
   async function fail(res) {
     const text = await res.text().catch(() => '');
-    throw Object.assign(new Error('http ' + res.status), { ai: errorOf(res.status, text) });
+    res.end();
+    throw refusal(res.status, text);
+  }
+
+  // --- parameters some models refuse ---
+  /** @type {Map<string, { noTemperature?: boolean, maxTokens?: number, completionTokens?: boolean }>} */
+  const refused = new Map(); // address and model → what it refused before, so it is asked only once
+
+  /** the request without what this model is known to refuse */
+  function fitted(known, body) {
+    const { temperature, max_tokens: limit, ...rest } = body;
+    return {
+      ...rest,
+      ...(temperature === undefined || known.noTemperature ? null : { temperature }),
+      ...(limit === undefined ? null : { [known.completionTokens ? 'max_completion_tokens' : 'max_tokens']: Math.min(limit, known.maxTokens ?? limit) }),
+    };
+  }
+  /** what a 400 says about one of our parameters; null when it is about something else */
+  function whatIsRefused(message, body) {
+    if (/temperature/i.test(message) && 'temperature' in body) return { noTemperature: true };
+    if (/max_completion_tokens/i.test(message) && 'max_tokens' in body) return { completionTokens: true };
+    const allowed = Number(/max_tokens\D{0,12}\d+ > (\d+)/i.exec(message)?.[1]);
+    return allowed > 0 && allowed < body.max_tokens ? { maxTokens: allowed } : null;
+  }
+  async function post(url, headers, body, signal) {
+    const id = `${url} ${body.model}`;
+    for (;;) {
+      const known = refused.get(id) ?? {};
+      const sent = fitted(known, body);
+      const res = await request(url, { method: 'POST', headers, body: JSON.stringify(sent) }, signal);
+      if (res.status !== 400) return res;
+      const text = await res.text().catch(() => '');
+      res.end();
+      const found = whatIsRefused(errorOf(400, text).message, sent);
+      if (!found) throw refusal(400, text);
+      refused.set(id, { ...known, ...found });
+    }
   }
 
   // --- model lists ---
@@ -160,6 +199,8 @@ function createClient(fetchImpl) {
 
   // --- one streamed reply ---
   // job: { system, messages: [{ role: 'user'|'model', text }], temperature }
+  // returns how the answer was cut: 'limit' = the model reached its length limit, 'closed' = it ended some other way
+  // before it was done; undefined = the answer is whole
   async function* stream(cfg, key, model, job, signal) {
     if (cfg.provider === 'anthropic') {
       // the turns must alternate user / assistant: neighbours of the same role are joined
@@ -169,18 +210,22 @@ function createClient(fetchImpl) {
         const last = messages[messages.length - 1];
         if (last && last.role === role) last.content += '\n\n' + m.text; else messages.push({ role, content: m.text });
       }
-      const body = { model, max_tokens: 8192, stream: true, messages, temperature: job.temperature ?? 0.4 };
-      if (job.system) body.system = job.system;
-      const res = await request(ANTHROPIC + '/messages', { method: 'POST', headers: ANTHROPIC_HEADERS(key), body: JSON.stringify(body) }, signal);
+      const longest = Math.max(0, ...job.messages.map((m) => m.text.length));
+      const limit = Math.min(CLAUDE_TOKENS.most, Math.max(CLAUDE_TOKENS.least, longest + 2048));
+      const body = { model, max_tokens: limit, stream: true, messages, temperature: job.temperature ?? 0.4, ...(job.system ? { system: job.system } : null) };
+      const res = await post(ANTHROPIC + '/messages', ANTHROPIC_HEADERS(key), body, signal);
       if (!res.ok) await fail(res);
+      let reason = '';
       for await (const data of sse(res, signal)) {
         let j;
         try { j = JSON.parse(data); } catch { continue; }
         if (j.type === 'error') throw Object.assign(new Error('stream error'), { ai: errorOf(j.error && j.error.type === 'overloaded_error' ? 529 : 500, JSON.stringify(j)) });
         if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta' && j.delta.text) yield j.delta.text;
-        if (j.type === 'message_stop') return;
+        if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) reason = j.delta.stop_reason;
+        if (j.type === 'message_stop') break;
       }
-      return;
+      if (/^(end_turn|stop_sequence|refusal)$/.test(reason)) return undefined;
+      return /^(max_tokens|model_context_window_exceeded)$/.test(reason) ? 'limit' : 'closed';
     }
     if (cfg.provider === 'oai') {
       const base = baseOf(cfg);
@@ -188,27 +233,28 @@ function createClient(fetchImpl) {
       const messages = [];
       if (job.system) messages.push({ role: 'system', content: job.system });
       for (const m of job.messages) messages.push({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text });
-      const res = await request(base + '/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + (key || 'local'),
-          'HTTP-Referer': 'https://github.com/behzadmirzaee/Fedo',
-          'X-Title': 'Fedo',
-        },
-        body: JSON.stringify({ model, messages, stream: true, temperature: job.temperature ?? 0.4 }),
-      }, signal);
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + (key || 'local'),
+        'HTTP-Referer': 'https://github.com/behzadmirzaee/Fedo',
+        'X-Title': 'Fedo',
+      };
+      const res = await post(base + '/chat/completions', headers, { model, messages, stream: true, temperature: job.temperature ?? 0.4 }, signal);
       if (!res.ok) await fail(res);
+      let reason = '';
       for await (const data of sse(res, signal)) {
-        if (data === '[DONE]') return;
+        // some services end without a reason, others without this line
+        if (data === '[DONE]') { reason ||= 'stop'; break; }
         let j;
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw Object.assign(new Error('stream error'), { ai: errorOf(Number(j.error.code) || 500, JSON.stringify(j)) });
         const c = j.choices && j.choices[0];
         const t = c && c.delta && c.delta.content;
         if (t) yield t;
+        if (c && c.finish_reason) reason = String(c.finish_reason);
       }
-      return;
+      if (/length/.test(reason)) return 'limit';
+      return !reason || reason === 'content_filter' ? 'closed' : undefined;
     }
     const body = {
       contents: job.messages.map((m) => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.text }] })),
@@ -225,6 +271,7 @@ function createClient(fetchImpl) {
     if (!res.ok) await fail(res);
     let any = false;
     let blocked = null;
+    let reason = '';
     for await (const data of sse(res, signal)) {
       let j;
       try { j = JSON.parse(data); } catch { continue; }
@@ -234,9 +281,12 @@ function createClient(fetchImpl) {
       const parts = (cand && cand.content && cand.content.parts) || [];
       const t = parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
       if (t) { any = true; yield t; }
+      if (cand && cand.finishReason) reason = cand.finishReason;
       if (cand && cand.finishReason && /SAFETY|BLOCKLIST|PROHIBITED|RECITATION/.test(cand.finishReason) && !any) blocked = cand.finishReason;
     }
     if (!any && blocked) throw Object.assign(new Error('blocked'), { ai: { kind: 'blocked', message: blocked, input: blocked.startsWith('prompt:') } });
+    if (reason === 'MAX_TOKENS') return 'limit'; // also when all of it went into thinking
+    return reason === 'STOP' || !any ? undefined : 'closed';
   }
 
   // tries the main model, then the backup one when the main one is busy / missing (and nothing came yet)
@@ -259,8 +309,10 @@ function createClient(fetchImpl) {
     for (let i = 0; i < models.length; i++) {
       let got = '';
       try {
-        for await (const d of stream(cfg, key, models[i], job, signal)) { got += d; onDelta(d); }
-        return { text: got, model: models[i], fallback: i > 0 };
+        const reply = stream(cfg, key, models[i], job, signal);
+        let step = await reply.next();
+        for (; !step.done; step = await reply.next()) { got += step.value; onDelta(step.value); }
+        return { text: got, model: models[i], fallback: i > 0, cut: step.value };
       } catch (e) {
         lastErr = e;
         const k = e.ai && e.ai.kind;
@@ -282,24 +334,29 @@ function createClient(fetchImpl) {
     try {
       let res;
       if (cfg.provider === 'anthropic') {
-        res = await request(ANTHROPIC + '/messages', { method: 'POST', headers: ANTHROPIC_HEADERS(key),
-          body: JSON.stringify({ model: id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }) }, AbortSignal.timeout(8000));
+        res = await post(ANTHROPIC + '/messages', ANTHROPIC_HEADERS(key), { model: id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }, AbortSignal.timeout(8000));
       } else if (cfg.provider === 'oai') {
-        res = await request(baseOf(cfg) + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-          body: JSON.stringify({ model: id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }) }, AbortSignal.timeout(8000));
+        res = await post(baseOf(cfg) + '/chat/completions', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key }, { model: id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }, AbortSignal.timeout(8000));
       } else {
         res = await request(`${GEMINI}/models/${encodeURIComponent(id)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 1 } }) }, AbortSignal.timeout(8000));
       }
-      if (res.ok) { res.body && res.body.cancel && res.body.cancel().catch(() => {}); return 'ok'; }
-      const e = errorOf(res.status, await res.text().catch(() => ''));
-      if (e.kind === 'busy' || e.kind === 'timeout') return 'busy';
-      if (e.kind === 'quota') return e.day ? 'day' : 'minute';
-      if (e.kind === 'badkey') return 'badkey';
-      return 'gone';
+      if (!res.ok) await fail(res);
+      res.body?.cancel?.().catch(() => {});
+      res.end();
+      return 'ok';
     } catch (e) {
-      const k = e.ai && e.ai.kind;
-      return k === 'offline' ? 'offline' : 'busy';
+      return statusOf(e.ai);
+    }
+  }
+  function statusOf(e) {
+    switch (e && e.kind) {
+      case 'quota': return e.day ? 'day' : 'minute';
+      case 'badkey': case 'offline': return e.kind;
+      // a model that thinks first has no room for an answer in one token: it is there
+      case 'http': return /max_(?:completion_)?tokens|output limit/i.test(e.message) ? 'ok' : 'gone';
+      case 'model': case 'notfree': case 'region': case 'blocked': return 'gone';
+      default: return 'busy';
     }
   }
   async function probeAll(cfg, key, ids, limit = 12) {
@@ -403,7 +460,7 @@ function setup({ ipcMain, net, safeStorage, app }) {
     try {
       const r = await client.run(cfg, key, job, (d) => send({ delta: d }), ac.signal);
       if (ac.signal.aborted) { send({ cancelled: true }); return; }
-      send({ done: true, text: r.text, model: r.model, fallback: r.fallback });
+      send({ done: true, text: r.text, model: r.model, fallback: r.fallback, cut: r.cut });
     } catch (err) {
       const pe = plainErr(err);
       send(pe.kind === 'cancelled' || ac.signal.aborted ? { cancelled: true } : { error: pe });

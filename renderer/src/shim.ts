@@ -93,7 +93,7 @@ export function installShim() {
       const tick = () => {
         if (window.__aiCancel === id) { emit('ai-chunk', id, { cancelled: true }); return; }
         if (i < parts.length) { emit('ai-chunk', id, { delta: parts[i++] }); setTimeout(tick, ai.delay || 5); }
-        else emit('ai-chunk', id, { done: true, text: String(r), model: cfg.model, fallback: !!ai.fallback });
+        else emit('ai-chunk', id, { done: true, text: String(r), model: cfg.model, fallback: !!ai.fallback, cut: ai.cut });
       };
       setTimeout(tick, ai.delay || 5);
     },

@@ -50,6 +50,7 @@
     "renderer/src/markdown-writer.ts",
     "renderer/src/link-definitions.ts",
     "renderer/src/local-address.ts",
+    "renderer/src/cut-answer.ts",
     "renderer/src/definition-lines.ts",
     "renderer/src/steady-width.ts",
     "renderer/src/table-columns.ts",
