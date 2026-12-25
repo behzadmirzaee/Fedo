@@ -5,6 +5,7 @@ import { fileName, fileRow, messageCard, messageRow, rowChip, rowEnd } from './f
 import { t as tr } from './i18n.js';
 import { BECOMES_ICON } from './message-icons.js';
 import type { ElementChild } from './ui.js';
+import type { TextChange } from './text-fixes.js';
 import { ICON, basename, dirname, el, fa, faClock, faDayRel, kbd } from './ui.js';
 
 /** a document as the questions name it */
@@ -76,9 +77,8 @@ export async function askNamePresets(now: readonly string[], standard: readonly 
 
 // ---------- find and replace ----------
 const word = (text: string, gone = false): HTMLElement => el('span', { class: 'msg-word' + (gone ? ' gone' : ''), dir: 'auto' }, text);
-const becomes = (from: string, to: string): HTMLElement => messageCard(to
-  ? el('div', { class: 'msg-row words' }, word(from), el('span', { class: 'ic', html: BECOMES_ICON }), word(to))
-  : el('div', { class: 'msg-row words' }, word(from, true)));
+const becomesRow = (from: string, to: string): HTMLElement => el('div', { class: 'msg-row words' }, ...(to ? [word(from), el('span', { class: 'ic', html: BECOMES_ICON }), word(to)] : [word(from, true)]));
+const becomes = (from: string, to: string): HTMLElement => messageCard(becomesRow(from, to));
 const applyButtons = (label: string, danger: boolean): DialogButton<boolean>[] => [cancel(false), { label, value: true, primary: !danger, danger }];
 
 export interface Replacement {
@@ -102,11 +102,10 @@ export function askReplaceAll({ from, to, docs, locked }: Replacement): Promise<
   const [before = '', after = ''] = tr('find.undoPerDoc').split('{key}');
   return modal({ title: tr(to ? 'find.replaceAllDocsTitle' : 'find.deleteAllDocsTitle', { n: total, d: fa(docs.length) }), text: [before, kbd('Ctrl+Z'), after], body: [becomes(from, to), list], buttons });
 }
-/** a sample like «خانهٔ ← خانه» is drawn as what becomes what; any other says what is left alone */
-export function askPreset(count: number, { label, sample }: { label: string; sample: string }): Promise<boolean> {
-  const [from = '', to, ...more] = sample.split(/\s[←→]\s/);
-  const pair = to !== undefined && !more.length ? becomes(from, to) : null;
-  return modal({ title: tr('find.fixTitle', { n: fa(count) }), text: pair ? label : tr('find.presetText', { label, sample }), body: pair ?? [], buttons: applyButtons(tr('find.applyAll'), false) });
+/** `changes`: the first of what would change in the document */
+export function askPreset(count: number, { label, sample }: { label: string; sample: string }, changes: readonly TextChange[]): Promise<boolean> {
+  const isPair = sample.split(/\s[←→]\s/).length === 2;
+  return modal({ title: tr('find.fixTitle', { n: fa(count) }), text: isPair ? label : tr('find.presetText', { label, sample }), body: messageCard(...changes.map(({ from, to }) => becomesRow(from, to))), buttons: applyButtons(tr('find.applyAll'), false) });
 }
 
 // ---------- versions ----------

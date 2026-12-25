@@ -32,7 +32,7 @@ import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICO
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
-import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
+import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
@@ -4203,7 +4203,7 @@ async function runPreset(p) {
   const jobs = list.filter((t) => t.mode !== 'source').map((t) => ({ t, edits: pmCollectEdits(getView(t.crepe), p.rule) })).filter((j) => j.edits.length);
   const n = jobs.reduce((a, j) => a + j.edits.length, 0);
   if (!n) { toast(tr('find.presetNone'), 'info', { icon: ICON.search }); return; }
-  if (!await askPreset(n, p)) return;
+  if (!await askPreset(n, p, pmSamples(getView(jobs[0].t.crepe), jobs[0].edits))) return;
   for (const j of jobs) pmApplyEdits(getView(j.t.crepe), j.edits);
   runFind();
   const text = tr('find.fixedToast', { n: fa(n) });
