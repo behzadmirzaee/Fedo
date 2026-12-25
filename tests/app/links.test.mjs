@@ -1,7 +1,7 @@
 // Links in a document: what may run is only opened after a question (#129); a site without https still is a site (#155).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { until, wait, withFedo } from '../helpers/app.mjs';
+import { SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
 
 /** keeps what would have been opened, instead of opening it */
 async function watch(fedo) {
@@ -77,13 +77,23 @@ for (const [typed, written] of [['example.com', '[word](https://example.com) res
   }));
 }
 
+const BOX = '.pane.active .milkdown-link-preview[data-show="true"]';
+/** the pointer goes to a link and rests there until the box with its address is open */
+async function openBox(fedo, address) {
+  const link = fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${nameOf(address)}$`) }).first();
+  const shown = fedo.page.locator(`${BOX} .link-display`);
+  const text = await until(async () => {
+    await fedo.page.mouse.move(5, 300);
+    await link.hover();
+    await wait(250);
+    return (await shown.count()) ? shown.textContent() : null;
+  }, (found) => found === address);
+  assert.equal(text, address);
+}
 /** a plain click on the address in the box that opens above a link */
 async function pressAddress(fedo, address) {
-  await fedo.page.mouse.move(5, 300);
-  await fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${nameOf(address)}$`) }).first().hover();
-  const shown = fedo.page.locator('.pane.active .milkdown-link-preview[data-show="true"] .link-display');
-  assert.equal(await until(async () => ((await shown.count()) ? shown.textContent() : null), (text) => text === address), address);
-  await shown.click();
+  await openBox(fedo, address);
+  await fedo.page.locator(`${BOX} .link-display`).click();
 }
 test('the address above a link opens with a plain click (#157)', withFedo({ files: { ...FILES, 'a.md': `${FILES['a.md']}\n[theend](#the-end)\n\n${'line\n\n'.repeat(60)}## The end\n` }, open: ['a.md'] }, async (fedo) => {
   await watch(fedo);
@@ -113,18 +123,21 @@ test('the address above a link opens with a plain click (#157)', withFedo({ file
   assert.deepEqual(fedo.errors, []);
 }));
 
-test('a plain click on the link itself still opens nothing, and the buttons of the box work (#157)', withFedo({ files: { 'a.md': '[note](note.md)\n', 'note.md': 'the note\n' }, open: ['a.md'] }, async (fedo) => {
+test('a plain click on the link itself still opens nothing, and the buttons of the box work (#157)', withFedo({ files: { 'a.md': '[notemd](note.md)\n', 'note.md': 'the note\n' }, open: ['a.md'] }, async (fedo) => {
   await fedo.page.locator('.pane.active .ProseMirror a').click();
   await wait(500);
-  assert.equal(await fedo.text(), 'note');
-  const box = fedo.page.locator('.pane.active .milkdown-link-preview[data-show="true"]');
-  await box.locator('.link-edit-button').click();
-  assert.equal(await fedo.page.locator('.pane.active .milkdown-link-edit input').inputValue(), 'note.md');
+  assert.equal(await fedo.text(), 'notemd');
+  await openBox(fedo, 'note.md');
+  await fedo.page.locator(`${BOX} .link-edit-button`).click();
+  const input = fedo.page.locator('.pane.active .milkdown-link-edit input');
+  const hasFocus = (locator) => locator.evaluate((node) => node === document.activeElement);
+  assert.ok(await until(() => hasFocus(input)));
+  assert.equal(await input.inputValue(), 'note.md');
   await fedo.key('Escape');
-  await wait(300);
-  await fedo.page.mouse.move(5, 300);
-  await fedo.page.locator('.pane.active .ProseMirror a').hover();
-  await box.locator('.link-remove-button').click();
+  assert.ok(await until(() => hasFocus(fedo.page.locator('.pane.active .ProseMirror'))), 'the text has the focus again');
+  await openBox(fedo, 'note.md');
+  await fedo.page.locator(`${BOX} .link-remove-button`).click();
+  await wait(SETTLE);
   await fedo.save();
-  assert.equal(fedo.read('a.md'), 'note\n');
+  assert.equal(fedo.read('a.md'), 'notemd\n');
 }));
