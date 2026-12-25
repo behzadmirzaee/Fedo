@@ -2953,6 +2953,7 @@ async function carryImages(oldPath, newPath, md) {
   if (r && r.missing && r.missing.length) toast(tr('save.imagesNotCarried', { n: fa(r.missing.length) }), 'warn', { sub: tr('save.imagesNotCarriedHint') });
 }
 async function saveAll() {
+  tabs.forEach(catchUp);
   for (const t of tabs.filter((x) => x.dirty)) if (!(await save(t))) return false;
   return true;
 }
