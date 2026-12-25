@@ -27,10 +27,18 @@ jobs:
       - run: npm run lint
       - run: npm run check-types
       - run: npm run build
+      - run: npm run test:unit
 
+  # The app tests open the real app one after the other, so the files are shared out between machines
+  # that work side by side. Node deals them out itself: a new test file needs nothing here.
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      # one failing part does not hide what the others would find
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,5 +48,6 @@ jobs:
       - run: npm ci
       # npm no longer downloads Electron itself; on its own, a failed download is easy to tell from a failed test
       - run: npx install-electron --no
+      - run: npm run build
       # the built app itself is opened, so it needs a screen
-      - run: xvfb-run -a npm test
+      - run: xvfb-run -a node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/${{ strategy.job-total }} tests/app/*.test.mjs
