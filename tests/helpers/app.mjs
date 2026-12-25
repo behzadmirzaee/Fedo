@@ -127,12 +127,12 @@ export class Fedo {
   dialog() { return this.page.evaluate(() => document.querySelector('.dialog')?.innerText.replace(/\n+/g, ' / ') ?? null); }
   async press(label) { await this.page.locator('.dialog button', { hasText: label }).last().click({ timeout: 4000 }); }
 
-  /** answers one of the page's calls to Electron itself; `answer` runs in the main process and may not use anything outside it */
+  /** answers one of the page's calls to Electron itself; `answer(extra, …what the page sent)` runs in the main process and may not use anything outside it */
   answer(channel, answer, extra) {
     return this.app.evaluate(({ ipcMain }, [name, source, value]) => {
       ipcMain.removeHandler(name);
-      const run = new Function('extra', 'require', `return (${source})`)(value, process.getBuiltinModule('module').createRequire(process.cwd() + '/'));
-      ipcMain.handle(name, (_event, ...args) => run(...args));
+      const run = new Function('require', `return (${source})`)(process.getBuiltinModule('module').createRequire(process.cwd() + '/'));
+      ipcMain.handle(name, (_event, ...args) => run(value, ...args));
     }, [channel, String(answer), extra]);
   }
 }

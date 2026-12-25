@@ -214,6 +214,7 @@ function buildLayout() {
     ai: { count: (t) => (t && t.crepe ? markCount(t) : 0), icon: () => aiIconHTML(settings), name: () => aiName(settings), render: (t, repaint) => marksPanel(t, repaint) },
     snapshotNow: async () => {
       const t = active();
+      if (t) catchUp(t);
       if (!t || (!t.path && !t.md.trim())) { toast(tr('toast.docEmpty'), 'info'); return false; }
       const label = await askVersionName();
       if (label == null) return false;
@@ -610,6 +611,8 @@ function catchUp(t: Tab): void {
   const md = documentMarkdown(t.crepe);
   if (md !== t.md) contentChanged(t, md);
 }
+/** the document's text read from the editor itself, whatever it has reported so far */
+const currentText = (t: Tab): string => (t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : documentMarkdown(t.crepe));
 /** the document's text as it stands on screen */
 const textOf = (t: Tab): string => (t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
 /** keep the unsaved text of a document beside the app's own files, or drop what was kept when nothing is unsaved */
@@ -2091,7 +2094,8 @@ let copyDoneTimer: number;
 async function copyWholeDoc() {
   const t = active();
   if (!t) return;
-  const md = plainForClipboard(t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
+  catchUp(t);
+  const md = plainForClipboard(textOf(t));
   if (!md.trim()) { toast(tr('toast.docEmpty'), 'info'); return; }
   try {
     const html = t.mode === 'source' ? null : htmlForClipboard(getEditorHTML(t.crepe));
@@ -2111,6 +2115,7 @@ async function copyWholeDoc() {
 // ---------- moving tabs between windows ----------
 let winRole = 'main';
 function tabPayload(t) {
+  catchUp(t);
   const content = textOf(t);
   const g = t.groupId ? groups.get(t.groupId) : null;
   return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null, telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages, syncOnSave: t.syncOnSave, own: t.path ? null : t.draftId };
@@ -2750,6 +2755,7 @@ async function save(t = active(), as = false, silent = false) {
   const oldPath = t.path;
   const oldKey = docKey(t);
   catchUp(t);
+  const docWritten = docOf(t);
   const written = textOf(t);
   // opened from Telegram: its pictures get a place beside the file first
   const content = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
@@ -2765,13 +2771,15 @@ async function save(t = active(), as = false, silent = false) {
   if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
-  t.md = content;
   t.baseline = content;
   t.diskContent = content;
-  t.dirty = false;
-  dropDraft(t);
+  // typed while the file was being written: that text is not in it
+  const typedMeanwhile = docOf(t) !== docWritten;
+  t.md = typedMeanwhile ? currentText(t) : content;
+  t.dirty = t.md !== t.baseline;
+  if (t.dirty) scheduleDraft(t); else dropDraft(t);
   t.pane.querySelector(':scope > .doc-note')?.remove();
-  if (content !== written) setContent(t, content, { asSaved: true });
+  if (content !== written && !typedMeanwhile) setContent(t, content, { asSaved: true });
   await reportSaved(t, oldPath, extras?.telegram).catch(() => {}); // the document is safe on disk whatever happens here
   t.aiNames = null;
   if (!oldPath && markCount(t)) persistMarks(t);
@@ -2868,6 +2876,7 @@ function setContent(t, md, { asSaved = false } = {}) {
 
 async function restoreVersion(text) {
   const t = active();
+  catchUp(t);
   await api.historyAdd(docKey(t), t.md, 'restore');
   setContent(t, text);
   t.lastSnap = t.md;
@@ -2992,6 +3001,7 @@ setInterval(() => {
 function setMode(t, mode) {
   if (t.mode === mode) return;
   if (mode === 'source') {
+    catchUp(t);
     const md = t.md;
     if (!t.cm) t.cm = createSource(t.src, md, (text) => { if (t.mode === 'source') contentChanged(t, text); }, (sel) => { if (t.id === activeId) showSelectionCount(sel); });
     else t.cm.dispatch({ changes: { from: 0, to: t.cm.state.doc.length, insert: md } });
