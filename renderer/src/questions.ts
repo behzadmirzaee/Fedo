@@ -46,15 +46,16 @@ export const askMineOrNew = (name: string, savedAt: number): Promise<boolean | n
     messageRow({ icon: ICON.refresh, name: tr('dialog.external.new'), sub: tr('dialog.external.newHint'), end: savedAt ? rowEnd(faClock(savedAt)) : null })),
   buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
 });
-/** true: the files that are there already are replaced */
-export function askOverwrite(paths: string[]): Promise<boolean | null> {
+/** true: the files that are there already are replaced; `isOpen` says which have a tab of their own, which goes then */
+export function askOverwrite(paths: string[], isOpen: (path: string) => boolean): Promise<boolean | null> {
   const [first = ''] = paths;
   const many = paths.length > 1;
   const kindOf = (path: string): string => (/\.([^.\\/]+)$/.exec(path)?.[1] ?? '').toUpperCase();
+  const openChip = (path: string): ElementChild => (isOpen(path) ? rowChip(tr('save.openInTab')) : null);
   return modal<boolean | null>({
     title: many ? tr('save.existsMany', { n: fa(paths.length) }) : tr('save.existsOne'),
     text: tr(many ? 'save.overwriteManyText' : 'save.overwriteText'),
-    body: many ? messageCard(...paths.map((path) => messageRow({ icon: ICON.file, name: fileName(basename(path)), sub: kindOf(path) }))) : messageCard(fileRow(basename(first), dirname(first))),
+    body: many ? messageCard(...paths.map((path) => messageRow({ icon: ICON.file, name: fileName(basename(path)), sub: kindOf(path), end: openChip(path) }))) : messageCard(fileRow(basename(first), dirname(first), openChip(first))),
     buttons: [{ label: tr('save.chooseOtherName'), value: false }, { label: tr(many ? 'save.overwriteMany' : 'save.overwrite'), value: true, danger: true }],
   });
 }

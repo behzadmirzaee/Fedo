@@ -1006,6 +1006,7 @@ export default {
   'save.nativeDialog': 'پنجره‌ی استاندارد ویندوز',
   'save.nativeDialogTip': 'ذخیره با پنجره‌ی پیش‌فرض ویندوز',
   'save.notSelected': 'انتخاب نشده',
+  'save.openInTab': 'باز در تب دیگر',
   'save.overwrite': 'جایگزین شود',
   'save.overwriteMany': 'جایگزین شوند',
   'save.overwriteText': 'جایگزین فایل قبلی شود؟ محتوای فعلی آن از بین می‌رود.',

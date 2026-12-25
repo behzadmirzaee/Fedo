@@ -1006,6 +1006,7 @@ export default {
   'save.nativeDialog': 'Windows dialog…',
   'save.nativeDialogTip': 'Save using the native Windows dialog',
   'save.notSelected': 'Not selected',
+  'save.openInTab': 'Open in another tab',
   'save.overwrite': 'Overwrite',
   'save.overwriteMany': 'Overwrite',
   'save.overwriteText': 'Replace the existing file? Its current content will be lost.',

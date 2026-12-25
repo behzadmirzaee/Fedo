@@ -2722,7 +2722,7 @@ async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
       const ex = await api.stat(p).catch(() => ({ exists: false }));
       if (ex.exists) taken.push(p);
     }
-    if (taken.length && !await askOverwrite(taken)) continue;
+    if (taken.length && !await askOverwrite(taken, (p) => othersWith(p, t).length > 0)) continue;
     const file = r.path ?? t.path;
     if (file && r.memory) settings.saveMemory = withNewest(settings.saveMemory, posKey(file), r.memory, FILE_MEMORY_MAX);
     const lastSavePlace: SavePlace = !r.folder ? 'telegram' : r.telegram ? 'both' : 'folder';
@@ -2773,6 +2773,8 @@ function announceFiles(files: string[]) {
   });
 }
 
+/** other tabs of this window with the same file */
+const othersWith = (path: string, t: Tab): Tab[] => tabs.filter((x) => x !== t && samePath(x.path, path));
 async function save(t = active(), as = false, silent = false) {
   if (!t) return false;
   let p = t.path;
@@ -2806,6 +2808,8 @@ async function save(t = active(), as = false, silent = false) {
     toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t, as))] });
     return false;
   }
+  // a file has one tab: the text of the other one stays in the file's versions (#150)
+  if (!samePath(oldPath, p)) for (const other of othersWith(p, t)) { catchUp(other); await closeTab(other, { moved: true }); }
   if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
   if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
   if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
