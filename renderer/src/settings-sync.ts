@@ -14,7 +14,7 @@ export interface SettingsChange {
 /** how this window looks right now: other windows keep their own */
 const OWN = new Set(['zoom', 'sidebar', 'sideView', 'sideOutline', 'sideFiles', 'sideSplit', 'outlineAll', 'folder']);
 /** nothing on the screen changes with these */
-const UNSEEN = new Set(['positions', 'saveMemory', 'draftMeta', 'locked', 'recent', 'lastSaveDir', 'lastSavePlace', 'uiLang']);
+const UNSEEN = new Set(['positions', 'saveMemory', 'draftMeta', 'locked', 'recent', 'lastSaveDir', 'lastSavePlace', 'uiLang', 'persianFixes']);
 
 const samePlace = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 const isMap = (value: unknown): value is Settings => typeof value === 'object' && value !== null && !Array.isArray(value);

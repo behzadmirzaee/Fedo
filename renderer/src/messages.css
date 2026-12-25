@@ -149,7 +149,7 @@ textarea.dialog-input { height: 158px; padding-block: 12px; line-height: 1.9; re
 
 /* a word and what it turns into */
 .msg-row.words { justify-content: center; min-height: 76px; }
-.msg-word { min-width: 0; padding: 4px 14px; border-radius: 10px; background: var(--fill); font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-word { min-width: 0; padding: 4px 14px; border-radius: 10px; background: var(--fill); font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .msg-word.gone { color: var(--ink-muted); text-decoration: line-through; }
 .msg-row.words .ic { display: grid; flex: none; color: var(--ink-muted); }
 .msg-row.words .ic svg { width: 18px; height: 18px; }

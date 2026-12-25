@@ -477,6 +477,12 @@ body.vertical-tabs #tabstrip { display: none; }
 .menu .mi.disabled { opacity: 1; color: var(--muted); }
 .menu .mi.disabled .ic, .menu .mi.disabled .kb { opacity: 0.5; }
 .menu .mi.disabled .ct { background: var(--ctl); color: var(--muted); font-weight: 400; }
+/* a row with nothing to do: the word alone, so the rows with something to fix stand out */
+.menu .mi.disabled .ct.quiet { background: none; }
+/* a switch with rows of its own: the head of its group while it is on, and as wide as they need from the start */
+.menu .mi.has-more { min-width: min(346px, calc(100vw - 46px)); }
+.menu .mi.opened .lb { font-weight: 600; }
+.menu .mi.opened .ct { display: none; }
 .menu .mnote { font-size: 11.5px; color: var(--muted); padding: 8px 10px 2px; line-height: 1.7; white-space: normal; max-width: 300px; }
 .nv-find { background: color-mix(in srgb, #ffd54a 55%, transparent); border-radius: 3px; }
 .nv-find-cur { background: var(--accent); color: var(--accent-fg); box-shadow: none; border-radius: 3px; }
