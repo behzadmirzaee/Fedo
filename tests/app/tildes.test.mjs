@@ -1,4 +1,4 @@
-// Typing and pasting `~`: a subscript (#147), struck text, or just «about» (#173).
+// Typing and pasting `~`: a subscript (#147), struck text (#174), or just «about» (#173).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -74,7 +74,7 @@ test('a subscript at the edge of struck text, or beside it, stays (#147)', async
     await fedo.type(typed);
     for (let i = 0; i < back; i++) await fedo.key('ArrowLeft');
     for (let i = 0; i < select; i++) await fedo.key('Shift+ArrowLeft');
-    await fedo.key('Control+Alt+x');
+    await fedo.key('Alt+Shift+5');
     assert.match(await page(), /<del>/);
     assert.equal(await kept(name), file);
   }
@@ -128,3 +128,15 @@ test('the preview in Telegram shows a formula without its «~» (#147)', () => {
   const caption = buildCaption({ md: '# عنوان\n\nآب H~2~O است، از ~5 تا ~10 لیتر و \\~a\\~\n', fileName: 'a.md', savedAt: new Date(2026, 0, 1) });
   assert.ok(JSON.stringify(caption).includes('آب H2O است، از ~5 تا ~10 لیتر و ~a~'), JSON.stringify(caption));
 });
+
+for (const keys of ['Alt+Shift+5', 'Control+Alt+x']) {
+  test(`${keys} strikes the selection out, and gives it back (#174)`, async () => {
+    await blank();
+    await fedo.type('word');
+    await fedo.key('Shift+Home');
+    await fedo.key(keys);
+    assert.equal(await page(), '<del>word</>');
+    await fedo.key(keys);
+    assert.equal(await page(), 'word');
+  });
+}

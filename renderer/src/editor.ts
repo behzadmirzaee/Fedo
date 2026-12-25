@@ -8,7 +8,7 @@ import { dirOfPlainLine, dirOfText } from './text-direction.js';
 import { sourceIsolates } from './source-isolates.js';
 import { sourceMouseSelection, sourceSelectionText } from './source-mouse-selection.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
-import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
+import { strikethroughKeymap, tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { imageBlockSchema, imageBlockConfig } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
@@ -561,6 +561,8 @@ export async function createEditor(root, markdownText, hooks) {
   await useDefinitionLines(crepe.editor);
   await useTildes(crepe.editor);
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
+  // Alt+Shift+5 is the one the menu shows
+  crepe.editor.config((ctx) => { ctx.set(strikethroughKeymap.key, { ToggleStrikethrough: { shortcuts: ['Alt-Shift-5', 'Mod-Alt-x'] } }); });
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
   crepe.editor.config(useFedoCodeBlock);
