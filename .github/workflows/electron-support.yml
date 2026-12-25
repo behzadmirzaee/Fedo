@@ -1,0 +1,29 @@
+# Electron supports its last three major versions, and a new one comes about every eight weeks. Once a month this looks
+# at the one Fedo uses, and opens an issue when it is the oldest of the three or older: time to upgrade (#130).
+name: Electron support
+
+on:
+  schedule:
+    - cron: '17 6 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mine=$(node -p "require('./package.json').devDependencies.electron.match(/\d+/)[0]")
+          newest=$(npm view electron version | cut -d. -f1)
+          echo "Fedo: Electron $mine, newest: $newest"
+          if (( mine > newest - 2 )); then exit 0; fi
+          title="پشتیبانی Electron $mine رو به پایان است"
+          if [[ -n $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[].number') ]]; then exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label enhancement --body "فدو با Electron $mine ساخته می‌شود و نسخه‌ی تازه $newest است. فقط سه نسخه‌ی اصلی آخر وصله‌ی امنیتی می‌گیرند. کارهای ارتقای قبلی در #130 است."
