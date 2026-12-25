@@ -110,11 +110,14 @@ interface FedoApi {
   openDialog(): Promise<string[]>;
   openFolderDialog(): Promise<string | null>;
   saveDialog(name: string, filters?: unknown): Promise<string | null>;
-  readFile(path: string): Promise<{ content: string; mtime: number }>;
+  /** `encoding` is missing in the browser preview */
+  readFile(path: string): Promise<{ content: string; mtime: number; encoding?: 'utf-8' | 'utf-16' | 'windows-1256' | 'damaged' }>;
   writeFile(path: string, content: string): Promise<{ mtime: number }>;
   stat(path: string): Promise<FedoFileStat>;
   makeZip(out: string, entries: { name: string; text?: string; path?: string; remove?: boolean }[]): Promise<{ ok: boolean; error?: string }>;
   reveal(path: string): Promise<boolean>;
+  /** gives pictures from Fedo's own folder a place beside the document; `left` could not be copied */
+  settleImages(docPath: string, content: string): Promise<{ content: string; left: number }>;
   copyRelative(fromDir: string, toDir: string, rels: string[]): Promise<{ copied: number; missing: string[] }>;
   copyFile(path: string): Promise<boolean>;
   /** puts `content` on the clipboard as a file called `name` */
@@ -172,7 +175,8 @@ interface FedoApi {
   draftRead(id: FedoDraftId): Promise<FedoDraft | null>;
   /** those whose tab was closed: shelf.ts reads them */
   draftsClosed(): Promise<{ id: FedoDraftId; about: unknown }[]>;
-  openExternal(path: string): Promise<unknown>;
+  /** opens a file with the system's program; what may be a program or is on another computer than the document `from` is only opened when `sure` */
+  openExternal(path: string, options?: { sure?: boolean; from?: string }): Promise<'opened' | 'missing' | 'ask' | 'ask-network' | { error: string }>;
   saveImage(docPath: string | null, name: string, bytes: Uint8Array): Promise<FedoImageRef>;
   readImage(path: string): Promise<Uint8Array<ArrayBuffer>>;
   saveEditedImage(original: string, ext: string, bytes: Uint8Array): Promise<{ name: string; absolute: string }>;
@@ -190,7 +194,8 @@ interface FedoApi {
   historyMove(from: string, to: string): Promise<unknown>;
 
   getSettings(): Promise<Record<string, unknown> | null>;
-  setSettings(settings: object): Promise<unknown>;
+  changeSettings(change: import('./settings-sync.js').SettingsChange): Promise<unknown>;
+  onSettingsChanged: FedoListener<[news: Record<string, unknown>]>;
   getSession(): Promise<unknown>;
   setSession(session: unknown): Promise<unknown>;
   customThemes(): Promise<{ id: string; name: string; css: string }[]>;
@@ -232,7 +237,7 @@ interface Window {
   __fd?: unknown;
   /** legacy fallback for paste events without their own clipboard */
   clipboardData?: DataTransfer;
-  __ai?: { key?: string; reply?: (job: unknown) => string | { error: unknown }; delay?: number; fallback?: boolean };
+  __ai?: { key?: string; reply?: (job: unknown) => string | { error: unknown }; delay?: number; fallback?: boolean; cut?: 'limit' | 'closed' };
   __aiJobs?: unknown[];
   __aiCancel?: string;
   __marks?: Record<string, unknown[]>;

@@ -1,7 +1,7 @@
 // Turns what the system says about a file into something a person can act on.
 const KNOWN = {
   EBUSY: 'fileError.inUse', EPERM: 'fileError.notAllowed', EACCES: 'fileError.notAllowed', EROFS: 'fileError.notAllowed',
-  ENOSPC: 'fileError.noSpace', ENOENT: 'fileError.noFolder', ENAMETOOLONG: 'fileError.nameTooLong',
+  ENOSPC: 'fileError.noSpace', ENOENT: 'fileError.noFolder', ENAMETOOLONG: 'fileError.nameTooLong', ENOTTEXT: 'fileError.notText',
 } as const;
 
 export type FileErrorKey = (typeof KNOWN)[keyof typeof KNOWN];

@@ -313,13 +313,18 @@ interface ExportJob {
   tables?: TableSizing[];
   /** how wide each image block is on screen, in document order; 0 when it isn't known */
   imageWidths?: number[];
+  /** the whole address of a picture; the document and the PDF may be in different folders */
+  pictureAt?: (src: string) => string;
+  /** gives an HTML file's pictures their place beside it, and the page with their addresses */
+  picturesBeside?: (page: string) => Promise<string>;
 }
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [], imageWidths = [] }: ExportJob) {
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [], imageWidths = [], pictureAt, picturesBeside }: ExportJob) {
   if (!EXPORT_THEMES.some((x) => x === theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
   const doc = new DOMParser().parseFromString(`<article>${html}</article>`, 'text/html');
   captionImages(doc, imageWidths);
+  if (pictureAt && kind === 'pdf') doc.querySelectorAll('img').forEach((image) => { image.setAttribute('src', pictureAt(image.getAttribute('src') ?? '')); });
   doc.querySelectorAll(AUTO).forEach((n) => {
     const c = doc.importNode(n, true);
     c.querySelectorAll('code, pre').forEach((x) => x.remove());
@@ -357,6 +362,6 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
 <body>${doc.body.innerHTML}</body>
 </html>`;
   const dir = docPath ? docPath.replace(/[\\/][^\\/]*$/, '') : null;
-  if (kind === 'html') return window.api.exportHTML(page, (dir ? dir + '/' : '') + title + '.html', directPath);
+  if (kind === 'html') return window.api.exportHTML(await picturesBeside?.(page) ?? page, (dir ? dir + '/' : '') + title + '.html', directPath);
   return window.api.exportPDF(page, (dir ? dir + '/' : '') + title + '.pdf', dir, layout, directPath);
 }

@@ -92,6 +92,10 @@ export default {
   'ai.err.regionGemini': 'این سرویس از موقعیت شما در دسترس نیست',
   'ai.err.regionOther': 'دسترسی به این سرویس محدود است',
   'ai.err.regionText': 'با فیلترشکن دوباره امتحان کنید، یا در تنظیمات یک سرویس سازگار با OpenAI انتخاب کنید که بدون فیلترشکن کار می‌کند.',
+  'ai.err.cutMore': 'ادامه بده',
+  'ai.err.cutText': 'مدل وسط کار جواب را قطع کرد و آخرش کم است.',
+  'ai.err.cutTitle': 'این جواب ناقص است',
+  'ai.err.httpText': 'این را خود سرویس گفته است. اگر تکرار شد، مدل دیگری انتخاب کنید.',
   'ai.err.timeoutText': 'مدل دیر جواب داد. دوباره امتحان کنید.',
   'ai.err.timeoutTitle': 'زمان پاسخ تمام شد',
   'ai.err.urlText': 'نشانی باید با \u2066https://\u2069 شروع شود.',
@@ -659,6 +663,7 @@ export default {
   'file.showInFolder': 'نمایش در پوشه',
 
   // ---------- Find & Replace ----------
+  'fileError.notText': 'این فایل متنی نیست',
   'find.all': 'همه',
   'find.applyAll': 'اعمال همه',
   'find.close': 'بستن',
@@ -896,6 +901,9 @@ export default {
   'keys.translateSel': 'ترجمه‌ی متن انتخاب‌شده',
 
   // ---------- Logos / App Icon ----------
+  'link.ask.network': 'این فایل روی کامپیوتر دیگری در شبکه است. فقط اگر به نویسنده‌ی این سند اعتماد دارید بازش کنید.',
+  'link.ask.program': 'این فایل ممکن است برنامه باشد و با باز شدن اجرا شود. فقط اگر به نویسنده‌ی این سند اعتماد دارید بازش کنید.',
+  'link.ask.title': '«{name}» باز شود؟',
   'logo.changedToast': 'لوگوی برنامه عوض شد',
   'logo.currentName': 'لوگوی فعلی',
   'logo.firstRunText': 'کدام لوگو را دوست دارید؟ هر وقت خواستید از تنظیمات می‌توانید عوضش کنید.',
@@ -999,6 +1007,7 @@ export default {
   'save.nativeDialog': 'پنجره‌ی استاندارد ویندوز',
   'save.nativeDialogTip': 'ذخیره با پنجره‌ی پیش‌فرض ویندوز',
   'save.notSelected': 'انتخاب نشده',
+  'save.openInTab': 'باز در تب دیگر',
   'save.overwrite': 'جایگزین شود',
   'save.overwriteMany': 'جایگزین شوند',
   'save.overwriteText': 'جایگزین فایل قبلی شود؟ محتوای فعلی آن از بین می‌رود.',
@@ -1371,6 +1380,7 @@ export default {
   'telegram.card.sendNow': 'الان بفرست',
   'telegram.card.skipped': '{n} عکس فرستاده نشد',
   'telegram.card.skippedMissing': 'فایل روی دیسک پیدا نشد:',
+  'telegram.card.skippedUnreadable': 'فایل خوانده نشد، شاید در برنامه‌ی دیگری باز است:',
   'telegram.card.skippedSpace': 'جا نشد، حجم کل از ۲۰ مگابایت بیشتر می‌شد:',
   'telegram.card.thisDoc': 'همگام کردن این سند',
   'telegram.card.tokenText': 'ارسال متوقف است. فایل‌ها روی سیستم ذخیره شده‌اند و در صف می‌مانند.',
@@ -1492,6 +1502,11 @@ export default {
 
   // ---------- Toasts ----------
   'toast.allTextCopied': 'همه‌ی متن سند کپی شد',
+  'toast.damagedText': 'چند حرف این فایل خواندنی نیست',
+  'toast.damagedTextHint': 'با ذخیره، جای آن‌ها علامت � می‌ماند',
+  'toast.fileNotOpened': '«{name}» باز نشد',
+  'toast.oldEncoding': 'این فایل با کدگذاری {name} بود',
+  'toast.oldEncodingHint': 'با ذخیره به UTF-8 تبدیل می‌شود',
   'unsaved.back': 'تغییرات ذخیره‌نشده‌ی شما هم برگشت.',
   'unsaved.toFile': 'برگشت به نسخه‌ی فایل',
   'recent.inBoth': 'در فدو و تلگرام',
@@ -1577,6 +1592,7 @@ export default {
   'translate.insertBelow': 'درج زیر متن',
   'translate.keyMove': 'جابه‌جایی',
   'translate.keyPick': 'انتخاب',
+  'translate.losesStyle': 'با جایگزینی، ضخیم و لینک‌های وسط جمله برداشته می‌شود.',
   'translate.noLangFound': 'زبانی با «{q}» پیدا نشد',
   'translate.openInGoogle': 'باز کردن در گوگل',
   'translate.otherMeanings': 'معانی دیگر',

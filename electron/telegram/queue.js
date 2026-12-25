@@ -48,6 +48,11 @@ const MAX_BYTES = 50 * 1024 * 1024;
  * }} QueueOptions
  */
 
+/** a document whose bundle cannot be made waits by itself this many times; then it is marked, until it is saved again */
+const BUNDLE_TRIES = 5;
+/** the pictures could not be put together: nothing to do with the connection */
+class BundleError extends Error {}
+
 /** @param {string | Buffer} data */
 const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex');
 /** @param {string} path */
@@ -59,6 +64,8 @@ const nameOf = (file) => file.name ?? baseName(file.path);
 function createQueue({ state, target, readFile, bundle = () => Promise.resolve(null), changed, failed }) {
   /** @type {Map<string, number>} the earliest moment each waiting document may go */
   const due = new Map();
+  /** @type {Map<string, number>} how often a document's bundle could not be made */
+  const tries = new Map();
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {string | null} */
@@ -107,7 +114,10 @@ function createQueue({ state, target, readFile, bundle = () => Promise.resolve(n
     const md = bytes.toString('utf8');
     /** @type {import('./bundle').Bundle | null} */
     let pack;
-    try { pack = await bundle(file, md); } catch { throw new TelegramError('stopped'); }
+    try { pack = await bundle(file, md); } catch (e) {
+      if (e instanceof Error && e.message === 'closed') throw new TelegramError('stopped'); // Fedo is closing
+      throw new BundleError();
+    }
     const zip = pack?.zip;
     const name = zip ? fileName.replace(/\.[^.]+$/, '') + '.zip' : fileName;
     const hash = sha1(name + '\0' + (pack && zip ? pack.print : contentHash));
@@ -156,10 +166,12 @@ function createQueue({ state, target, readFile, bundle = () => Promise.resolve(n
         }
         // saved again meanwhile: that save still has to go
         if (file.pending === saves) { file.pending = 0; due.delete(id); }
+        tries.delete(id);
         fails = 0;
         offline = false;
       }
     } catch (e) {
+      if (e instanceof BundleError) { holdBack(id, file); return; }
       lastCall = Date.now();
       onError(e instanceof TelegramError ? e : new TelegramError('bad'), file);
     } finally {
@@ -167,6 +179,19 @@ function createQueue({ state, target, readFile, bundle = () => Promise.resolve(n
       changed();
       schedule();
     }
+  }
+
+  /** only this document waits; the others go on @param {string} id @param {SyncedFile} file */
+  function holdBack(id, file) {
+    const times = (tries.get(id) || 0) + 1;
+    if (times < BUNDLE_TRIES) {
+      tries.set(id, times);
+      due.set(id, Date.now() + BACKOFF[times - 1]);
+      return;
+    }
+    tries.delete(id);
+    file.error = 'bad';
+    file.pending = 0;
   }
 
   /**

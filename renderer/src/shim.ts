@@ -1,6 +1,9 @@
 // In-memory stand-in for the Electron bridge, used only when the UI runs in a normal browser (tests).
 import { VersionId } from './ids.js';
 
+const withPart = (value, { put, drop }) => (Array.isArray(value)
+  ? [...put.map(([, entry]) => entry), ...value]
+  : Object.fromEntries([...Object.entries(value ?? {}).filter(([id]) => !drop.includes(id)), ...put]));
 export function installShim() {
   const files = new Map();
   const hist = new Map();
@@ -35,7 +38,7 @@ export function installShim() {
     readFile: async (p) => { if (!files.has(p)) throw new Error('missing'); return { content: files.get(p).content, mtime: files.get(p).mtime }; },
     writeFile: async (p, c) => { const mtime = Date.now(); files.set(p, { content: c, mtime }); return { mtime }; },
     stat: async (p) => (files.has(p) ? { exists: true, mtime: files.get(p).mtime } : { exists: false }),
-    reveal: async () => true, copyRelative: async () => ({ copied: 0, missing: [] }), openExternal: async () => {}, openUrl: async (u) => { window.__opened = u; },
+    reveal: async () => true, copyRelative: async () => ({ copied: 0, missing: [] }), settleImages: async (_p, content) => ({ content, left: 0 }), openExternal: async () => 'opened', openUrl: async (u) => { window.__opened = u; },
     draftSave: async (id, content, about) => { drafts.set(id, { content, about }); }, draftDelete: async (id) => { drafts.delete(id); },
     draftRead: async (id) => { const d = drafts.get(id); return d ? { id, content: d.content, about: d.about, mtime: 0 } : null; },
     draftsClosed: async () => [...drafts].filter(([, { about }]) => about?.closed).map(([id, { about }]) => ({ id, about })),
@@ -59,8 +62,8 @@ export function installShim() {
     historyLabel: async (p, id, label) => { hist.get(p).find((v) => v.id === id).label = label; },
     historyDelete: async (p, id) => { hist.set(p, hist.get(p).filter((v) => v.id !== id)); },
     historyMove: async (a, b) => { if (hist.has(a)) hist.set(b, hist.get(a).slice()); },
-    getSettings: async () => settings, setSettings: async (s) => {
-      settings = JSON.parse(JSON.stringify(s));
+    getSettings: async () => settings, onSettingsChanged: on('settings-changed'), changeSettings: async ({ fill, set, entries }) => {
+      settings = JSON.parse(JSON.stringify({ ...fill, ...settings, ...set, ...Object.fromEntries(Object.entries(entries).map(([key, part]) => [key, withPart(settings[key], part)])) }));
       if (!window.__nvSettings) { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* ignore */ } }
     },
     getSession: async () => session, setSession: async (s) => { session = s; },
@@ -93,7 +96,7 @@ export function installShim() {
       const tick = () => {
         if (window.__aiCancel === id) { emit('ai-chunk', id, { cancelled: true }); return; }
         if (i < parts.length) { emit('ai-chunk', id, { delta: parts[i++] }); setTimeout(tick, ai.delay || 5); }
-        else emit('ai-chunk', id, { done: true, text: String(r), model: cfg.model, fallback: !!ai.fallback });
+        else emit('ai-chunk', id, { done: true, text: String(r), model: cfg.model, fallback: !!ai.fallback, cut: ai.cut });
       };
       setTimeout(tick, ai.delay || 5);
     },

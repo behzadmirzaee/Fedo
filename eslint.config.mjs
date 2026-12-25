@@ -21,6 +21,8 @@ export default defineConfig([
   // a preload script that draws on a canvas
   { files: ['electron/telegram/shrink-preload.js'], languageOptions: { globals: globals.browser } },
   { files: ['*.mjs'], languageOptions: { globals: globals.node } },
+  // tests run in Node, with functions that run in the page
+  { files: ['tests/**/*.mjs'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 
   {
     plugins: { 'import-x': importX },

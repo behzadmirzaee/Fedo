@@ -1,6 +1,6 @@
 import { TRANSLATE_ICON } from './translate.js';
 // Right-click menu for the editor, with full table tools (Typora-style)
-import { callCommand, insert } from '@milkdown/kit/utils';
+import { callCommand } from '@milkdown/kit/utils';
 import { editorViewCtx, serializerCtx, schemaCtx } from '@milkdown/kit/core';
 import {
   toggleStrongCommand, toggleEmphasisCommand, toggleInlineCodeCommand, toggleLinkCommand,
@@ -15,6 +15,7 @@ import {
 } from '@milkdown/kit/prose/tables';
 import { askColors } from './color-dialog.js';
 import { modal } from './dialog.js';
+import { linkAddress } from './web-address.js';
 import { toast } from './toast.js';
 import { showMenu, closeMenu, menuOpen, ICON, fa } from './ui.js';
 import { emojiPanel, SMILE_ICON } from './emoji.js';
@@ -151,11 +152,13 @@ export function handleTableKey(crepe, e) {
 }
 
 async function askLink(crepe) {
-  const href = await modal({ title: tr('context.link.title'), input: { label: tr('context.link.url'), value: 'https://', dir: 'ltr' }, buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.add'), primary: true }] });
+  const typed = await modal({ title: tr('context.link.title'), input: { label: tr('context.link.url'), value: 'https://', dir: 'ltr' }, buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('common.add'), primary: true }] });
+  const href = linkAddress(typed ?? '');
   if (!href) return;
   const v = view(crepe);
   if (v.state.selection.empty) {
-    crepe.editor.action(insert(`[${href}](${href})`, true));
+    const { schema, tr: change } = v.state;
+    v.dispatch(change.replaceSelectionWith(schema.text(typed.trim().replace(/^https?:\/\/(?=https?:|mailto:)/i, ''), [schema.marks.link.create({ href })]), false));
   } else {
     crepe.editor.action(callCommand(toggleLinkCommand.key, { href }));
   }

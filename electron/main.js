@@ -5,9 +5,16 @@ const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
 const { followDisplay } = require('./taskbar-display');
-const { keyFor, hasOwnName } = require('./doc-key');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
+const { openFile } = require('./open-file');
+const { readText } = require('./text-file');
+const { setupSettings } = require('./settings-store');
+const { setupHistory } = require('./history');
+const { setupWatching } = require('./watch-files');
+const { writeDocument } = require('./write-file');
+const { keepAnswering } = require('./page-crash');
+const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
 
@@ -183,10 +190,13 @@ function createWindow(opts = {}) {
   });
   win.webContents.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
 
+  const page = keepAnswering({ win, dialog, isEnglish: isEnUi, isQuitting: () => quitting, lost: () => { st.lost = true; } });
   win.on('close', (e) => {
     if (st.forceClose) return;
+    if (page.isGone()) { st.lost = true; return; }
     e.preventDefault();
     win.webContents.send('request-close');
+    page.checkAnswering();
   });
   // remember where the window is, so it comes back in the same place
   const moved = () => { if (winSessions.has(win.id)) writeSessionSoon(); };
@@ -237,11 +247,14 @@ function createWindow(opts = {}) {
   // Windows is shutting down or restarting: every window is closing, none of them "by hand"
   win.on('query-session-end', () => markQuitting());
   win.on('session-end', () => markQuitting());
+  const pageId = win.webContents.id;
   win.on('closed', () => {
     windows.delete(win.id);
+    watching.release(pageId);
     if (!windows.size && telegram) telegram.lastWindowClosed();
-    // closed by hand while other windows stay open: it is not brought back next time
-    if (!quitting && windows.size > 0 && winSessions.delete(win.id)) writeSession();
+    // closed by hand while other windows stay open: it is not brought back next time. One whose page was gone could not
+    // put its documents away, so it is.
+    if (!quitting && !st.lost && windows.size > 0 && winSessions.delete(win.id)) writeSession();
     if (mainId === win.id) {
       // another window takes over as the main one
       const next = [...windows.values()][0];
@@ -653,13 +666,13 @@ ipcMain.handle('file:save-dialog', async (e, suggested) => {
   return r.canceled ? null : r.filePath;
 });
 ipcMain.handle('file:read', async (_e, p) => {
-  const content = await fsp.readFile(p, 'utf8');
+  const text = readText(await fsp.readFile(p));
   const st = await fsp.stat(p);
-  return { content, mtime: st.mtimeMs };
+  return { ...text, mtime: st.mtimeMs };
 });
 ipcMain.handle('file:write', async (_e, p, content) => {
   await fsp.mkdir(path.dirname(p), { recursive: true });
-  await fsp.writeFile(p, content, 'utf8');
+  await writeDocument(p, content);
   const st = await fsp.stat(p);
   return { mtime: st.mtimeMs };
 });
@@ -720,14 +733,21 @@ ipcMain.handle('file:copy-relative', async (_e, fromDir, toDir, rels) => {
     const src = path.resolve(fromDir, rel), dst = path.resolve(toDir, rel);
     if (!dst.startsWith(root + path.sep)) continue; // never outside the new folder (../ paths)
     try {
-      if (!fs.existsSync(src)) { missing.push(rel); continue; }
       if (fs.existsSync(dst)) continue;
+      if (!fs.existsSync(src)) { missing.push(rel); continue; }
       await fsp.mkdir(path.dirname(dst), { recursive: true });
       await fsp.copyFile(src, dst);
       copied++;
     } catch { missing.push(rel); }
   }
   return { copied, missing };
+});
+// a picture pasted before the document had a file waits in Fedo's own folder. On saving it gets a copy in assets/ beside
+// the document, and the text points there. The first one stays: drafts, history and closed tabs may still show it.
+ipcMain.handle('file:settle-images', async (_e, docPath, md) => {
+  const store = path.join(userDir(), 'images');
+  const content = await settle(String(md), { images: [], store, folder: path.dirname(docPath) }).catch(() => String(md));
+  return { content, left: [...picturesOf(content, null).keys()].filter((file) => path.dirname(file) === store).length };
 });
 // selection translator: Google Translate's public endpoint (no key). Runs here, not in the page, so the
 // request uses Electron's network stack and with it the system proxy / VPN.
@@ -805,7 +825,7 @@ async function tidyCopies() {
   }
 }
 void app.whenReady().then(tidyCopies);
-ipcMain.handle('file:open-external', (_e, p) => shell.openPath(p));
+ipcMain.handle('file:open-external', (_e, p, options) => openFile(shell, p, options));
 
 // pasted / dropped images are saved next to the document in ./assets
 ipcMain.handle('file:save-image', async (_e, docPath, name, bytes) => {
@@ -866,26 +886,7 @@ async function walk(dir, depth) {
 }
 ipcMain.handle('file:tree', async (_e, dir) => walk(dir, 6));
 
-// external change watching
-const watchers = new Map(); // path -> { w, users: Set<webContents id> }
-ipcMain.handle('file:watch', (e, p) => {
-  const cur = watchers.get(p);
-  if (cur) { cur.users.add(e.sender.id); return; }
-  try {
-    let t = null;
-    const w = fs.watch(p, () => {
-      clearTimeout(t);
-      t = setTimeout(() => { for (const st of windows.values()) if (!st.win.isDestroyed()) st.win.webContents.send('file-changed', p); }, 300);
-    });
-    watchers.set(p, { w, users: new Set([e.sender.id]) });
-  } catch {}
-});
-ipcMain.handle('file:unwatch', (e, p) => {
-  const cur = watchers.get(p);
-  if (!cur) return;
-  cur.users.delete(e.sender.id);
-  if (!cur.users.size) { cur.w.close(); watchers.delete(p); }
-});
+const watching = setupWatching({ ipcMain, changed: (file) => { for (const { win } of windows.values()) if (!win.isDestroyed()) win.webContents.send('file-changed', file); } });
 
 // ---------- Fedora (AI assistant) ----------
 require('./ai').setup({ ipcMain, net, safeStorage, app });
@@ -901,74 +902,10 @@ function startTelegram() {
   });
 }
 
-// ---------- IPC: version history ----------
-// layout: userData/history/<key>/index.json + <id>.md
-const MAX_VERSIONS = 300;
-async function histIndex(p) {
-  const dir = path.join(historyRoot(), keyFor(p));
-  const idx = await readJSON(path.join(dir, 'index.json'), { path: p, versions: [] });
-  return { dir, idx };
-}
-ipcMain.handle('history:list', async (_e, p) => {
-  const { idx } = await histIndex(p);
-  return idx.versions.slice().reverse();
-});
-ipcMain.handle('history:add', async (_e, p, content, kind, label) => {
-  const { dir, idx } = await histIndex(p);
-  const hash = crypto.createHash('sha1').update(content).digest('hex');
-  const last = idx.versions[idx.versions.length - 1];
-  if (last && last.hash === hash) {
-    if (label && !last.label) { last.label = label; await writeJSON(path.join(dir, 'index.json'), idx); }
-    return { skipped: true, id: last.id };
-  }
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  await fsp.mkdir(dir, { recursive: true });
-  await fsp.writeFile(path.join(dir, id + '.md'), content, 'utf8');
-  idx.path = p;
-  idx.versions.push({ id, time: Date.now(), kind, label: label || '', size: content.length, hash });
-  // prune oldest unlabeled versions
-  while (idx.versions.length > MAX_VERSIONS) {
-    const i = idx.versions.findIndex((v) => !v.label);
-    if (i < 0) break;
-    const [old] = idx.versions.splice(i, 1);
-    fsp.unlink(path.join(dir, old.id + '.md')).catch(() => {});
-  }
-  await writeJSON(path.join(dir, 'index.json'), idx);
-  return { id };
-});
-ipcMain.handle('history:read', async (_e, p, id) => {
-  const { dir } = await histIndex(p);
-  return fsp.readFile(path.join(dir, id + '.md'), 'utf8');
-});
-ipcMain.handle('history:label', async (_e, p, id, label) => {
-  const { dir, idx } = await histIndex(p);
-  const v = idx.versions.find((x) => x.id === id);
-  if (v) { v.label = label; await writeJSON(path.join(dir, 'index.json'), idx); }
-});
-ipcMain.handle('history:delete', async (_e, p, id) => {
-  const { dir, idx } = await histIndex(p);
-  idx.versions = idx.versions.filter((x) => x.id !== id);
-  await writeJSON(path.join(dir, 'index.json'), idx);
-  fsp.unlink(path.join(dir, id + '.md')).catch(() => {});
-});
-// keep history when a file is renamed via "save as", and when a document that had no file gets one
-ipcMain.handle('history:move', async (_e, from, to) => {
-  const a = path.join(historyRoot(), keyFor(from));
-  const b = path.join(historyRoot(), keyFor(to));
-  if (a === b || !fs.existsSync(a)) return;
-  const own = hasOwnName(from); // nobody else needs what is kept under its own name
-  const known = await readJSON(path.join(b, 'index.json'), null);
-  if (known && !own) return;
-  await fsp.cp(a, b, { recursive: true, filter: (file) => !known || path.basename(file) !== 'index.json' });
-  const moved = await readJSON(path.join(a, 'index.json'), { versions: [] });
-  const versions = [...(known ? known.versions : []), ...moved.versions].sort((x, y) => x.time - y.time);
-  await writeJSON(path.join(b, 'index.json'), { path: to, versions });
-  if (own) await fsp.rm(a, { recursive: true, force: true });
-});
+setupHistory({ ipcMain, root: historyRoot, readJSON, writeJSON });
 
 // ---------- IPC: settings, session, themes ----------
-ipcMain.handle('settings:get', () => readJSON(settingsFile(), {}));
-ipcMain.handle('settings:set', (_e, s) => writeJSON(settingsFile(), s));
+setupSettings({ ipcMain, windows: () => BrowserWindow.getAllWindows(), read: (otherwise) => readJSON(settingsFile(), otherwise), write: (settings) => writeJSON(settingsFile(), settings) });
 ipcMain.handle('app:reload-windows', (e) => {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed() && w.webContents !== e.sender) w.webContents.send('ui-lang-changed');

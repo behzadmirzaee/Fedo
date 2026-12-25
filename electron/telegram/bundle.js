@@ -19,7 +19,7 @@ const UNPACKED_MAX = 64 * 1024 * 1024;
 /**
  * @typedef {import('./shrink').Copy} Copy
  * @typedef {{ name: string, raw: string, small: boolean }} PackedImage `raw` is its address in the document, `small` a reduced copy
- * @typedef {{ name: string, why: 'missing' | 'space' }} SkippedImage
+ * @typedef {{ name: string, why: 'missing' | 'unreadable' | 'space' }} SkippedImage
  * @typedef {{ zip: Uint8Array<ArrayBuffer> | null, print: string, images: PackedImage[], skipped: SkippedImage[] }} Bundle
  *   `zip` is null when no picture could go along; `print` changes with anything inside
  */
@@ -67,7 +67,14 @@ async function pack({ md, name, folder, shrink }) {
   let images = [];
   for (const [file, raw] of pictures) {
     if (!await isFile(file)) { skipped.push({ name: path.basename(file), why: 'missing' }); continue; }
-    const copy = await shrink(file);
+    /** @type {Copy} */
+    let copy;
+    try { copy = await shrink(file); } catch (e) {
+      // the system's own errors have a code: the file is locked, not allowed, or only in the cloud. Anything else ends the work.
+      if (!(e instanceof Error && 'code' in e)) throw e;
+      skipped.push({ name: path.basename(file), why: 'unreadable' });
+      continue;
+    }
     const stem = path.parse(file).name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'image';
     const free = freeName(stem + copy.ext, (x) => images.some((im) => im.name.toLowerCase() === (FOLDER + x).toLowerCase()));
     images.push({ name: FOLDER + free, raw, small: copy.small, file, bytes: copy.bytes });

@@ -5,6 +5,7 @@ import { fileName, fileRow, messageCard, messageRow, rowChip, rowEnd } from './f
 import { t as tr } from './i18n.js';
 import { BECOMES_ICON } from './message-icons.js';
 import type { ElementChild } from './ui.js';
+import type { TextChange } from './text-fixes.js';
 import { ICON, basename, dirname, el, fa, faClock, faDayRel, kbd } from './ui.js';
 
 /** a document as the questions name it */
@@ -46,18 +47,24 @@ export const askMineOrNew = (name: string, savedAt: number): Promise<boolean | n
     messageRow({ icon: ICON.refresh, name: tr('dialog.external.new'), sub: tr('dialog.external.newHint'), end: savedAt ? rowEnd(faClock(savedAt)) : null })),
   buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
 });
-/** true: the files that are there already are replaced */
-export function askOverwrite(paths: string[]): Promise<boolean | null> {
+/** true: the files that are there already are replaced; `isOpen` says which have a tab of their own, which goes then */
+export function askOverwrite(paths: string[], isOpen: (path: string) => boolean): Promise<boolean | null> {
   const [first = ''] = paths;
   const many = paths.length > 1;
   const kindOf = (path: string): string => (/\.([^.\\/]+)$/.exec(path)?.[1] ?? '').toUpperCase();
+  const openChip = (path: string): ElementChild => (isOpen(path) ? rowChip(tr('save.openInTab')) : null);
   return modal<boolean | null>({
     title: many ? tr('save.existsMany', { n: fa(paths.length) }) : tr('save.existsOne'),
     text: tr(many ? 'save.overwriteManyText' : 'save.overwriteText'),
-    body: many ? messageCard(...paths.map((path) => messageRow({ icon: ICON.file, name: fileName(basename(path)), sub: kindOf(path) }))) : messageCard(fileRow(basename(first), dirname(first))),
+    body: many ? messageCard(...paths.map((path) => messageRow({ icon: ICON.file, name: fileName(basename(path)), sub: kindOf(path), end: openChip(path) }))) : messageCard(fileRow(basename(first), dirname(first), openChip(first))),
     buttons: [{ label: tr('save.chooseOtherName'), value: false }, { label: tr(many ? 'save.overwriteMany' : 'save.overwrite'), value: true, danger: true }],
   });
 }
+/** a link leads to a file that may be a program, or to another computer */
+export const askOpenFile = (path: string, onNetwork: boolean): Promise<'open' | 'folder' | null> => modal<'open' | 'folder' | null>({
+  title: tr('link.ask.title', { name: basename(path) }), text: tr(onNetwork ? 'link.ask.network' : 'link.ask.program'), body: messageCard(fileRow(basename(path), dirname(path))),
+  buttons: [{ label: tr('common.open'), value: 'open', danger: true, aside: true }, cancel(null), ...(onNetwork ? [] : [{ label: tr('file.showInFolder'), value: 'folder' as const, primary: true }])],
+});
 /** the new list, or null to leave it as it was; `standard` is what the reset button brings back */
 export async function askNamePresets(now: readonly string[], standard: readonly string[]): Promise<string[] | null> {
   const list = el('textarea', { class: 'dialog-input', dir: 'auto', rows: 7, spellcheck: 'false', 'aria-label': tr('save.presetsTitle') });
@@ -70,9 +77,8 @@ export async function askNamePresets(now: readonly string[], standard: readonly 
 
 // ---------- find and replace ----------
 const word = (text: string, gone = false): HTMLElement => el('span', { class: 'msg-word' + (gone ? ' gone' : ''), dir: 'auto' }, text);
-const becomes = (from: string, to: string): HTMLElement => messageCard(to
-  ? el('div', { class: 'msg-row words' }, word(from), el('span', { class: 'ic', html: BECOMES_ICON }), word(to))
-  : el('div', { class: 'msg-row words' }, word(from, true)));
+const becomesRow = (from: string, to: string): HTMLElement => el('div', { class: 'msg-row words' }, ...(to ? [word(from), el('span', { class: 'ic', html: BECOMES_ICON }), word(to)] : [word(from, true)]));
+const becomes = (from: string, to: string): HTMLElement => messageCard(becomesRow(from, to));
 const applyButtons = (label: string, danger: boolean): DialogButton<boolean>[] => [cancel(false), { label, value: true, primary: !danger, danger }];
 
 export interface Replacement {
@@ -96,11 +102,10 @@ export function askReplaceAll({ from, to, docs, locked }: Replacement): Promise<
   const [before = '', after = ''] = tr('find.undoPerDoc').split('{key}');
   return modal({ title: tr(to ? 'find.replaceAllDocsTitle' : 'find.deleteAllDocsTitle', { n: total, d: fa(docs.length) }), text: [before, kbd('Ctrl+Z'), after], body: [becomes(from, to), list], buttons });
 }
-/** a sample like «خانهٔ ← خانه» is drawn as what becomes what; any other says what is left alone */
-export function askPreset(count: number, { label, sample }: { label: string; sample: string }): Promise<boolean> {
-  const [from = '', to, ...more] = sample.split(/\s[←→]\s/);
-  const pair = to !== undefined && !more.length ? becomes(from, to) : null;
-  return modal({ title: tr('find.fixTitle', { n: fa(count) }), text: pair ? label : tr('find.presetText', { label, sample }), body: pair ?? [], buttons: applyButtons(tr('find.applyAll'), false) });
+/** `changes`: the first of what would change in the document */
+export function askPreset(count: number, { label, sample }: { label: string; sample: string }, changes: readonly TextChange[]): Promise<boolean> {
+  const isPair = sample.split(/\s[←→]\s/).length === 2;
+  return modal({ title: tr('find.fixTitle', { n: fa(count) }), text: isPair ? label : tr('find.presetText', { label, sample }), body: messageCard(...changes.map(({ from, to }) => becomesRow(from, to))), buttons: applyButtons(tr('find.applyAll'), false) });
 }
 
 // ---------- versions ----------

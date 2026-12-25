@@ -284,6 +284,31 @@ index 04e3d5e..7b75622 100644
            }
          );
        }
+diff --git a/node_modules/@milkdown/components/lib/list-item-block/index.js b/node_modules/@milkdown/components/lib/list-item-block/index.js
+index d1926c0..3b767a6 100644
+--- a/node_modules/@milkdown/components/lib/list-item-block/index.js
++++ b/node_modules/@milkdown/components/lib/list-item-block/index.js
+@@ -199,6 +199,11 @@ function scheduleRestore(view, item, capture) {
+         if (capture2.anchor <= docSize && capture2.head <= docSize) last = capture2;
+       }
+       if (!last) return;
++      // a letter typed since then has moved the caret: going back would put the next letters before it
++      if (last.doc !== state.doc) {
++        view.dispatch(state.tr.setSelection(state.selection));
++        return;
++      }
+       const anchorPos = state.doc.resolve(last.anchor);
+       const headPos = state.doc.resolve(last.head);
+       const selection = TextSelection.between(anchorPos, headPos);
+@@ -244,7 +249,7 @@ const listItemBlockView = $view(
+         mountedDiv = div;
+         const { anchor, head } = view.state.selection;
+         div.appendChild(contentDOM);
+-        scheduleRestore(view, dom, { anchor, head });
++        scheduleRestore(view, dom, { anchor, head, doc: view.state.doc });
+       };
+       const app = createApp(ListItem, {
+         label,
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
 index 5ecaaae..376242f 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js

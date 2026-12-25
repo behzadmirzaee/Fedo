@@ -1,6 +1,7 @@
 // Built-in extensions "translator" and "Google search" for the selection toolbar.
 // The translator card opens under the selection on request only (button or Alt+T); its main job is to show
 // the meaning, so the language pickers and the actions (copy, replace, insert below) stay quiet.
+import { isMostlyPersian, linesOf, marksOf, piecesOf, translateAll } from './translate-pieces.js';
 import { notice } from './notice.js';
 import { retryAction } from './toast.js';
 import { el, ICON } from './ui.js';
@@ -40,7 +41,6 @@ export const langName = (code) => {
   const map = getLang() === 'en' ? NAME_EN : NAME_FA;
   return map[code] || map[String(code).split('-')[0]] || code;
 };
-const PERSIAN = /[؀-ۿ]/;
 /** Same rule as the document: any Persian/Arabic/Hebrew letter → right-to-left, otherwise left-to-right.
  *  A tab with a forced direction ('rtl' / 'ltr') puts every line on that side; words keep their order. */
 function placeText(node, align) {
@@ -71,7 +71,7 @@ export function closeTranslate() {
 export const translateOpen = () => !!card;
 
 /**
- * opts: { view, text, from, to (selection range), settings, setSettings(patch), api, toast, guard() → true when
+ * opts: { view, text, ranges (of the selection), settings, setSettings(patch), api, toast, guard() → true when
  *         editing is not allowed, readOnly() → true in safe mode (replace / insert stay dimmed),
  *         anchor (toolbar button, for toggling) }
  */
@@ -81,13 +81,17 @@ export function openTranslate(opts) {
   const { view, settings, setSettings, api, toast } = opts;
   const text = String(opts.text || '').trim();
   if (!text) return;
-  const doc0 = view.state.doc;
-  const range = { from: opts.from, to: opts.to };
+  const pieces = piecesOf(view.state.doc, opts.ranges);
+  if (!pieces.length) return;
+  const range = { from: opts.ranges[0].from, to: opts.ranges.at(-1).to };
+  const written = isMostlyPersian(pieces.map((piece) => piece.text)) ? 'fa' : 'en';
+  /** bold words or a link inside a sentence have no known place in its translation */
+  const losesStyle = pieces.some((piece) => marksOf(view.state.doc, piece).mixed);
   const st = {
     sl: 'auto',
-    tl: settings.trTo && settings.trTo !== 'auto' ? settings.trTo : (PERSIAN.test(text) ? 'en' : 'fa'),
+    tl: settings.trTo && settings.trTo !== 'auto' ? settings.trTo : (written === 'fa' ? 'en' : 'fa'),
     detected: null,
-    result: null, // { text, alts }
+    result: null, // { text, texts (one for each piece), alts }
     state: 'loading', // loading | done | err
     menu: '', // '' | 'from' | 'to'
     seq: 0,
@@ -130,7 +134,7 @@ export function openTranslate(opts) {
     });
     return b;
   };
-  const srcLang = () => (st.sl === 'auto' ? st.detected || (PERSIAN.test(text) ? 'fa' : 'en') : st.sl);
+  const srcLang = () => (st.sl === 'auto' ? st.detected || written : st.sl);
   const srcRow = el('div', { class: 'tr-row' }, src, listenBtn(() => text, srcLang));
   const body = el('div', { class: 'tr-body' });
   const gt = el('button', { class: 'tr-gt', title: t('translate.openInGoogle') }, el('span', {}, 'Google Translate'), el('span', { class: 'ic', html: I.ext }));
@@ -179,9 +183,10 @@ export function openTranslate(opts) {
     if (chips.length) body.append(el('div', { class: 'tr-alts' }, el('span', { class: 'h' }, t('translate.otherMeanings')), chips));
     acts.append(
       qa(ICON.copy, t('common.copy'), (b) => copyText(r.text, b)),
-      qa(I.replace, t('translate.replace'), () => replace(r.text)),
-      qa(I.below, t('translate.insertBelow'), () => insertBelow(r.text)),
+      qa(I.replace, t('translate.replace'), () => replace(r.texts)),
+      qa(I.below, t('translate.insertBelow'), () => insertBelow(r.texts)),
     );
+    if (losesStyle && !(opts.readOnly && opts.readOnly())) body.append(el('div', { class: 'tr-note' }, t('translate.losesStyle')));
     if (opts.readOnly && opts.readOnly()) {
       for (const b of [...acts.children].slice(1)) {
         b.classList.add('off');
@@ -199,27 +204,35 @@ export function openTranslate(opts) {
     clearTimeout(b._t);
     b._t = setTimeout(() => { b.classList.remove('ok'); b.replaceChildren(...old); }, 1500);
   };
-  const stillThere = () => {
-    const d = view.state.doc;
-    if (d === doc0) return true;
-    try { return d.textBetween(range.from, range.to, ' ', ' ').trim() === text; } catch { return false; }
+  /** the pieces where they are now; null when the text is not the one that was translated */
+  const piecesNow = () => {
+    try {
+      const now = piecesOf(view.state.doc, opts.ranges);
+      if (now.length === pieces.length && now.every((piece, i) => piece.text === pieces[i].text)) return now;
+    } catch { /* the document became shorter */ }
+    toast(t('translate.selectionChanged'), 'warn');
+    return null;
   };
-  const replace = (s) => {
+  const replace = (texts: string[]) => {
     if (opts.guard && opts.guard()) return;
-    if (!stillThere()) { toast(t('translate.selectionChanged'), 'warn'); return; }
-    const tr = view.state.tr.insertText(s, range.from, range.to);
+    const now = piecesNow();
+    if (!now) return;
+    const { schema, tr } = view.state;
+    // from the end, so the places before it stay right
+    for (let i = now.length - 1; i >= 0; i--) tr.replaceWith(now[i].from, now[i].to, schema.text(texts[i], marksOf(view.state.doc, now[i]).all));
     view.dispatch(tr.scrollIntoView());
     closeTranslate();
     view.focus();
   };
-  const insertBelow = (s) => {
+  const insertBelow = (texts: string[]) => {
     if (opts.guard && opts.guard()) return;
-    if (!stillThere()) { toast(t('translate.selectionChanged'), 'warn'); return; }
+    const now = piecesNow();
+    if (!now) return;
     const { state } = view;
     const $to = state.doc.resolve(Math.min(range.to, state.doc.content.size));
     const at = $to.depth >= 1 ? $to.after(1) : state.doc.content.size;
-    const para = state.schema.nodes.paragraph.create(null, state.schema.text(s));
-    view.dispatch(state.tr.insert(at, para).scrollIntoView());
+    const { paragraph } = state.schema.nodes;
+    view.dispatch(state.tr.insert(at, linesOf(now, texts).map((line) => paragraph.create(null, state.schema.text(line)))).scrollIntoView());
     closeTranslate();
     view.focus();
   };
@@ -311,6 +324,12 @@ export function openTranslate(opts) {
   };
 
   // ---- translating ----
+  /** auto target: a Persian text that came back as itself goes to English instead */
+  const wrongWay = (found) => {
+    if (st.sl !== 'auto' || !found) return false;
+    st.detected = found;
+    return found === st.tl && (!settings.trTo || settings.trTo === 'auto');
+  };
   const run = async () => {
     const my = ++st.seq;
     st.state = 'loading';
@@ -320,25 +339,30 @@ export function openTranslate(opts) {
     try {
       // Google's free endpoint reads a capitalised word as a name («Seismic» → «سیسمونی»): short selections go
       // in lower case, and the capitalised reading, when it differs, is offered as «به‌عنوان نام»
-      const low = lowerShort(text);
+      const low = pieces.length === 1 ? lowerShort(pieces[0].text) : null;
       if (low) {
-        const [a, b] = await Promise.all([api.translate(low, st.sl, st.tl), api.translate(text, st.sl, st.tl).catch(() => null)]);
-        r = a;
+        const [a, b] = await Promise.all([api.translate(low, st.sl, st.tl), api.translate(pieces[0].text, st.sl, st.tl).catch(() => null)]);
+        r = { ...a, texts: [a.text] };
         if (b && b.ok && a && a.ok && b.text.trim() !== a.text.trim()) asName = b.text.trim();
-      } else r = await api.translate(text.slice(0, MAX), st.sl, st.tl);
+      } else {
+        const { sl, tl } = st;
+        r = await translateAll(pieces.map((piece) => piece.text), {
+          ask: (part) => api.translate(part, sl, tl),
+          goOn: (found) => my === st.seq && card === self && !wrongWay(found),
+          max: MAX,
+          target: tl,
+        });
+      }
     } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
     if (my !== st.seq || card !== self) return;
-    if (r && r.ok) {
+    if (!r || (r.ok && wrongWay(r.src))) { st.tl = st.tl === 'fa' ? 'en' : 'fa'; run(); return; }
+    if (r.ok) {
       st.state = 'done';
-      st.result = { text: r.text, alts: r.alts || [], asName };
-      if (st.sl === 'auto' && r.src) {
-        st.detected = r.src;
-        // auto target: a Persian text that came back as itself goes to English instead
-        if (r.src === st.tl && (!settings.trTo || settings.trTo === 'auto')) { st.tl = r.src === 'fa' ? 'en' : 'fa'; run(); return; }
-      }
+      st.result = { text: linesOf(pieces, r.texts).join('\n'), texts: r.texts, alts: pieces.length === 1 ? r.alts || [] : [], asName };
+      if (st.sl === 'auto' && r.src) st.detected = r.src;
     } else {
       st.state = 'err';
-      st.err = r && r.offline ? t('translate.connErrHint') : null;
+      st.err = r.offline ? t('translate.connErrHint') : null;
     }
     paintHead(); paintBody(); place();
   };
@@ -361,7 +385,7 @@ export function openTranslate(opts) {
   };
 
   swapBtn.addEventListener('click', () => {
-    const from = st.sl === 'auto' ? (st.detected || (PERSIAN.test(text) ? 'fa' : 'en')) : st.sl;
+    const from = st.sl === 'auto' ? (st.detected || written) : st.sl;
     st.sl = st.tl; st.tl = from;
     closeMenu(); run();
   });

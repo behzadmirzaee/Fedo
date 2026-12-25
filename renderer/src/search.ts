@@ -5,6 +5,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { StateField, StateEffect } from '@codemirror/state';
 import { EditorView, Decoration as CMDeco } from '@codemirror/view';
 import { t } from './i18n.js';
+import { LATIN_NUMBER, SPACE_BEFORE_SIGN, changeInWords, persianNumber } from './text-fixes.js';
 
 const MAX_MATCHES = 20000;
 const DIGIT_OF = (d) => { const c = d.charCodeAt(0); return c >= 0x06F0 ? c - 0x06F0 : c >= 0x0660 ? c - 0x0660 : c - 48; };
@@ -169,6 +170,19 @@ export function pmCollectEdits(view, rule) {
   });
   return edits;
 }
+/** the first few different changes, with the words around them */
+export function pmSamples(view, edits, most = 3) {
+  const samples = new Map();
+  for (const { from, to, text } of edits) {
+    const $from = view.state.doc.resolve(from);
+    const inBlock = $from.parent.textBetween(0, $from.parent.content.size, null, '\uFFFC');
+    const at = $from.parentOffset;
+    const change = changeInWords(inBlock, at, at + to - from, text);
+    samples.set(change.from, change);
+    if (samples.size === most) break;
+  }
+  return [...samples.values()];
+}
 export function pmApplyEdits(view, edits) {
   const tr = view.state.tr;
   for (let i = edits.length - 1; i >= 0; i--) {
@@ -277,8 +291,7 @@ export const PRESETS = [
   {
     id: 'digits-fa', get label() { return t('find.preset.digitsFa'); }, get sample() { return t('find.preset.digitsFaSample'); },
     rule: {
-      regex: /(?<![A-Za-z0-9_./:#@-])[0-9]+(?:[.,][0-9]+)*(?![A-Za-z0-9_/@-])/g,
-      replace: (m) => m[0].replace(/[0-9]/g, (d) => FA_DIGITS[d]).replace(/\./g, '٫'),
+      regex: LATIN_NUMBER, replace: (m) => persianNumber(m[0]),
       when: isPersian,
     },
   },
@@ -292,7 +305,7 @@ export const PRESETS = [
   },
   {
     id: 'space-before-punct', get label() { return t('find.preset.spaceBeforePunct'); }, get sample() { return t('find.preset.spaceBeforePunctSample'); },
-    rule: { regex: / +(?=[،؛.:!؟?])/g, replace: () => '', when: (t) => RTL.test(t) },
+    rule: { regex: SPACE_BEFORE_SIGN, replace: () => '', when: (t) => RTL.test(t) },
   },
   { id: 'find-emdash', get label() { return t('find.preset.emDash'); }, get sample() { return t('find.preset.emDashSample'); }, find: '\u2014', get name() { return t('find.preset.emDashName'); } },
 ];

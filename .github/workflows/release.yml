@@ -3,6 +3,7 @@
 #    version exists yet, one is built and published (the tag vX.Y.Z is created too);
 #  - push a tag such as v2.4.0.
 # The Windows installer and latest.yml (read by the app's updater) are attached.
+# Nothing is published before the checks and tests of check.yml have passed.
 name: Release
 
 on:
@@ -14,8 +15,10 @@ permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.ver.outputs.new }}
     steps:
       - uses: actions/checkout@v4
       - name: Is this version new?
@@ -31,15 +34,23 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
+
+  check:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/check.yml
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: steps.ver.outputs.new == 'true'
         with:
           node-version: 22
           cache: npm
-      - if: steps.ver.outputs.new == 'true'
-        run: npm ci
-      - if: steps.ver.outputs.new == 'true'
-        run: npm run release:win
+      - run: npm ci
+      - run: npm run release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

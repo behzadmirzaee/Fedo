@@ -30,6 +30,8 @@ const OPENING = /^\uFEFF?---[ \t]*$/;
 const CLOSING = /^(?:---|\.\.\.)[ \t]*$/;
 const KEY = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .\u200c-]*$/u;
 const KEY_LINE = /^([\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .\u200c-]*?)[ \t]*:(?:[ \t]+(.*))?$/u;
+/** a key Fedo keeps but does not edit: quoted, or with characters such as : / $ @; an address is no key */
+const OTHER_KEY_LINE = /^(?!\w+:\/\/)("[^"]+"|'[^']+'|[$@]?[\p{L}\p{N}_][^\s:]*(?::[^\s:]+)*)[ \t]*:(?:[ \t]+(.*))?$/u;
 const NESTED_LINE = /^(?:[ \t]+\S|-(?:[ \t]|$))/;
 const LIST_ITEM = /^([ \t]*-[ \t]+)(.*)$/;
 const COMMENT_LINE = /^#/;
@@ -37,8 +39,21 @@ const BLANK_LINE = /^[ \t]*$/;
 const LIST_SEPARATOR = /[,،]/;
 const PLAIN_UNSAFE_START = /^[-?:,[\]{}#&*!|>'"%@`]/;
 
+interface KeyLine {
+  readonly key: string;
+  readonly raw: string;
+  readonly known: boolean;
+}
+
+function readKeyLine(line: string): KeyLine | null {
+  const known = KEY_LINE.exec(line);
+  const m = known ?? OTHER_KEY_LINE.exec(line);
+  if (!m?.[1]) return null;
+  return { key: known ? m[1] : m[1].replace(/^(["'])(.*)\1$/, '$2'), raw: m[2] ?? '', known: known != null };
+}
+
 function isYamlLine(line: string): boolean {
-  return BLANK_LINE.test(line) || KEY_LINE.test(line) || NESTED_LINE.test(line) || COMMENT_LINE.test(line);
+  return BLANK_LINE.test(line) || readKeyLine(line) != null || NESTED_LINE.test(line) || COMMENT_LINE.test(line);
 }
 
 /** Lines with their own line endings, so joining them gives the text back exactly */
@@ -50,13 +65,14 @@ const stripEol = (line: string): string => line.replace(/\r?\n$/, '');
 
 /**
  * Front matter counts only when `---` is the very first line, a closing `---` or `...` follows,
- * and every line between them is `key: value` YAML that starts with a key. Anything else is body.
+ * and every line between them is `key: value` YAML that starts with a key, after comments if there are any.
+ * Nothing at all between them counts too. Anything else is body.
  */
 export function splitFrontMatter(text: string): FrontMatterSplit {
   const none = { frontMatter: '', body: text };
   const lines = linesWithEnds(text);
-  const first = lines[0];
-  if (first == null || !first.endsWith('\n') || !OPENING.test(stripEol(first))) return none;
+  const opening = lines[0];
+  if (!opening?.endsWith('\n') || !OPENING.test(stripEol(opening))) return none;
   let close = -1;
   for (let i = 1; i < lines.length; i++) {
     const line = stripEol(lines[i] ?? '');
@@ -65,8 +81,9 @@ export function splitFrontMatter(text: string): FrontMatterSplit {
   }
   if (close < 0) return none;
   const inner = lines.slice(1, close).map(stripEol);
-  const firstFilled = inner.find((line) => !BLANK_LINE.test(line));
-  if (firstFilled == null || !KEY_LINE.test(firstFilled)) return none;
+  const filled = inner.filter((line) => !BLANK_LINE.test(line));
+  const first = filled.find((line) => !COMMENT_LINE.test(line));
+  if (filled.length > 0 && (first == null || !readKeyLine(first))) return none;
   let end = close + 1;
   while (end < lines.length && BLANK_LINE.test(stripEol(lines[end] ?? ''))) end++;
   return { frontMatter: lines.slice(0, end).join(''), body: lines.slice(end).join('') };
@@ -122,9 +139,10 @@ function entryEnd(lines: readonly string[], start: number, close: number): numbe
   return end;
 }
 
-function parseEntry(lines: readonly string[], start: number, end: number, key: string, raw: string): ParsedEntry {
+function parseEntry(lines: readonly string[], start: number, end: number, { key, raw, known }: KeyLine): ParsedEntry {
   const nested = lines.slice(start + 1, end).map(stripEol).filter((line) => !BLANK_LINE.test(line));
   const base = { key, start, end, listIndent: '' };
+  if (!known) return { ...base, kind: 'other', quote: '', value: [readScalar(raw).value, ...nested.map((line) => line.trim())].filter(Boolean).join('\n') };
   if (nested.length === 0) return { ...base, kind: 'text', ...readScalar(raw) };
   const items = nested.map((line) => LIST_ITEM.exec(line));
   if (raw === '' && items.every((m) => m != null)) {
@@ -139,11 +157,10 @@ function parseEntries(lines: readonly string[]): ParsedEntry[] {
   const out: ParsedEntry[] = [];
   let i = 1;
   while (i < close) {
-    const m = KEY_LINE.exec(stripEol(lines[i] ?? ''));
-    const key = m?.[1];
-    if (key == null) { i++; continue; }
+    const line = readKeyLine(stripEol(lines[i] ?? ''));
+    if (!line) { i++; continue; }
     const end = entryEnd(lines, i, close);
-    out.push(parseEntry(lines, i, end, key, m?.[2] ?? ''));
+    out.push(parseEntry(lines, i, end, line));
     i = end;
   }
   return out;

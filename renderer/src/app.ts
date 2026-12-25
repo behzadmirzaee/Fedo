@@ -5,7 +5,7 @@ import {
   createSource, setForcedDir, sourceHeadings, getEditorHTML, headingBackspace,
   readOnlyComp,
 } from './editor.js';
-import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
+import { TextSelection, AllSelection, NodeSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
 import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableTool, tableCommands } from './context.js';
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
@@ -27,12 +27,13 @@ import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
+import { installDragScroll } from './drag-scroll.js';
 import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
-  markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
-import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
+  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
+import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples, PRESETS } from './search.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
@@ -49,6 +50,11 @@ import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
+import { addressOf, decodeAddress, pictureAddresses, plainAddress, serverOf } from './local-address.js';
+import { webAddressOf } from './web-address.js';
+import { headingFor } from './heading-anchor.js';
+import { inFormOf } from './text-form.js';
+import { SettingsSync } from './settings-sync.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -60,7 +66,7 @@ import type { SyncedDoc } from './scroll-sync.js';
 import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, kbd, fa, basename, dirname, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, saveToast, toast, undoAction } from './toast.js';
-import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
+import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askMineOrNew, askNamePresets, askOpenFile, askOverwrite, askPreset, askReplaceAll, askVersionName } from './questions.js';
 import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { fileError } from './file-error.js';
@@ -210,10 +216,13 @@ function buildLayout() {
   historyPanel = createHistoryPanel(history, {
     getTab: active,
     getContent: () => (active() ? active().md : ''),
+    // versions can be read and named in safe mode, but the document stays as it is
+    isLocked: () => { if (!active()?.locked) return false; showLockedToast(); return true; },
     restore: restoreVersion,
     ai: { count: (t) => (t && t.crepe ? markCount(t) : 0), icon: () => aiIconHTML(settings), name: () => aiName(settings), render: (t, repaint) => marksPanel(t, repaint) },
     snapshotNow: async () => {
       const t = active();
+      if (t) catchUp(t);
       if (!t || (!t.path && !t.md.trim())) { toast(tr('toast.docEmpty'), 'info'); return false; }
       const label = await askVersionName();
       if (label == null) return false;
@@ -314,7 +323,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     groupId: group && groups.has(group) ? group : null,
   };
   applyTabDir(t);
-  t.crepe = await createEditor(wys, content, editorHooks(t));
+  try { t.crepe = await createEditor(wys, content, editorHooks(t)); } catch (e) { pane.remove(); throw e; }
   applyTabDir(t);
   applySpell(t);
   // the alignment just picked in a column toolbar shows as chosen at once
@@ -438,11 +447,13 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   }, true);
   installClickScrollGuard(t);
   wys.addEventListener('keydown', () => { t.lastKeyAt = Date.now(); }, true);
-  // Ctrl+click opens links
+  // the text keeps the focus: without it, Milkdown shows no box above the next link
+  wys.addEventListener('mousedown', (e) => { if (closestFrom(e.target, '.link-display')) e.preventDefault(); });
+  // Ctrl+click opens a link, and a plain click opens the address in the box above it
   wys.addEventListener('click', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
     const a = closestFrom(e.target, 'a[href]');
     if (!a || a.closest('.cm-editor')) return;
+    if (!(e.ctrlKey || e.metaKey || a.matches('.link-display'))) return;
     e.preventDefault(); e.stopPropagation();
     openLink(t, a.getAttribute('href'));
   }, true);
@@ -524,11 +535,13 @@ initFedora({
 function refreshAiViews() {
   for (const t of tabs) if (t.crepe) { const v = getView(t.crepe); v.dispatch(v.state.tr.setMeta('nv-ai-refresh', true).setMeta('addToHistory', false)); }
 }
-// the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
-installSelectionBar((node) => {
+const pageAround = (node: Node | null) => {
   const t = node && tabs.find((x) => x.pane.contains(node) && x.crepe);
   return t ? { view: getView(t.crepe), pane: t.pane } : null;
-}, (b) => {
+};
+installDragScroll(pageAround);
+// the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
+installSelectionBar(pageAround, (b) => {
   if (settings.extColor === false) return;
   const t = tabs.find((x) => x.pane.contains(b));
   if (t && !t.locked) openColorPanel(t.crepe, b, colorTools(t));
@@ -538,29 +551,57 @@ function toFileURL(p) {
   const norm = p.replace(/\\/g, '/');
   return 'file://' + (norm.startsWith('/') ? '' : '/') + encodeURI(norm).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }
+/** a file's full address, safe inside `![](…)` */
+const fileAddress = (path: string): string => toFileURL(path).replace(/[()]/g, addressOf);
 function resolveImage(t, url) {
   if (!url || /^(https?:|data:|blob:|file:)/i.test(url)) return url;
   if (/^[a-zA-Z]:[\\/]/.test(url) || url.startsWith('/')) return toFileURL(url);
-  if (t.path) return toFileURL(dirname(t.path) + '/' + decodeURI(url));
+  if (t.path) return toFileURL(dirname(t.path) + '/' + decodeAddress(url));
   return url;
 }
 async function openLink(t, href) {
   if (!href) return;
   if (/^(https?:|mailto:)/i.test(href)) return api.openUrl(href);
   if (/^www\./i.test(href)) return api.openUrl('https://' + href);
-  if (href.startsWith('#')) {
-    // jump to a heading inside the document
-    const slug = decodeURIComponent(href.slice(1)).toLowerCase();
-    const h = headingsFromView(t.crepe).find((x) => x.text.trim().toLowerCase().replace(/\s+/g, '-') === slug);
-    if (h) jumpTo(t.crepe, h.pos);
-    return;
-  }
-  const clean = decodeURI(href.split('#')[0]);
-  const abs = /^[a-zA-Z]:[\\/]/.test(clean) || clean.startsWith('/') ? clean : t.path ? dirname(t.path) + '/' + clean : null;
-  if (!abs) return;
-  if (/\.(md|markdown|mdown|mkd|txt)$/i.test(abs)) {
-    if ((await api.stat(abs)).exists) openPath(abs); else toast(tr('toast.fileNotFound', { name: basename(abs) }), 'err');
-  } else api.openExternal(abs);
+  const anchor = decodeAddress(/#(.*)$/.exec(href)?.[1] ?? '');
+  if (href.startsWith('#')) { goToHeading(t, anchor); return; }
+  const clean = decodeAddress(href.split('#')[0]);
+  const abs = /^[a-zA-Z]:[\\/]/.test(clean) || /^[\\/]/.test(clean) ? clean : t.path ? dirname(t.path) + '/' + clean : null;
+  // `example.com` without https: a site, unless a file of that name is there
+  const site = webAddressOf(href);
+  if (site && !(abs && (await api.stat(abs)).exists)) return api.openUrl(site);
+  if (abs) await openFromLink(abs, t.path ?? '', anchor);
+}
+/** the page goes to the heading, as with a press in the outline; the caret stays where it was */
+function goToHeading(t, anchor: string) {
+  const headings = headingsFromView(t.crepe);
+  const heading = headings[headingFor(headings.map((h) => h.text), anchor)];
+  if (!heading?.dom) return;
+  t.letScroll?.(); // a click holds the page still for a moment, and this move is meant
+  t.pane.scrollTo({ top: Math.max(0, t.pane.scrollTop + heading.dom.getBoundingClientRect().top - t.pane.getBoundingClientRect().top - 24), behavior: 'smooth' });
+}
+/** a file a link points to: documents here, the rest in the system's own program */
+async function openFromLink(path: string, from: string, anchor = '') {
+  if (!/\.(md|markdown|mdown|mkd|txt)$/i.test(path)) return openOutside(path, { from });
+  if (serverOf(path) !== serverOf(from) && !(await maySurelyOpen(path, 'ask-network'))) return;
+  if (!(await api.stat(path)).exists) { toast(tr('toast.fileNotFound', { name: basename(path) }), 'err'); return; }
+  const opened = await openPath(path);
+  if (!opened || !anchor || opened.mode === 'source') return;
+  await new Promise((r) => { setTimeout(r, 120); }); // it first goes back to where it was read last
+  goToHeading(opened, anchor);
+}
+/** `sure`: Fedo made this file, or the person has been asked */
+async function openOutside(path: string, options: { sure?: boolean; from?: string }) {
+  const answer = await api.openExternal(path, options);
+  if (answer === 'ask' || answer === 'ask-network') { if (await maySurelyOpen(path, answer)) await openOutside(path, { sure: true }); return; }
+  if (answer === 'missing') toast(tr('toast.fileNotFound', { name: basename(path) }), 'err');
+  else if (answer !== 'opened') toast(tr('toast.fileNotOpened', { name: basename(path) }), 'err', { sub: answer.error });
+}
+/** asks before a link opens something that can run, or that is on another computer */
+async function maySurelyOpen(path: string, why: 'ask' | 'ask-network') {
+  const answer = await askOpenFile(path, why === 'ask-network');
+  if (answer === 'folder') api.reveal(path);
+  return answer === 'open';
 }
 function showSelectionCount(text) {
   const n = $('#st-sel');
@@ -569,11 +610,19 @@ function showSelectionCount(text) {
   const { words, chars } = countWords(text);
   setSteadyText(n, tr('status.selection', { words: fa(words), chars: fa(chars) }));
 }
+/** The caret goes on after the pictures. It used to stay on the last one, and the next picture took its place. */
+function insertPictures(t, addresses: string[]) {
+  t.crepe.editor.action(insert(addresses.map((address) => `![](${address})`).join('\n\n')));
+  const { state, dispatch } = getView(t.crepe);
+  const { selection, doc, schema, tr: change } = state;
+  if (!(selection instanceof NodeSelection) || !/image/.test(selection.node.type.name)) return;
+  if (!doc.resolve(selection.to).nodeAfter?.isTextblock) change.insert(selection.to, schema.nodes.paragraph.create());
+  dispatch(change.setSelection(TextSelection.create(change.doc, selection.to + 1)).scrollIntoView());
+}
 async function insertImageFromDisk(t) {
   const r = await api.pickImage(t.path);
   if (!r) return;
-  const src = r.relative || toFileURL(r.absolute);
-  t.crepe.editor.action(insert(`![](${src.replace(/ /g, '%20')})`));
+  insertPictures(t, [r.relative ? addressOf(r.relative) : fileAddress(r.absolute)]);
   getView(t.crepe).focus();
 }
 async function uploadImage(t, file) {
@@ -610,6 +659,8 @@ function catchUp(t: Tab): void {
   const md = documentMarkdown(t.crepe);
   if (md !== t.md) contentChanged(t, md);
 }
+/** the document's text read from the editor itself, whatever it has reported so far */
+const currentText = (t: Tab): string => (t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : documentMarkdown(t.crepe));
 /** the document's text as it stands on screen */
 const textOf = (t: Tab): string => (t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
 /** keep the unsaved text of a document beside the app's own files, or drop what was kept when nothing is unsaved */
@@ -1611,6 +1662,7 @@ async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }
   if (unsaved && tabs.length === 1) { await requestClose(); return true; }
   const kept = unsaved && await shelve(t);
   if (unsaved && !kept && !(await askBeforeLosing(t))) return false;
+  stopWorks(t); // what Fedora is writing for this tab is paid for
   rememberPos(t);
   if (moved && (keepDraft || !t.path)) clearTimeout(t.draftTimer); // the other window goes on with the same draft
   else if (kept) { clearTimeout(t.draftTimer); dropTabMeta(t.draftId); }
@@ -1831,8 +1883,8 @@ function emojiTools() {
 // ---------- built-in extensions: translator and Google search ----------
 function selectedText(t) {
   const v = getView(t.crepe);
-  const { from, to, empty } = v.state.selection;
-  return empty ? null : { v, from, to, text: selectedTextOf(v.state, '\n', ' ') };
+  const { from, to, empty, ranges } = v.state.selection;
+  return empty ? null : { v, from, to, ranges: ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos })).sort((a, b) => a.from - b.from), text: selectedTextOf(v.state, '\n', ' ') };
 }
 function translateSelection(t, anchor = null) {
   if (!t || t.mode !== 'wysiwyg' || settings.extTranslate === false) return false;
@@ -1840,7 +1892,7 @@ function translateSelection(t, anchor = null) {
   const s = selectedText(t);
   if (!s || !s.text.trim()) { toast(tr('toast.selectTextFirst'), 'info'); return true; }
   openTranslate({
-    view: s.v, text: s.text, from: s.from, to: s.to, anchor, api, toast, settings, align: tabAlign(t),
+    view: s.v, text: s.text, ranges: s.ranges, anchor, api, toast, settings, align: tabAlign(t),
     setSettings: (patch) => updateSettings(patch),
     guard: () => { if (t.locked) { showLockedToast(); return true; } return false; },
     readOnly: () => !!t.locked,
@@ -1931,8 +1983,8 @@ function imageInfo(t, blk) {
   else if (/^(blob:)/i.test(src) || !src) kind = 'none';
   else {
     let p = src;
-    if (/^file:/i.test(p)) p = decodeURI(p.replace(/^file:\/\/\/?/i, '/')).replace(/^\/([a-zA-Z]:)/, '$1');
-    else if (!/^[a-zA-Z]:[\\/]/.test(p) && !p.startsWith('/')) p = t.path ? dirname(t.path) + '/' + decodeURI(p) : null;
+    if (/^file:/i.test(p)) p = decodeAddress(p.replace(/^file:\/\/\/?/i, '/')).replace(/^\/([a-zA-Z]:)/, '$1');
+    else if (!/^[a-zA-Z]:[\\/]/.test(p) && !p.startsWith('/')) p = t.path ? dirname(t.path) + '/' + decodeAddress(p) : null;
     abs = p;
     if (!abs) kind = 'none';
   }
@@ -2030,12 +2082,24 @@ async function copyImage(blk) {
     toast(tr('toast.imageCopied'), 'ok');
   } catch { toast(tr('toast.imageCopyFailed'), 'err'); }
 }
+/** places of the pictures with this address */
+function picturesWith(t, src: string): number[] {
+  const places: number[] = [];
+  getView(t.crepe).state.doc.descendants((n, p) => { if (/image/.test(n.type.name) && n.attrs.src === src) places.push(p); });
+  return places;
+}
+/** The same picture may be in a document more than once. While one was being edited the document may have changed too:
+ *  it is still the third of three, or else the nearest to where it was. */
+function sameOne(before: number[], place: number, now: number[]): number | undefined {
+  return now.length === before.length ? now[before.indexOf(place)] : now.toSorted((a, b) => Math.abs(a - place) - Math.abs(b - place))[0];
+}
 const IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif' };
 async function editImage(t, blk) {
   if (settings.extImage === false) return;
   if (t.locked) { showLockedToast(); return; }
   const info = imageInfo(t, blk);
   if (!canEditImage(info)) return;
+  const places = picturesWith(t, info.src);
   let bytes, ext = info.ext;
   try {
     if (info.kind === 'file') bytes = await api.readImage(info.abs);
@@ -2064,25 +2128,24 @@ async function editImage(t, blk) {
   try {
     if (info.kind === 'file') {
       const r = await api.saveEditedImage(info.abs, res.ext, res.bytes);
-      newSrc = info.src.replace(/[^/\\]*$/, r.name.replace(/ /g, '%20'));
+      newSrc = info.src.replace(/[^/\\]*$/, () => addressOf(r.name));
     } else {
       const base = (info.kind === 'web' ? basename(info.src.split(/[?#]/)[0]).replace(/\.[^.]+$/, '') : '') || 'image';
       const r = await api.saveImage(t.path, `${base}-edited.${res.ext}`, res.bytes);
       newSrc = r.relative || toFileURL(r.absolute);
     }
   } catch { toast(tr('toast.imageSaveFailed'), 'err'); return; }
-  const setSrc = (from, to) => {
-    const v = getView(t.crepe);
-    let at = null;
-    v.state.doc.descendants((n, p) => { if (at == null && /image/.test(n.type.name) && n.attrs.src === from) { at = p; return false; } });
-    if (at == null) return false;
-    const n = v.state.doc.nodeAt(at);
-    v.dispatch(v.state.tr.setNodeMarkup(at, undefined, { ...n.attrs, src: to }));
+  const setSrc = (at: number | undefined, to: string) => {
+    if (at === undefined) return false;
+    const { state, dispatch } = getView(t.crepe);
+    dispatch(state.tr.setNodeMarkup(at, undefined, { ...state.doc.nodeAt(at).attrs, src: to }));
     return true;
   };
-  setSrc(info.src, newSrc);
+  const at = sameOne(places, info.pos, picturesWith(t, info.src));
+  setSrc(at, newSrc);
+  const edited = picturesWith(t, newSrc);
   getView(t.crepe).focus();
-  const actions = [undoAction(() => setSrc(newSrc, info.src))];
+  const actions = [undoAction(() => setSrc(sameOne(edited, at, picturesWith(t, newSrc)), info.src))];
   if (info.kind === 'file') toast(tr('toast.imageSavedOriginalKept'), 'ok', { sub: tr('toast.originalKept'), actions }); else toast(tr('toast.imageSavedBesideDoc'), 'ok', { actions });
 }
 
@@ -2091,7 +2154,8 @@ let copyDoneTimer: number;
 async function copyWholeDoc() {
   const t = active();
   if (!t) return;
-  const md = plainForClipboard(t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md);
+  catchUp(t);
+  const md = plainForClipboard(textOf(t));
   if (!md.trim()) { toast(tr('toast.docEmpty'), 'info'); return; }
   try {
     const html = t.mode === 'source' ? null : htmlForClipboard(getEditorHTML(t.crepe));
@@ -2111,6 +2175,7 @@ async function copyWholeDoc() {
 // ---------- moving tabs between windows ----------
 let winRole = 'main';
 function tabPayload(t) {
+  catchUp(t);
   const content = textOf(t);
   const g = t.groupId ? groups.get(t.groupId) : null;
   return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null, telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages, syncOnSave: t.syncOnSave, own: t.path ? null : t.draftId };
@@ -2240,6 +2305,10 @@ async function openPath(p, { activate = true, group = null, changes = true } = {
   let t;
   try {
     t = await newTab({ path: p, content: file.content, mtime: file.mtime, activate, group, index: reuse ? tabs.indexOf(reuse) + 1 : undefined });
+  } catch (e) {
+    console.error(e); // one document the editor cannot show must not take the others with it
+    toast(tr('toast.openFileFailed', { name: basename(p) }), 'err', { sub: reasonOf(e) });
+    return null;
   } finally {
     if (loading) loading.remove();
   }
@@ -2249,9 +2318,15 @@ async function openPath(p, { activate = true, group = null, changes = true } = {
   if (reuse) await closeTab(reuse);
   api.historyAdd(p, t.md, 'open').catch(() => {});
   if (telegramConnected()) api.tgOpened(p).catch(() => {});
+  tellEncoding(file.encoding);
   addRecent(p);
   if (changes) await bringChangesBack(t);
   return t;
+}
+/** a file that is not UTF-8 becomes UTF-8 when it is saved */
+function tellEncoding(encoding: string | undefined) {
+  if (encoding === 'damaged') toast(tr('toast.damagedText'), 'warn', { sub: tr('toast.damagedTextHint') });
+  else if (encoding && encoding !== 'utf-8') toast(tr('toast.oldEncoding', { name: encoding === 'utf-16' ? 'UTF-16' : 'Windows-1256' }), 'info', { sub: tr('toast.oldEncodingHint') });
 }
 async function openDialog() {
   const files = await api.openDialog();
@@ -2275,25 +2350,18 @@ const SAVE_FORMATS = [
   { ext: 'zip', get label() { return tr('save.format.zip'); }, sub: '.zip', tag: 'ZIP', color: '#7A4DD8', needsImages: true },
 ];
 /** pictures of the document that live on this computer: { raw (as written in the text), abs (its file, or null) } */
-function docImages(t, md = t.md) {
+function docImages(t: Tab, md = t.md): { raw: string; abs: string | null }[] {
   const out = [];
-  const seen = new Set();
-  const add = (raw) => {
-    if (!raw || seen.has(raw)) return;
-    seen.add(raw);
-    const src = raw.replace(/^<|>$/g, '');
-    if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return;
+  for (const raw of pictureAddresses(md)) {
+    const src = plainAddress(raw);
+    if (/^(https?:|data:|blob:|mailto:)/i.test(src)) continue;
     let abs = null;
-    try {
-      if (/^file:/i.test(src)) abs = decodeURI(src.replace(/^file:\/*/i, '')).replace(/^([a-zA-Z]:)/, '$1');
-      else if (/^[a-zA-Z]:[\\/]/.test(src) || src.startsWith('/')) abs = decodeURI(src);
-      else if (t.path) abs = dirname(t.path) + '/' + decodeURI(src);
-    } catch { abs = null; }
+    if (/^file:/i.test(src)) abs = decodeAddress(src.replace(/^file:\/*/i, ''));
+    else if (/^[a-zA-Z]:[\\/]/.test(src) || src.startsWith('/')) abs = decodeAddress(src);
+    else if (t.path) abs = dirname(t.path) + '/' + decodeAddress(src);
     if (abs && !/^[a-zA-Z]:/.test(abs) && !abs.startsWith('/')) abs = '/' + abs;
     out.push({ raw, abs });
-  };
-  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g)) add(m[1]);
-  for (const m of md.matchAll(/<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) add(m[1]);
+  }
   return out;
 }
 /** the document with its pictures copied into images/ and the text pointing there; withPdf adds a PDF copy */
@@ -2488,12 +2556,12 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       el('label', { class: 'sv-zip-pdf', onclick: (e) => { if (!zipCk.contains(e.target)) zipCk.click(); } }, zipCk, el('span', {}, tr('save.zip.pdf'), el('span', { class: 'mut' }, ' · ' + tr('save.zip.pdfHint')))),
       zipWarn);
     if (imgs.length) {
-      Promise.all(imgs.map(async (im) => ({ ...im, st: im.abs ? await api.stat(im.abs).catch(() => ({ exists: false })) : { exists: false } }))).then((list) => {
+      Promise.all(imgs.map(async (im) => ({ ...im, st: im.abs ? await api.stat(im.abs).catch(() => ({ exists: false, size: 0 })) : { exists: false, size: 0 } }))).then((list) => {
         const found = new Map();
         for (const x of list) if (x.st.exists) found.set(x.abs.toLowerCase(), x.st.size || 0);
         const size = [...found.values()].reduce((a, b) => a + b, 0);
         zipImgs.textContent = tr('save.zip.images', { n: fa(found.size), size: size < 1048576 ? tr('save.zip.kb', { n: fa(Math.max(1, Math.round(size / 1024))) }) : tr('save.zip.mb', { n: mb(size) }) });
-        const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeURI(x.raw.replace(/^<|>$/g, ''))));
+        const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeAddress(plainAddress(x.raw))));
         zipWarn.hidden = !missing.length;
         zipWarn.replaceChildren(...noticeParts({ kind: 'warn', title: tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) }) }));
       });
@@ -2678,7 +2746,7 @@ async function askSavePath(t: Tab, as: boolean): Promise<SaveChoice | null> {
       const ex = await api.stat(p).catch(() => ({ exists: false }));
       if (ex.exists) taken.push(p);
     }
-    if (taken.length && !await askOverwrite(taken)) continue;
+    if (taken.length && !await askOverwrite(taken, (p) => othersWith(p, t).length > 0)) continue;
     const file = r.path ?? t.path;
     if (file && r.memory) settings.saveMemory = withNewest(settings.saveMemory, posKey(file), r.memory, FILE_MEMORY_MAX);
     const lastSavePlace: SavePlace = !r.folder ? 'telegram' : r.telegram ? 'both' : 'folder';
@@ -2694,7 +2762,8 @@ async function exportTo(t, list, look: ExportLook) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
-      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false });
+      const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: settings.imgFrame !== false,
+        pictureAt: (src) => resolveImage(t, src), picturesBeside: async (page) => { if (t.path && !samePath(dirname(t.path), dirname(p))) await carryImages(t.path, p, textOf(t)); return (await settlePictures(p, page)).content; } });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase() }), 'err', { sub: reasonOf(e) }); }
   }
@@ -2702,7 +2771,7 @@ async function exportTo(t, list, look: ExportLook) {
 }
 /** the save card's buttons for one file on disk */
 const fileActions = (p, { open = false } = {}) => [
-  open ? { icon: ICON.page, label: tr('common.open'), run: () => api.openExternal(p) } : null,
+  open ? { icon: ICON.page, label: tr('common.open'), run: () => openOutside(p, { sure: true }) } : null,
   { icon: ICON.folder, label: tr('file.showInFolder'), run: () => api.reveal(p) },
   { icon: ICON.copy, label: tr('file.copyFile'), done: tr('common.copied'), run: async () => { const ok = await api.copyFile(p); if (!ok) toast(tr('toast.copyFileFailed'), 'err'); return ok; } },
 ].filter(Boolean);
@@ -2729,6 +2798,8 @@ function announceFiles(files: string[]) {
   });
 }
 
+/** other tabs of this window with the same file */
+const othersWith = (path: string, t: Tab): Tab[] => tabs.filter((x) => x !== t && samePath(x.path, path));
 async function save(t = active(), as = false, silent = false) {
   if (!t) return false;
   let p = t.path;
@@ -2750,34 +2821,49 @@ async function save(t = active(), as = false, silent = false) {
   const oldPath = t.path;
   const oldKey = docKey(t);
   catchUp(t);
+  const docWritten = docOf(t);
   const written = textOf(t);
+  // another program's text is never written over without a word, also when the system did not tell of it (#138)
+  if (samePath(oldPath, p) && await tookFromDisk(t)) return true;
+  // if everything stops while the file is being written, the whole text is still here
+  if (samePath(oldPath, p) && t.dirty) await writeDraft(t).catch(() => {});
   // opened from Telegram: its pictures get a place beside the file first
-  const content = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
+  const fromTelegram = !oldPath && t.fromTelegram && t.telegramId ? await api.tgSettle(t.telegramId, p, written).catch(() => written) : written;
+  const { content, left: picturesLeft } = await settlePictures(p, fromTelegram);
+  const onDisk = inFormOf(t.diskContent, content);
+  beingWritten.add(t);
   try {
-    const r = await api.writeFile(p, content);
+    const r = await api.writeFile(p, onDisk);
     t.mtime = r.mtime;
+    t.diskContent = onDisk;
+    if (samePath(oldPath, p)) beingWritten.delete(t);
   } catch (e) {
+    beingWritten.delete(t);
     toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t, as))] });
     return false;
   }
+  // a file has one tab: the text of the other one stays in the file's versions (#150)
+  if (!samePath(oldPath, p)) for (const other of othersWith(p, t)) { catchUp(other); await closeTab(other, { moved: true }); }
   if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
-  if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
+  if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p).catch(() => {}); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
   if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
-  t.md = content;
+  beingWritten.delete(t); // under a new name it had the old path until now
   t.baseline = content;
-  t.diskContent = content;
-  t.dirty = false;
-  dropDraft(t);
+  // typed while the file was being written: that text is not in it
+  const typedMeanwhile = docOf(t) !== docWritten;
+  t.md = typedMeanwhile ? currentText(t) : content;
+  t.dirty = t.md !== t.baseline;
+  if (t.dirty) scheduleDraft(t); else dropDraft(t);
   t.pane.querySelector(':scope > .doc-note')?.remove();
-  if (content !== written) setContent(t, content, { asSaved: true });
+  if (content !== written && !typedMeanwhile) movePictures(t, written, content);
+  if (picturesLeft && picturesLeft !== t.picturesLeft) toast(tr('save.imagesNotCarried', { n: fa(picturesLeft) }), 'warn', { sub: tr('save.imagesNotCarriedHint') });
+  t.picturesLeft = picturesLeft;
   await reportSaved(t, oldPath, extras?.telegram).catch(() => {}); // the document is safe on disk whatever happens here
   t.aiNames = null;
   if (!oldPath && markCount(t)) persistMarks(t);
-  await api.historyAdd(p, content, 'save');
-  t.lastSnap = content;
-  t.lastSnapTime = Date.now();
+  if (!silent || !oldPath || timeForVersion(t)) await addSavedVersion(t, p, content, silent);
   addRecent(p);
   renderTabs();
   updateTitle();
@@ -2786,7 +2872,7 @@ async function save(t = active(), as = false, silent = false) {
   saveSession();
   if (extras) {
     const files = [];
-    for (const c of extras.copies || []) { try { await api.writeFile(c, content); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 'err', { sub: reasonOf(e) }); } }
+    for (const c of extras.copies || []) { try { await api.writeFile(c, onDisk); files.push(c); } catch (e) { toast(tr('toast.createFileFailed', { name: basename(c) }), 'err', { sub: reasonOf(e) }); } }
     files.push(...await exportTo(t, extras.exports || [], extras.memory ?? exportLook()));
     announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length, telegramConnected() && tabSynced(t));
   }
@@ -2817,9 +2903,7 @@ async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): 
   t.pane.querySelector(':scope > .doc-note')?.remove();
   const key = docKey(t);
   if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
-  await api.historyAdd(key, content, 'save').catch(() => {});
-  t.lastSnap = content;
-  t.lastSnapTime = Date.now();
+  if (how !== 'automatically' || key !== oldKey || timeForVersion(t)) await addSavedVersion(t, key, content, how === 'automatically').catch(() => {});
   await writeDraft(t);
   saveTabMeta(t);
   renderTabs();
@@ -2836,14 +2920,29 @@ async function announceTelegram(t: Tab, first: boolean) {
   } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
   else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
 }
+/** pictures pasted before the document had a file go beside it (#149) */
+const settlePictures = (path: string, md: string) =>
+  (/[\\/]images[\\/]/.test(md) ? api.settleImages(path, md).catch(() => ({ content: md, left: 0 })) : { content: md, left: 0 });
+/** the text got new picture addresses on saving: only those change in the editor, so the caret and undo stay */
+function movePictures(t, before: string, after: string) {
+  const [from, to] = [pictureAddresses(before), pictureAddresses(after)];
+  if (t.mode !== 'source' && from.length === to.length) {
+    const { state, dispatch } = getView(t.crepe);
+    const { tr: change } = state;
+    const moved = new Map(from.map((raw, i) => [plainAddress(raw), plainAddress(to[i])]));
+    state.doc.descendants((n, p) => { if (/image/.test(n.type.name) && moved.has(n.attrs.src)) change.setNodeAttribute(p, 'src', moved.get(n.attrs.src)); });
+    dispatch(change.setMeta('addToHistory', false));
+    if (documentMarkdown(t.crepe) === after) { contentChanged(t, after); return; }
+  }
+  setContent(t, after, { asSaved: true });
+}
 /** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
 async function carryImages(oldPath, newPath, md) {
   const rels = [];
-  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) {
-    let src = (m[1] || m[2] || '').replace(/^<|>$/g, '');
+  for (const raw of pictureAddresses(md)) {
+    let src = plainAddress(raw);
     if (!src || /^([a-z][a-z0-9+.-]*:|\/|\\)/i.test(src)) continue; // web, data:, file:, C:\…, /abs
-    src = src.split(/[?#]/)[0];
-    try { src = decodeURI(src); } catch { /* keep as written */ }
+    src = decodeAddress(src.split(/[?#]/)[0]);
     if (!rels.includes(src)) rels.push(src);
   }
   if (!rels.length) return;
@@ -2868,6 +2967,8 @@ function setContent(t, md, { asSaved = false } = {}) {
 
 async function restoreVersion(text) {
   const t = active();
+  if (t.locked) return;
+  catchUp(t);
   await api.historyAdd(docKey(t), t.md, 'restore');
   setContent(t, text);
   t.lastSnap = t.md;
@@ -2875,28 +2976,49 @@ async function restoreVersion(text) {
 
 // external edits
 async function onExternalChange(p) {
-  for (const t of tabs.filter((x) => samePath(x.path, p))) {
-    const st = await api.stat(p);
-    if (!st.exists || st.mtime === t.mtime) continue;
-    const { content, mtime } = await api.readFile(p);
-    t.mtime = mtime;
-    if (content === t.diskContent) continue;
-    t.diskContent = content;
-    if (!t.dirty) {
-      if (t.md !== t.lastSnap) await api.historyAdd(p, t.md, 'auto');
-      setContent(t, content, { asSaved: true });
-      await api.historyAdd(p, t.md, 'external');
-      t.lastSnap = t.md;
-      toast(tr('toast.externalUpdated', { name: basename(p) }), 'info', { icon: ICON.refresh });
-    } else await askMineOrDisk(t);
-  }
+  // a file that is being saved right now changes because of us
+  for (const t of tabs.filter((x) => samePath(x.path, p) && !beingWritten.has(x))) await tookFromDisk(t);
 }
-/** the file changed outside Fedo while the document has unsaved changes: which of the two stays? */
-async function askMineOrDisk(t: Tab) {
-  const loadDisk = await askMineOrNew(basename(t.path), t.mtime);
-  if (!loadDisk) return;
-  await api.historyAdd(t.path, t.md, 'auto');
+const beingWritten = new WeakSet<Tab>();
+/** when the file was changed by another program: true if the document now shows that text */
+async function tookFromDisk(t: Tab): Promise<boolean> {
+  if (!await changedOnDisk(t)) return false;
+  if (t.dirty) return askMineOrDisk(t);
+  if (t.md !== t.lastSnap) await api.historyAdd(t.path, t.md, 'auto');
   setContent(t, t.diskContent, { asSaved: true });
+  await api.historyAdd(t.path, t.md, 'external');
+  t.lastSnap = t.md;
+  toast(tr('toast.externalUpdated', { name: basename(t.path) }), 'info', { icon: ICON.refresh });
+  return true;
+}
+/** Whether the file has another text than when Fedo last read or wrote it. That text becomes the tab's `diskContent`. */
+async function changedOnDisk(t: Tab): Promise<boolean> {
+  const st = await api.stat(t.path);
+  if (!st.exists || st.mtime === t.mtime) return false;
+  const file = await api.readFile(t.path).catch(() => null); // unreadable: saving will say so
+  if (!file) return false;
+  t.mtime = file.mtime;
+  if (file.content === t.diskContent) return false;
+  t.diskContent = file.content;
+  return true;
+}
+/** one question at a time for each document */
+const beingAsked = new WeakMap<Tab, Promise<boolean>>();
+/** the file changed outside Fedo while the document has unsaved changes: which of the two stays? true: the one on the disk */
+function askMineOrDisk(t: Tab): Promise<boolean> {
+  const asked = beingAsked.get(t);
+  if (asked) return asked;
+  const answer = pickMineOrDisk(t).finally(() => beingAsked.delete(t));
+  beingAsked.set(t, answer);
+  return answer;
+}
+async function pickMineOrDisk(t: Tab): Promise<boolean> {
+  const loadDisk = await askMineOrNew(basename(t.path), t.mtime);
+  // the one that goes stays among the versions
+  await api.historyAdd(t.path, loadDisk ? t.md : t.diskContent, loadDisk ? 'auto' : 'external').catch(() => {});
+  if (!loadDisk) return false;
+  setContent(t, t.diskContent, { asSaved: true });
+  return true;
 }
 
 function addRecent(p) {
@@ -2973,11 +3095,19 @@ async function renderRecent() {
   markRecentCurrent($('#side-body'), isActivePath);
 }
 
+/** the time between two versions nobody asked for has passed */
+const timeForVersion = (t: Tab): boolean => Date.now() - t.lastSnapTime >= settings.snapshotMinutes * 60000;
+/** autosave runs after every pause: a version each time would push the older ones out within minutes (#132) */
+async function addSavedVersion(t: Tab, key: string, content: string, byItself: boolean) {
+  await api.historyAdd(key, content, byItself ? 'auto' : 'save');
+  t.lastSnap = content;
+  t.lastSnapTime = Date.now();
+}
 // auto snapshots while writing
 setInterval(() => {
   for (const t of tabs) {
     if (t.md === t.lastSnap || (!t.path && !t.md.trim())) continue;
-    if (Date.now() - t.lastSnapTime < settings.snapshotMinutes * 60000) continue;
+    if (!timeForVersion(t)) continue;
     api.historyAdd(docKey(t), t.md, 'auto').then(() => {
       t.lastSnap = t.md;
       t.lastSnapTime = Date.now();
@@ -2992,6 +3122,7 @@ setInterval(() => {
 function setMode(t, mode) {
   if (t.mode === mode) return;
   if (mode === 'source') {
+    catchUp(t);
     const md = t.md;
     if (!t.cm) t.cm = createSource(t.src, md, (text) => { if (t.mode === 'source') contentChanged(t, text); }, (sel) => { if (t.id === activeId) showSelectionCount(sel); });
     else t.cm.dispatch({ changes: { from: 0, to: t.cm.state.doc.length, insert: md } });
@@ -3553,13 +3684,27 @@ function applyAll() {
   updateStatus();
 }
 let persistT = null;
-function persistSettings() { clearTimeout(persistT); persistT = setTimeout(() => api.setSettings(settings), 300); }
+let settingsSync = new SettingsSync({}, DEFAULTS);
+/** only what this window changed: other windows have their own copy of the settings (#125) */
+const sendSettings = () => { clearTimeout(persistT); return settingsSync.send(settings, (change) => api.changeSettings(change)); };
+function persistSettings() { clearTimeout(persistT); persistT = setTimeout(() => { sendSettings().catch(() => {}); }, 300); }
+/** another window changed them */
+async function settingsCame(news: Record<string, unknown>) {
+  const { taken, toShow } = settingsSync.take(settings, news);
+  if (taken.includes('recent') && filesShown() && settings.sideView === 'recent') void renderRecent();
+  if (!toShow.length) return;
+  if (toShow.includes('theme') && !THEMES.some((th) => th.id === settings.theme)) customThemes = await api.customThemes().catch(() => customThemes);
+  showSettings(toShow);
+}
 function updateSettings(patch) {
   Object.assign(settings, patch);
-  applyAll();
   persistSettings();
-  if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => k in patch)) { paintBrand(); renderTabs(); refreshAiViews(); }
-  if ('aiMarks' in patch) refreshAiViews();
+  showSettings(Object.keys(patch));
+}
+function showSettings(changed: string[]) {
+  applyAll();
+  if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => changed.includes(k))) { paintBrand(); renderTabs(); refreshAiViews(); }
+  if (changed.includes('aiMarks')) refreshAiViews();
 }
 function fontItems(key) {
   return FONTS.map((f) => ({
@@ -4104,7 +4249,7 @@ async function runPreset(p) {
   const jobs = list.filter((t) => t.mode !== 'source').map((t) => ({ t, edits: pmCollectEdits(getView(t.crepe), p.rule) })).filter((j) => j.edits.length);
   const n = jobs.reduce((a, j) => a + j.edits.length, 0);
   if (!n) { toast(tr('find.presetNone'), 'info', { icon: ICON.search }); return; }
-  if (!await askPreset(n, p)) return;
+  if (!await askPreset(n, p, pmSamples(getView(jobs[0].t.crepe), jobs[0].edits))) return;
   for (const j of jobs) pmApplyEdits(getView(j.t.crepe), j.edits);
   runFind();
   const text = tr('find.fixedToast', { n: fa(n) });
@@ -4731,6 +4876,7 @@ function installClickScrollGuard(t) {
     g.until = Date.now() + 700;
   }, true);
   const release = () => { g.until = 0; g.down = false; };
+  t.letScroll = release;
   pane.addEventListener('wheel', release, { passive: true });
   pane.addEventListener('keydown', release, true);
   window.addEventListener('keydown', () => { if (t.id === activeId) release(); }, true);
@@ -4798,6 +4944,8 @@ function saveSession() {
  * Bring back this window's tabs from the last session. `drafts` are the unsaved documents on disk;
  * the main window also takes those no window claims (left by a crash).
  */
+/** a document that cannot be shown stays in its draft, and the ones after it still open */
+const notRestored = (e: unknown): null => { console.error(e); return null; };
 async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed: Set<string> | null) {
   restoring = true;
   const byId = new Map(drafts.map((d) => [d.id, d]));
@@ -4808,7 +4956,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
     for (const st of entry.tabs || []) {
       const draft = st.draft && !used.has(st.draft) ? byId.get(st.draft) : null;
       if (draft) used.add(draft.id);
-      let t = draft ? await openDraft(draft, st.group) : null;
+      let t = draft ? await openDraft(draft, st.group).catch(notRestored) : null;
       if (t?.dirty) restoredDrafts++;
       if (!t && st.path && (await api.stat(st.path)).exists) t = await openPath(st.path, { activate: false, group: st.group });
       if (!t) continue;
@@ -4819,7 +4967,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
     if (claimed) {
       for (const d of drafts) {
         if (used.has(d.id) || claimed.has(d.id)) continue;
-        const t = await openDraft(d);
+        const t = await openDraft(d).catch(notRestored);
         if (t?.dirty) restoredDrafts++;
       }
     }
@@ -5031,10 +5179,9 @@ function setupPaste() {
     const files = [...(e.clipboardData.files || [])].filter((f) => /^image\//.test(f.type));
     if (!files.length) return;
     e.preventDefault(); e.stopPropagation();
-    for (const f of files) {
-      const src = await uploadImage(t, f);
-      t.crepe.editor.action(insert(`![](${src.replace(/ /g, '%20')})`));
-    }
+    const addresses = [];
+    for (const f of files) addresses.push((await uploadImage(t, f)).replace(/ /g, '%20'));
+    insertPictures(t, addresses);
   }, true);
 }
 
@@ -5045,6 +5192,16 @@ let booted = false;
 const earlyOpen = [];
 api.onOpenPath((p) => (booted ? openPath(p) : earlyOpen.push(p)));
 api.onFileChanged((p) => onExternalChange(p));
+// a drive on the network may not tell of changes: look when the person comes back to this window (#138)
+let lookedAt = 0;
+let looking = false;
+async function lookForChanges() {
+  if (!booted || looking || Date.now() - lookedAt < 3000) return;
+  looking = true;
+  // one after the other: a drive that does not answer must not keep the others, or a save, waiting
+  try { for (const path of new Set(tabs.map((t) => t.path).filter(Boolean))) await onExternalChange(path).catch(() => {}); } finally { looking = false; lookedAt = Date.now(); }
+}
+window.addEventListener('focus', () => { void lookForChanges(); });
 api.onUiLangChanged(async () => {
   // take the new uiLang from disk, or this window's next settings save would write the old language back
   const disk = await api.getSettings().catch(() => null);
@@ -5106,11 +5263,13 @@ function forgetMissingDraftMeta(drafts) {
   const meta = Object.fromEntries(Object.entries(settings.draftMeta).filter(([id]) => keep.has(id)));
   if (Object.keys(meta).length !== Object.keys(settings.draftMeta).length) { settings.draftMeta = meta; persistSettings(); }
 }
-async function persistNow() { clearTimeout(persistT); await api.setSettings(settings); await saveSession(); }
+async function persistNow() { await sendSettings(); await saveSession(); }
 
 export async function start() {
   const disk = (await api.getSettings()) || {};
   settings = { ...DEFAULTS, ...disk };
+  settingsSync = new SettingsSync(disk, DEFAULTS);
+  api.onSettingsChanged((news) => { void settingsCame(news); });
   // a brand-new install starts in English; the first-run window lets the person switch to Persian
   if (!disk.langChosen && !disk.logoChosen && !disk.welcomed) settings.uiLang = 'en';
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
@@ -5183,7 +5342,7 @@ export async function start() {
     if (!settings.welcomed && !settings.logoChosen && winRole === 'main' && !tabs.length) {
       const lang = await askLanguage(settings.uiLang);
       settings.langChosen = true;
-      if (lang !== settings.uiLang) { settings.uiLang = lang; await api.setSettings(settings); location.reload(); return; }
+      if (lang !== settings.uiLang) { settings.uiLang = lang; await sendSettings(); location.reload(); return; }
     }
     settings.langChosen = true;
     persistSettings();

@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('api', {
   makeZip: inv('file:make-zip'),
   reveal: inv('file:reveal'),
   copyRelative: inv('file:copy-relative'),
+  settleImages: inv('file:settle-images'),
   copyFile: inv('file:copy-to-clipboard'),
   copyTextFile: inv('file:copy-text-to-clipboard'),
   translate: inv('translate:text'),
@@ -115,7 +116,8 @@ contextBridge.exposeInMainWorld('api', {
   historyMove: inv('history:move'),
 
   getSettings: inv('settings:get'),
-  setSettings: inv('settings:set'),
+  changeSettings: inv('settings:change'),
+  onSettingsChanged: on('settings-changed'),
   getSession: inv('session:get'),
   setSession: inv('session:set'),
   customThemes: inv('themes:custom'),

@@ -34,12 +34,19 @@ export interface MenuOptions {
   pin?: { top: number; left: number; right: number } | null;
 }
 
+export interface AiMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
 export interface AnswerRequest {
   kind: string;
   level?: string;
   example?: boolean;
   question?: string;
   answer?: string;
+  /** the answer above is not whole */
+  cut?: boolean;
   system?: string;
   userText?: string;
   name?: string;
@@ -49,6 +56,8 @@ export interface JobResult {
   text: string;
   model?: string;
   fallback?: boolean;
+  /** the answer is not whole: the model reached its length limit, or the service ended it early */
+  cut?: 'limit' | 'closed';
 }
 
 /** a running request to the AI service */

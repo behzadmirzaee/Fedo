@@ -41,6 +41,7 @@
 
 /* ---------- toasts ---------- */
 .toast {
+  --fg: var(--msg-fg); --accent: var(--msg-accent);
   position: fixed; bottom: 62px; left: 50%; transform: translateX(-50%); z-index: 3000;
   width: max-content; max-width: min(660px, var(--room, calc(100vw - 32px))); min-height: 46px;
   display: flex; align-items: center; gap: 11px; padding-block: 7px; padding-inline: 9px 20px; border-radius: 24px;
@@ -90,7 +91,7 @@
 .save-card .card-head .msg-dot { width: 26px; height: 26px; }
 .save-card .card-head .msg-dot svg { width: 14px; height: 14px; }
 .save-card .msg-x { margin-inline-start: auto; color: var(--msg-muted); }
-.save-card .msg-list { border-radius: 16px; color: var(--msg-inset-ink); }
+.save-card .msg-list { --fg: var(--msg-inset-ink); border-radius: 16px; color: var(--fg); }
 .save-card .msg-row:not(.note) { min-height: 72px; padding-block: 13px; }
 .save-card .msg-tile { width: 40px; height: 40px; border-radius: 12px; }
 .card-acts { display: flex; gap: 8px; padding-top: 8px; }
@@ -102,8 +103,17 @@
 .card-btn.done { background: var(--msg-done); color: var(--msg-done-ink); }
 
 /* ---------- dialogs ---------- */
-.dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; border-radius: 22px; background: var(--pane); color: var(--fg); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.3); font-size: 13.5px; line-height: 1.6; }
-.dialog.dark { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 24px 70px rgba(0, 0, 0, 0.7); }
+/* apart from the page behind: a lifted window, and a darker page than behind the big windows */
+.overlay:has(> .dialog) { background: rgba(0, 0, 0, 0.6); }
+.dialog {
+  --pane: color-mix(in srgb, #fff 80%, var(--bg)); --card: color-mix(in srgb, var(--fg) 5%, var(--pane)); --fill: var(--pane); --track: color-mix(in srgb, var(--fg) 12%, var(--pane));
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; border-radius: 22px;
+  background: var(--pane); color: var(--fg); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 28px 80px rgba(0, 0, 0, 0.42); font-size: 13.5px; line-height: 1.6;
+}
+.dialog.dark {
+  --pane: color-mix(in srgb, var(--fg) 13%, var(--bg)); --card: color-mix(in srgb, var(--fg) 20%, var(--bg)); --fill: color-mix(in srgb, var(--fg) 28%, var(--bg)); --track: color-mix(in srgb, var(--fg) 26%, var(--bg));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 28px 80px rgba(0, 0, 0, 0.8);
+}
 .dialog.wide { width: min(520px, calc(100vw - 32px)); }
 .dialog-body { padding: 30px 28px 28px; display: flex; flex-direction: column; gap: 22px; min-height: 0; overflow-y: auto; }
 .dialog-body > * { flex: none; }
@@ -116,6 +126,8 @@
 .dialog-note { margin-inline-end: auto; padding-inline: 6px; font-size: 12px; color: var(--ink-muted); }
 .dialog .btn { height: 38px; padding-inline: 20px; border-radius: 10px; background: var(--track); color: var(--fg); }
 .dialog .btn:hover { background: color-mix(in srgb, var(--fg) 7%, var(--track)); }
+/* where the theme leaves no room for a tint, a line shows where the button is */
+.dialog.faint .btn:not(.primary, .danger, .aside) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 34%, transparent); }
 .dialog .btn.primary { background: var(--accent); color: var(--accent-fg); }
 .dialog .btn.primary:hover { background: color-mix(in srgb, var(--accent) 90%, #000); }
 .dialog .btn.danger:not(.aside) { background: var(--danger-fill); color: var(--on-danger); }
@@ -203,7 +215,7 @@ textarea.dialog-input { height: 158px; padding-block: 12px; line-height: 1.9; re
 
 /* over a document */
 .doc-note { width: min(calc(100% - 32px), calc(var(--page-width, 860px) - 96px)); margin: 14px auto 0; }
-.fd-srcerr.notice { width: min(640px, calc(100% - 48px)); border: 0; box-shadow: var(--msg-shadow); }
+.fd-srcerr.notice { width: min(640px, calc(100% - 48px)); border: 0; box-shadow: var(--note-shadow); }
 /* in the save window, the settings, the assistant's card, the translator and the Telegram windows */
 .sv-notice { margin-top: 10px; }
 .pref-notice { margin: 0 12px 12px; }

@@ -4,12 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # a release waits for the same checks
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,3 +29,16 @@ jobs:
       - run: npm run lint
       - run: npm run check-types
       - run: npm run build
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # the built app itself is opened, so it needs a screen
+      - run: xvfb-run -a npm test

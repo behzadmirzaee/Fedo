@@ -116,12 +116,12 @@ function cardBody(openSettings: () => void): HTMLElement[] {
 function skippedImages(file: SyncedFile | undefined): HTMLElement[] {
   const skipped = file?.skipped ?? [];
   if (!skipped.length) return [];
-  const names = (why: 'missing' | 'space', text: string): HTMLElement | null => {
+  const names = (why: SyncedFile['skipped'][number]['why'], text: string): HTMLElement | null => {
     const list = skipped.filter((image) => image.why === why).map((image) => image.name);
     return list.length ? el('span', {}, `${tr(text)} `, el('bdi', { dir: 'ltr' }, list.join(', '))) : null;
   };
   return [el('div', { class: 'telegram-say waiting' }, el('b', {}, tr('telegram.card.skipped', { n: fa(skipped.length) })),
-    names('missing', 'telegram.card.skippedMissing'), names('space', 'telegram.card.skippedSpace'))];
+    names('missing', 'telegram.card.skippedMissing'), names('unreadable', 'telegram.card.skippedUnreadable'), names('space', 'telegram.card.skippedSpace'))];
 }
 
 /** the card of one document, opened from its tab: where that document stands, not the whole queue */

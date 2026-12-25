@@ -26,7 +26,8 @@ import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
 import { docKey } from './drafts.js';
-import type { AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
+import { askForMore, wholeWords, withMore } from './cut-answer.js';
+import type { AiMessage, AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
 import { MAX_BAR, descOf, isSkill, promptIcon } from './fedora-prompts.js';
 import { t as tr, getLang, langDir } from './i18n.js';
 import FEDORA_FACE from './chars/fedora-face.webp?url';
@@ -147,12 +148,21 @@ const dots = () => el('span', { class: 'fd-dots', 'aria-hidden': 'true' }, el('i
 const workFig = (size = 44) => el('span', { class: 'fd-wring', style: `width:${size}px;height:${size}px` }, el('span', { class: 'fd-workfig', html: fullHTML(set(), 'fd-bob') }));
 const workLine = (kind) => [el('span', { class: 'fd-work-tx', 'data-kind': kind }, workText(kind)), dots()];
 /** the floating «in progress» bar at the bottom centre of a tab; returns a function that removes it */
+/** what is being written for each tab: closing the tab ends it like the «stop» button */
+const works = new WeakMap<object, Set<() => void>>();
+function addWork(t, stop: () => void): () => void {
+  const running = works.get(t) ?? new Set();
+  works.set(t, running.add(stop));
+  return () => { running.delete(stop); };
+}
+export function stopWorks(t) { for (const stop of [...works.get(t) ?? []]) stop(); }
 function startWork(t, kind, stop) {
   if (!t || !t.pane) return () => {};
+  const over = addWork(t, () => { if (stop) stop(); });
   const bar = el('div', { class: 'fd-workbar', role: 'status', 'aria-live': 'polite' }, workFig(44), ...workLine(kind),
     el('button', { class: 'fd-btn sm', onclick: () => stop && stop() }, tr('common.stop')));
   floatBox(t).append(bar);
-  return () => bar.remove();
+  return () => { over(); bar.remove(); };
 }
 /** the short model name for the chat header */
 const modelShort = () => {
@@ -248,7 +258,7 @@ export function runJob(job, onDelta?): Job {
       if (!j) return;
       if (msg.delta) { j.text += msg.delta; j.onDelta && j.onDelta(j.text); return; }
       live.delete(id);
-      if (msg.done) j.resolve({ text: safeImages(msg.text || '', j.sent), model: msg.model, fallback: msg.fallback });
+      if (msg.done) j.resolve({ text: safeImages(msg.text || '', j.sent), model: msg.model, fallback: msg.fallback, cut: msg.cut });
       else if (msg.cancelled) j.reject({ kind: 'cancelled' });
       else j.reject(msg.error || { kind: 'offline' });
     });
@@ -260,6 +270,27 @@ export function runJob(job, onDelta?): Job {
   if (!cfgOf().model) { live.delete(id); setTimeout(() => reject({ kind: 'nomodel' }), 0); return { promise, cancel: () => {} }; }
   C.api.aiRun(id, cfgOf(), job).catch((e) => { live.delete(id); reject({ kind: 'offline', message: String(e) }); });
   return { promise, cancel: () => C.api.aiCancel(id) };
+}
+
+/** how many times the rest of one answer is asked for */
+const MORE_PARTS = 4;
+/** runJob for work without a card to press «continue» in: an answer that reached the model's limit is continued by itself */
+function runWhole(request, onDelta?): Job {
+  let job = runJob(request, onDelta);
+  let stopped = false;
+  const whole = async (): Promise<JobResult> => {
+    let result = await job.promise;
+    for (let more = 0; result.cut === 'limit' && result.text.trim() && more < MORE_PARTS && !stopped; more++) {
+      const sofar = wholeWords(result.text);
+      job = runJob({ ...request, messages: askForMore(request.messages, sofar) }, onDelta && ((text) => onDelta(withMore(sofar, text))));
+      const next = await job.promise;
+      result = { ...next, text: withMore(sofar, next.text) };
+    }
+    if (stopped) throw { kind: 'cancelled' };
+    if (result.cut) throw { kind: 'cut' };
+    return result;
+  };
+  return { promise: whole(), cancel: () => { stopped = true; return job.cancel(); } };
 }
 
 /** localized text for an error; actions: [{ label, run }] */
@@ -284,6 +315,8 @@ export function errorText(e, retry): [title: string, text: string, actions: Noti
       ? [gem ? tr('ai.err.blockedInGemini') : tr('ai.err.blockedInOther'), tr('ai.err.blockedInText'), [retryAct, changeProv]]
       : [tr('ai.err.blockedOutTitle'), tr('ai.err.blockedOutText'), [retryAct]];
     case 'url': return [tr('ai.err.urlTitle'), tr('ai.err.urlText'), [goSet]];
+    case 'cut': return [tr('ai.err.cutTitle'), tr('ai.err.cutText'), [retryAct]];
+    case 'http': return [tr('ai.err.blockedInOther'), tr('ai.err.httpText'), [retryAct, goSet]];
     case 'timeout': return [tr('ai.err.timeoutTitle'), tr('ai.err.timeoutText'), [retryAct]];
     default: return [tr('ai.err.offlineTitle'), tr('translate.connErrHint'), [retryAct]];
   }
@@ -355,8 +388,9 @@ function rangeOf(view) {
 }
 const plainOfDoc = (doc) => doc.textBetween(0, doc.content.size, '\n', ' ').replace(/\n{3,}/g, '\n\n').trim();
 const plainOfMd = (t, md) => { try { return plainOfDoc(parseMarkdown(t.crepe, md)); } catch { return md; } };
-const cleanReply = (s) => {
+const cleanReply = (s, cut = false) => {
   let x = String(s || '').replace(/^\s*\[\[(EDIT|ANSWER)\]\]\s*\n?/, '');
+  if (cut) x = x.replace(/^\s*```(?:markdown|md)[ \t]*\n/, ''); // its closing fence never came
   // a reply wrapped in a code fence by mistake
   const m = /^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(x);
   if (m) x = m[1];
@@ -617,13 +651,15 @@ function card(cls, label, t, range, onEsc?) {
 }
 const brandHead = (extra) => el('div', { class: 'fd-head' }, el('b', { class: 'fd-brand' }, el('span', { class: 'ic', html: aiIconHTML() }), el('span', { class: 'nm' }, aiName())), extra || null);
 /** these pass by themselves or wait for the person: not faults */
-const NOT_FAULTS = new Set(['quota', 'busy', 'nokey', 'nomodel']);
+const NOT_FAULTS = new Set(['quota', 'busy', 'nokey', 'nomodel', 'cut']);
 const errKind = (e) => (NOT_FAULTS.has(e?.kind) ? 'warn' : 'err');
 const errBox = (e, retry) => {
   const [title, text, actions] = errorText(e, retry);
   const detail = e && e.message && /model|http|blocked|notfree/.test(e.kind || '') ? String(e.message).replace(/^prompt:/, '').slice(0, 180) : '';
   return notice({ kind: errKind(e), title, text: [text, detail ? el('code', { dir: 'ltr' }, detail) : null], actions, below: true, className: 'fd-notice' });
 };
+/** under an answer that is not whole */
+const cutNote = (more) => notice({ kind: 'warn', title: tr('ai.err.cutTitle'), text: tr('ai.err.cutText'), actions: [{ label: tr('ai.err.cutMore'), run: more, tone: 'primary' }], below: true, className: 'fd-notice' });
 const kb = (...keys) => el('span', { class: 'fd-kb' }, keys.map((k) => el('kbd', {}, k)));
 
 // ---------- the first time: what is sent, and to whom ----------
@@ -821,12 +857,14 @@ async function runEdit(t, range, action, preset = null) {
   const beforeMd = selectionMd(t, range);
   const beforeText = view.state.doc.textBetween(range.from, range.to, '\n', ' ').trim();
   // the conversation: every result is a turn; follow-up instructions sit between them, like a chat
-  const versions = preset ? [{ ...preset, instr: null }] : []; // { cmd, md, text, instr }
+  // turn: its place in the conversation; cut: the reply so far, when the end of it is missing
+  const versions = preset ? [{ ...preset, instr: null }] : []; // { cmd, md, text, instr, turn, asked, cut }
   let job = null;
   let cur = versions.length - 1;
   let mode = 'new'; // 'new' | 'diff'
   let stream = '';
   let pendingInstr = null;
+  let growing = null; // the version whose missing end is on its way
   let state = preset ? 'ready' : 'loading';
   let err = null;
   let convo = null;
@@ -871,14 +909,19 @@ async function runEdit(t, range, action, preset = null) {
       head.append(seg);
     }
     body.replaceChildren();
-    versions.forEach((v, i) => { if (v.instr) body.append(youNode(v.instr)); body.append(resultNode(v, i)); });
+    versions.forEach((v, i) => {
+      if (v.instr) body.append(youNode(v.instr));
+      if (v === growing && state === 'loading') return;
+      body.append(resultNode(v, i));
+      if (v.cut && i === cur && state === 'ready') body.append(cutNote(() => { more(v); }));
+    });
     streamNode = null;
     if (state === 'loading') {
       if (pendingInstr) body.append(youNode(pendingInstr));
       streamNode = orderText(el('div', { class: 'fd-res stream' }, el('span', { class: 'tx' }, cleanReply(stream)), el('span', { class: 'fd-cur' })));
       body.append(streamNode);
     }
-    if (state === 'err') body.append(errBox(err, () => (pendingInstr ? refine(pendingInstr) : start())));
+    if (state === 'err') body.append(errBox(err, () => (growing ? more(growing) : pendingInstr ? refine(pendingInstr) : start())));
     foot.replaceChildren();
     if (state === 'loading') {
       foot.append(el('span', { class: 'sp' }), el('button', { class: 'fd-btn', onclick: () => job && job.cancel() }, el('span', { class: 'ic', html: I.stop }), tr('common.stop'), kb('Esc')));
@@ -890,7 +933,7 @@ async function runEdit(t, range, action, preset = null) {
         el('label', { class: 'fd-fu' }, el('span', { class: 'ic', html: aiIconHTML() }), fu),
         el('button', { class: 'fd-btn ghost', title: tr('ai.diff.rewrite'), 'aria-label': tr('ai.diff.rewrite'), onclick: () => (versions.length > 1 ? refine(lastInstr || 'Write a different version.') : start()) }, el('span', { class: 'ic', html: ICON.refresh })),
         el('button', { class: 'fd-btn', onclick: () => { closeFedora(); getView(t.crepe).focus(); } }, tr('common.reject'), kb('Esc')),
-        el('button', { class: 'fd-btn primary', onclick: accept }, tr('common.accept'), kb('Enter')));
+        versions[cur].cut ? el('button', { class: 'fd-btn', onclick: accept }, tr('common.accept')) : el('button', { class: 'fd-btn primary', onclick: accept }, tr('common.accept'), kb('Enter')));
     }
     c.place();
     body.scrollTop = body.scrollHeight;
@@ -910,40 +953,58 @@ async function runEdit(t, range, action, preset = null) {
   const onEnter = (e) => {
     if (e.key !== 'Enter' || state !== 'ready' || document.activeElement === fu) return;
     if (!c.box.isConnected) { document.removeEventListener('keydown', onEnter, true); return; }
-    e.preventDefault(); e.stopPropagation(); accept();
+    if (e.target instanceof HTMLElement && e.target.closest('.notice-btn')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!versions[cur].cut) accept(); // Enter never puts half an answer into the document
   };
   document.addEventListener('keydown', onEnter, true);
   c.onClose = () => { document.removeEventListener('keydown', onEnter, true); if (job && state === 'loading') job.cancel(); focusMark(t, null); };
 
-  const finish = (r, cmd) => {
-    const md = cleanReply(r.text);
-    if (!md) { state = 'err'; err = { kind: 'blocked' }; paint(); return; }
-    convo.push({ role: 'model', text: md });
-    versions.push({ cmd, md, text: plainOfMd(t, md), instr: pendingInstr });
-    pendingInstr = null;
-    cur = versions.length - 1;
+  const finish = (r, cmd, asked) => {
+    const md = cleanReply(r.text, !!r.cut);
+    if (!md) { state = 'err'; err = { kind: r.cut ? 'cut' : 'blocked' }; paint(); return; }
+    const reply = { md, text: plainOfMd(t, md), cut: r.cut ? r.text : null };
+    if (growing) {
+      Object.assign(growing, reply);
+      growing.turn.text = md;
+      diffCache.clear();
+      cur = versions.indexOf(growing);
+      growing = null;
+    } else {
+      const turn = { role: 'model', text: md };
+      convo.push(turn);
+      versions.push({ ...reply, cmd, instr: pendingInstr, turn, asked });
+      pendingInstr = null;
+      cur = versions.length - 1;
+    }
     state = 'ready';
     if (r.fallback) C.toast(tr('ai.toast.fallbackBusy'), 'info', { sub: tr('ai.toast.fallbackHint', { model: r.model }) });
     paint();
-    if (set().aiPreview === false) accept();
+    if (set().aiPreview === false && !r.cut) accept();
   };
-  const go = (cmd) => {
-    state = 'loading'; stream = ''; err = null; paint();
+  const go = (cmd, sofar = '') => {
+    const asked = growing ? growing.asked : [...convo];
+    const join = (text) => (sofar ? withMore(sofar, text) : text);
+    state = 'loading'; stream = sofar; err = null; paint();
     const endWork = startWork(t, action.kind || 'think', () => job && job.cancel());
-    job = runJob({ system: action.system || editSystem(), messages: convo, temperature: 0.3 }, (x) => { stream = x; paintStream(); });
-    job.promise.finally(endWork);
-    job.promise.then((r) => finish(r, cmd)).catch((e) => {
+    job = runJob({ system: action.system || editSystem(), messages: sofar ? askForMore(asked, sofar) : convo, temperature: 0.3 }, (x) => { stream = join(x); paintStream(); });
+    job.promise.then(endWork, endWork);
+    job.promise.then((r) => finish({ ...r, text: join(r.text) }, cmd, asked)).catch((e) => {
       if (e && e.kind === 'cancelled') {
-        if (pendingInstr) { convo.pop(); pendingInstr = null; }
+        if (growing) growing = null;
+        else if (pendingInstr) { convo.pop(); pendingInstr = null; }
         if (versions.length) { state = 'ready'; paint(); } else closeFedora();
         return;
       }
       state = 'err'; err = e; paint();
     });
   };
-  const start = () => { convo = action.userText ? [{ role: 'user', text: action.userText }] : editJob(beforeMd, action.instr).messages; go(action.label); };
+  /** the rest of an answer that was cut */
+  const more = (v) => { growing = v; go(v.cmd, wholeWords(v.cut)); };
+  const start = () => { growing = null; convo = action.userText ? [{ role: 'user', text: action.userText }] : editJob(beforeMd, action.instr).messages; go(action.label); };
   const refine = (instr) => {
     if (!instr) return;
+    growing = null;
     if (pendingInstr) convo.pop(); // retrying a failed follow-up
     lastInstr = instr;
     pendingInstr = instr;
@@ -964,7 +1025,12 @@ async function runEdit(t, range, action, preset = null) {
     await applyChange(t, range, { cmd, beforeMd, beforeText, afterMd: v.md });
   };
 
-  if (preset) { convo = [...editJob(beforeMd, action.instr).messages, { role: 'model', text: preset.md }]; paint(); }
+  if (preset) {
+    const { messages } = editJob(beforeMd, action.instr);
+    Object.assign(versions[0], { asked: messages, turn: { role: 'model', text: preset.md } });
+    convo = [...messages, versions[0].turn];
+    paint();
+  }
   else start();
 }
 
@@ -1027,13 +1093,14 @@ function mdLite(md) {
   return root;
 }
 
-async function runAnswer(t, range, { kind, level, example, question, answer, system, userText, name }: AnswerRequest) {
+async function runAnswer(t, range, { kind, level, example, question, answer, cut, system, userText, name }: AnswerRequest) {
   if (!(await noticeOk())) return;
   const text = kind === 'prompt' ? '' : selectionMd(t, range);
   const levelName = tr((LEVELS.find((x) => x[0] === level) || LEVELS[0])[1]);
   const label = kind === 'prompt' ? name : kind === 'explain' ? (example ? tr('ai.explain.labelWithEx', { level: levelName }) : tr('ai.explain.label', { level: levelName })) : tr('common.quote', { text: question.length > 40 ? question.slice(0, 40) + '…' : question });
-  const convo = [{ role: 'user', text: kind === 'prompt' ? userText : kind === 'explain' ? `Explain this text:\n\n${text}` : `Question about the text below: ${question}\n\nText:\n${text}` }];
-  const turns = []; // { q, a }
+  const convo: AiMessage[] = [{ role: 'user', text: kind === 'prompt' ? userText : kind === 'explain' ? `Explain this text:\n\n${text}` : `Question about the text below: ${question}\n\nText:\n${text}` }];
+  const turns = []; // { q, a, cut }; cut: the end of the last answer is missing
+  let growing = null; // the answer whose end is on its way
   let state = 'loading'; let err = null; let job = null; let stream = '';
   const workKind = kind === 'explain' ? 'explain' : kind === 'prompt' ? 'prompt' : 'think';
   const firstQ = kind === 'question' || kind === 'free-answer' ? (question || label) : kind === 'explain' ? tr('ai.explain.firstQ', { level: example ? tr('ai.explain.levelWithEx', { level: levelName }) : levelName }) : label;
@@ -1081,8 +1148,11 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
     body.append(you(firstQ));
     turns.forEach((x, i) => {
       if (i > 0) body.append(you(x.q));
+      if (x === growing && state === 'loading') return;
       body.append(ai(mdLite(x.a)));
     });
+    const last = turns[turns.length - 1];
+    if (state === 'done' && last && last.cut) body.append(cutNote(() => { more(last); }));
     if (state === 'loading') {
       if (pendingQ) body.append(you(pendingQ));
       if (stream) { const live = mdLite(stream); live.append(el('span', { class: 'fd-cur' })); body.append(ai(live, true)); }
@@ -1100,27 +1170,36 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
     body.scrollTop = body.scrollHeight;
   };
   let pendingQ = null;
-  const go = () => {
-    state = 'loading'; stream = ''; paint();
+  const go = (sofar = '') => {
+    const join = (text) => (sofar ? withMore(sofar, text) : text);
+    state = 'loading'; stream = sofar; paint();
     let raf = 0;
     const endWork = startWork(t, workKind, () => job && job.cancel());
-    job = runJob({ system: system || answerSystem(level, example), messages: convo, temperature: 0.5 }, (s) => {
-      stream = cleanReply(s);
+    job = runJob({ system: system || answerSystem(level, example), messages: sofar ? askForMore(convo.slice(0, -1), sofar) : convo, temperature: 0.5 }, (s) => {
+      stream = cleanReply(join(s));
       if (raf) return;
       raf = requestAnimationFrame(() => { raf = 0; if (state === 'loading') paint(); });
     });
-    job.promise.finally(endWork);
+    job.promise.then(endWork, endWork);
     job.promise.then((r) => {
-      const a = cleanReply(r.text);
-      convo.push({ role: 'model', text: a });
-      turns.push({ q: pendingQ || '', a });
+      const a = cleanReply(join(r.text));
+      if (!a && r.cut) throw { kind: 'cut' };
+      if (growing) {
+        convo[convo.length - 1].text = a;
+        Object.assign(growing, { a, cut: !!r.cut });
+        growing = null;
+      } else {
+        convo.push({ role: 'model', text: a });
+        turns.push({ q: pendingQ || '', a, cut: !!r.cut });
+      }
       pendingQ = null;
       state = 'done'; paint();
       if (r.fallback) C.toast(tr('ai.toast.fallbackBusy'), 'info', { sub: tr('ai.toast.fallbackHint', { model: r.model }) });
       requestAnimationFrame(() => fu.focus());
     }).catch((e) => {
       if (e && e.kind === 'cancelled') {
-        if (stream) { convo.push({ role: 'model', text: stream }); turns.push({ q: pendingQ || '', a: stream }); }
+        if (growing) growing = null;
+        else if (stream) { convo.push({ role: 'model', text: stream }); turns.push({ q: pendingQ || '', a: stream }); }
         else if (pendingQ) convo.pop();
         pendingQ = null;
         if (!turns.length) { closeFedora(); return; }
@@ -1129,11 +1208,13 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
       state = 'err'; err = e; paint();
     });
   };
-  const retry = () => go();
-  const follow = (q) => { if (!q) return; pendingQ = q; convo.push({ role: 'user', text: q }); go(); };
+  /** the rest of the last answer, which was cut */
+  const more = (turn) => { growing = turn; go(wholeWords(turn.a)); };
+  const retry = () => { if (growing) more(growing); else go(); };
+  const follow = (q) => { if (!q) return; growing = null; pendingQ = q; convo.push({ role: 'user', text: q }); go(); };
   if (kind === 'free-answer') {
     // the free instruction already produced an answer
-    turns.push({ q: '', a: answer });
+    turns.push({ q: '', a: answer, cut });
     convo.push({ role: 'model', text: answer });
     state = 'done'; paint();
     return;
@@ -1165,14 +1246,16 @@ async function runFree(t, range, q) {
       if (raf) return;
       raf = requestAnimationFrame(() => { raf = 0; if (openCard === c) paintWait(last); });
     });
-    job.promise.finally(startWork(t, 'think', () => job && job.cancel()));
+    const endWork = startWork(t, 'think', () => job && job.cancel());
+    job.promise.then(endWork, endWork);
     job.promise.then((r) => {
       const raw = String(r.text || '');
       const isAnswer = /^\s*\[\[ANSWER\]\]/.test(raw);
-      const out = cleanReply(raw);
+      const out = cleanReply(raw, !!r.cut);
+      if (!out && r.cut) throw { kind: 'cut' };
       c.onClose = null;
-      if (isAnswer) { runAnswer(t, range, { kind: 'free-answer', question: q, answer: out }); return; }
-      runEdit(t, range, { label: `«${short}»`, instr: q }, { cmd: `«${short}»`, md: out, text: plainOfMd(t, out) });
+      if (isAnswer) { runAnswer(t, range, { kind: 'free-answer', question: q, answer: out, cut: !!r.cut }); return; }
+      runEdit(t, range, { label: `«${short}»`, instr: q }, { cmd: `«${short}»`, md: out, text: plainOfMd(t, out), cut: r.cut ? out : null });
     }).catch((e) => {
       if (e && e.kind === 'cancelled') { closeFedora(); return; }
       c.box.replaceChildren(brandHead(el('span', { class: 'fd-q' }, `«${short}»`)), el('div', { class: 'fd-body' }, errBox(e, go)),
@@ -1792,6 +1875,8 @@ async function runReview(t, action, presetMd = null) {
   reviewBar(t, rv);
   let stopped = false;
   rv.cancel = () => { stopped = true; if (rv.job) rv.job.cancel(); };
+  let closed = false; // the tab and its editor are gone
+  const over = addWork(t, () => { closed = true; rv.cancel(); });
   const sys = editSystem() + '\nThe text is several blocks (paragraphs, headings, list items) separated by blank lines. Keep exactly the same blocks in the same order, one for one, separated by blank lines.';
   for (let i = 0; i < groups.length && !stopped; i++) {
     const g = reviewOf(t).groups.find((x) => x.id === ids[i]);
@@ -1800,7 +1885,7 @@ async function runReview(t, action, presetMd = null) {
     let out;
     if (presetMd != null) out = presetMd;
     else {
-      rv.job = runJob({ system: sys, messages: [{ role: 'user', text: `Instruction: ${action.instr}\n\nText:\n${md}` }], temperature: 0.3 });
+      rv.job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${action.instr}\n\nText:\n${md}` }], temperature: 0.3 });
       try { out = cleanReply((await rv.job.promise).text); } catch (e) {
         if (e && e.kind === 'cancelled') break;
         rv.busy = false; rv.paint();
@@ -1839,6 +1924,8 @@ async function runReview(t, action, presetMd = null) {
     rv.done++;
     rv.paint();
   }
+  over();
+  if (closed) { reviewRun.delete(t); return; }
   rv.busy = false;
   if (reviewRun.get(t) === rv) { rv.paint(); rv.maybeEnd(); }
 }
@@ -1888,8 +1975,9 @@ async function runDocFree(t, anchor, q) {
   };
   paintWait();
   const sys = editSystem() + '\n\n' + FREE_SYSTEM_TAIL + '\n' + langRule().replace('the answer', 'any answer') + '\nFor [[EDIT]] return the whole document.';
-  job = runJob({ system: sys, messages: [{ role: 'user', text: `Instruction: ${q}\n\nText:\n${md}` }], temperature: 0.4 });
-  job.promise.finally(startWork(t, 'think', () => job && job.cancel()));
+  job = runWhole({ system: sys, messages: [{ role: 'user', text: `Instruction: ${q}\n\nText:\n${md}` }], temperature: 0.4 });
+  const endWork = startWork(t, 'think', () => job && job.cancel());
+  job.promise.then(endWork, endWork);
   job.promise.then((r) => {
     const raw = String(r.text || '');
     const out = cleanReply(raw);
@@ -1950,7 +2038,8 @@ async function runOutput(src, kind, o) {
   const bar = el('div', { class: 'fd-srcbar', dir: langDir() });
   floatBox(t).append(bar);
   const srcLink = el('button', { class: 'fd-link', onclick: () => C.activate(src) }, docTitle(src));
-  let job = null; let stopped = false;
+  let job = null; let stopped = false; let closed = false;
+  addWork(t, () => { closed = true; stopped = true; if (job) job.cancel(); });
   const paintBar = (s: OutputProgress) => {
     const wk = { summary: 'summary', explain: 'explain', translate: 'translate', prompt: 'prompt' }[kind] || 'rewrite';
     bar.replaceChildren(...[s.working ? workFig(36) : el('span', { class: 'ic', html: aiIconHTML() }),
@@ -1973,10 +2062,11 @@ async function runOutput(src, kind, o) {
   };
   let shown = ''; let timer = 0;
   const show = (text, now?) => {
+    if (closed) return;
     shown = text;
     if (now) { clearTimeout(timer); timer = 0; setMarkdown(t.crepe, text); return; }
     if (timer) return;
-    timer = setTimeout(() => { timer = 0; setMarkdown(t.crepe, shown); }, 280);
+    timer = setTimeout(() => { timer = 0; if (!closed) setMarkdown(t.crepe, shown); }, 280);
   };
   const end = () => { t.aiOut = { kind, icon: o.icon, working: false }; C.renderTabs(); };
   const runOutputInto = async () => {
@@ -1986,7 +2076,7 @@ async function runOutput(src, kind, o) {
       const s: OutputProgress = { working: true, total: 1, done: 0 };
       t.aiOut.working = true; C.renderTabs();
       paintBar(s); floatBox(t).append(bar);
-      job = runJob({ system, messages: [{ role: 'user', text: md }], temperature: 0.4 }, (x) => show(cleanReply(x)));
+      job = runWhole({ system, messages: [{ role: 'user', text: md }], temperature: 0.4 }, (x) => show(cleanReply(x)));
       try {
         const r = await job.promise;
         show(cleanReply(r.text), true);
@@ -2008,7 +2098,7 @@ async function runOutput(src, kind, o) {
       t.pane.querySelectorAll('.fd-srcerr').forEach((n) => n.remove());
       for (let i = from; i < parts.length && !stopped; i++) {
         s.done = i; paintBar(s);
-        job = runJob({ system, messages: [{ role: 'user', text: parts[i] }], temperature: 0.3 }, (x) => show([...outParts.slice(0, i), cleanReply(x)].join('\n\n')));
+        job = runWhole({ system, messages: [{ role: 'user', text: parts[i] }], temperature: 0.3 }, (x) => show([...outParts.slice(0, i), cleanReply(x)].join('\n\n')));
         try {
           const r = await job.promise;
           outParts[i] = cleanReply(r.text);
@@ -2111,8 +2201,9 @@ async function runDocPrompt(t, range, p, system, user) {
     el('div', { class: 'fd-body' }, el('div', { class: 'fd-txt' }, el('span', { class: 'fd-busy' }, el('span', { class: 'fd-spin' }), tr('ai.doc.writing')))),
     el('div', { class: 'fd-foot' }, el('span', { class: 'sp' }), el('button', { class: 'fd-btn', onclick: () => job && job.cancel() }, el('span', { class: 'ic', html: I.stop }), tr('common.stop'), kb('Esc'))));
   c.place();
-  job = runJob({ system, messages: [{ role: 'user', text: user }], temperature: 0.4 });
-  job.promise.finally(startWork(t, 'prompt', () => job && job.cancel()));
+  job = runWhole({ system, messages: [{ role: 'user', text: user }], temperature: 0.4 });
+  const endWork = startWork(t, 'prompt', () => job && job.cancel());
+  job.promise.then(endWork, endWork);
   job.promise.then((r) => {
     c.onClose = null;
     closeFedora();

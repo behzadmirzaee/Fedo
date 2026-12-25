@@ -92,6 +92,10 @@ export default {
   'ai.err.regionGemini': 'Service unavailable in your region',
   'ai.err.regionOther': 'Access to this service is restricted',
   'ai.err.regionText': 'Try again with a VPN, or choose an OpenAI-compatible provider in Settings that works without a VPN.',
+  'ai.err.cutMore': 'Continue',
+  'ai.err.cutText': 'The model stopped in the middle, so the end is missing.',
+  'ai.err.cutTitle': 'This answer is not complete',
+  'ai.err.httpText': 'This is the service’s own message. If it keeps happening, choose another model.',
   'ai.err.timeoutText': 'The model took too long to respond. Try again.',
   'ai.err.timeoutTitle': 'Request timed out',
   'ai.err.urlText': 'The address must start with https://.',
@@ -659,6 +663,7 @@ export default {
   'file.showInFolder': 'Show in folder',
 
   // ---------- Find & Replace ----------
+  'fileError.notText': 'This isn’t a text file',
   'find.all': 'All',
   'find.applyAll': 'Apply all',
   'find.close': 'Close',
@@ -896,6 +901,9 @@ export default {
   'keys.translateSel': 'Translate selection',
 
   // ---------- App Icon ----------
+  'link.ask.network': 'This file is on another computer in the network. Open it only if you trust the author of this document.',
+  'link.ask.program': 'This file may be a program and could run when it opens. Open it only if you trust the author of this document.',
+  'link.ask.title': 'Open “{name}”?',
   'logo.changedToast': 'App icon updated',
   'logo.currentName': 'Current icon',
   'logo.firstRunText': 'Which icon do you like? You can change it anytime in Settings.',
@@ -999,6 +1007,7 @@ export default {
   'save.nativeDialog': 'Windows dialog…',
   'save.nativeDialogTip': 'Save using the native Windows dialog',
   'save.notSelected': 'Not selected',
+  'save.openInTab': 'Open in another tab',
   'save.overwrite': 'Overwrite',
   'save.overwriteMany': 'Overwrite',
   'save.overwriteText': 'Replace the existing file? Its current content will be lost.',
@@ -1371,6 +1380,7 @@ export default {
   'telegram.card.sendNow': 'Send now',
   'telegram.card.skipped': 'Images not sent: {n}',
   'telegram.card.skippedMissing': 'File not found on disk:',
+  'telegram.card.skippedUnreadable': 'File couldn’t be read, maybe it’s open in another app:',
   'telegram.card.skippedSpace': 'No room, the total would pass 20 MB:',
   'telegram.card.thisDoc': 'Sync this document',
   'telegram.card.tokenText': 'Sending is paused. Your files are saved on this computer and stay in the queue.',
@@ -1492,6 +1502,11 @@ export default {
 
   // ---------- Toasts ----------
   'toast.allTextCopied': 'Copied all document text',
+  'toast.damagedText': 'Some letters of this file can’t be read',
+  'toast.damagedTextHint': 'After saving, � stays in their place',
+  'toast.fileNotOpened': '“{name}” did not open',
+  'toast.oldEncoding': 'This file was in {name}',
+  'toast.oldEncodingHint': 'Saving converts it to UTF-8',
   'unsaved.back': 'Your unsaved changes are back too.',
   'unsaved.toFile': 'Go back to the file',
   'recent.inBoth': 'In Fedo and Telegram',
@@ -1577,6 +1592,7 @@ export default {
   'translate.insertBelow': 'Insert below',
   'translate.keyMove': 'Navigate',
   'translate.keyPick': 'Select',
+  'translate.losesStyle': 'Replacing removes bold words and links inside a sentence.',
   'translate.noLangFound': 'No language matching "{q}"',
   'translate.openInGoogle': 'Open in Google',
   'translate.otherMeanings': 'Other meanings',
