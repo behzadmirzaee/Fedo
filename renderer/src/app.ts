@@ -446,11 +446,13 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   }, true);
   installClickScrollGuard(t);
   wys.addEventListener('keydown', () => { t.lastKeyAt = Date.now(); }, true);
-  // Ctrl+click opens links
+  // the text keeps the focus: without it, Milkdown shows no box above the next link
+  wys.addEventListener('mousedown', (e) => { if (closestFrom(e.target, '.link-display')) e.preventDefault(); });
+  // Ctrl+click opens a link, and a plain click opens the address in the box above it
   wys.addEventListener('click', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
     const a = closestFrom(e.target, 'a[href]');
     if (!a || a.closest('.cm-editor')) return;
+    if (!(e.ctrlKey || e.metaKey || a.matches('.link-display'))) return;
     e.preventDefault(); e.stopPropagation();
     openLink(t, a.getAttribute('href'));
   }, true);

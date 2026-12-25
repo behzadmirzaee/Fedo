@@ -76,3 +76,55 @@ for (const [typed, written] of [['example.com', '[word](https://example.com) res
     assert.equal(fedo.read('a.md'), written);
   }));
 }
+
+/** a plain click on the address in the box that opens above a link */
+async function pressAddress(fedo, address) {
+  await fedo.page.mouse.move(5, 300);
+  await fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${nameOf(address)}$`) }).first().hover();
+  const shown = fedo.page.locator('.pane.active .milkdown-link-preview[data-show="true"] .link-display');
+  assert.equal(await until(async () => ((await shown.count()) ? shown.textContent() : null), (text) => text === address), address);
+  await shown.click();
+}
+test('the address above a link opens with a plain click (#157)', withFedo({ files: { ...FILES, 'a.md': `${FILES['a.md']}\n[theend](#the-end)\n\n${'line\n\n'.repeat(60)}## The end\n` }, open: ['a.md'] }, async (fedo) => {
+  await watch(fedo);
+  for (const [address, result] of [['doc.pdf', 'doc.pdf'], ['https://example.com', 'https://example.com'], ['example.org/page', 'https://example.org/page'], ['info@example.com', 'mailto:info@example.com']]) {
+    await pressAddress(fedo, address);
+    const [first, ...more] = await until(() => opened(fedo), (list) => list.length);
+    assert.ok(first?.replace(/\/$/, '').endsWith(result), `${address}: ${first}`);
+    await wait(200);
+    assert.deepEqual([...more, ...await opened(fedo)], [], `${address} opens once`);
+  }
+  await pressAddress(fedo, 'tool.exe');
+  assert.match(await until(() => fedo.dialog()) ?? '', /only if you trust/);
+  await fedo.press('Cancel');
+  assert.deepEqual(await opened(fedo), []);
+  await fedo.page.locator('.pane.active .ProseMirror a', { hasText: /^missingpdf$/ }).click(); // back from the question to the text
+  await pressAddress(fedo, 'missing.pdf');
+  assert.ok(await until(async () => (await fedo.toasts()).some((toast) => toast.includes('missing.pdf'))));
+  await pressAddress(fedo, '#the-end');
+  const top = () => fedo.page.evaluate(() => Math.round(document.querySelector('.pane.active').scrollTop));
+  assert.ok(await until(top, (y) => y > 500) > 500, 'the page goes to the heading');
+  await wait(900);
+  assert.ok(await top() > 500, 'and stays there');
+  await fedo.page.evaluate(() => { document.querySelector('.pane.active').scrollTop = 0; });
+  await wait(300);
+  await pressAddress(fedo, 'note.md');
+  assert.ok(await until(async () => (await fedo.text()) === 'the note'));
+  assert.deepEqual(fedo.errors, []);
+}));
+
+test('a plain click on the link itself still opens nothing, and the buttons of the box work (#157)', withFedo({ files: { 'a.md': '[note](note.md)\n', 'note.md': 'the note\n' }, open: ['a.md'] }, async (fedo) => {
+  await fedo.page.locator('.pane.active .ProseMirror a').click();
+  await wait(500);
+  assert.equal(await fedo.text(), 'note');
+  const box = fedo.page.locator('.pane.active .milkdown-link-preview[data-show="true"]');
+  await box.locator('.link-edit-button').click();
+  assert.equal(await fedo.page.locator('.pane.active .milkdown-link-edit input').inputValue(), 'note.md');
+  await fedo.key('Escape');
+  await wait(300);
+  await fedo.page.mouse.move(5, 300);
+  await fedo.page.locator('.pane.active .ProseMirror a').hover();
+  await box.locator('.link-remove-button').click();
+  await fedo.save();
+  assert.equal(fedo.read('a.md'), 'note\n');
+}));
