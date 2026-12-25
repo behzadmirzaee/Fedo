@@ -85,3 +85,46 @@ test('selected cells of a table are translated in place, whichever way they were
   await fedo.save();
   assert.equal(fedo.read('a.md').replace(/ +/g, ' ').replace(/-+/g, '-'), '| one | two | three |\n| - | - | - |\n| four | FIVE | SIX |\n| seven | EIGHT | NINE |\n');
 }));
+
+/** like Google: finds one language for each request, by most of its letters */
+const oneLanguage = (fedo) => fedo.answer('translate:text', (_extra, text, sl, tl) => {
+  const count = (letters) => (text.match(letters) ?? []).length;
+  const src = sl === 'auto' ? (count(/[\u0620-\u06d3]/g) >= count(/[a-z]/gi) ? 'fa' : 'en') : sl;
+  return { ok: true, src, alts: [], text: src === tl ? text : text.split('\n').map((line) => `${tl}(${line})`).join('\n') };
+});
+const EN = ['The first English paragraph is here.', 'The second one is a little longer than that.', 'And a third.'];
+const FA = ['پاراگراف فارسی اول این‌جا است.', 'دومی کمی بلندتر از آن است.', 'و سومی.'];
+const inTo = (language) => (text) => `${language}(${text})`;
+const MIXED = [
+  ['English with one Persian paragraph', [FA[0], ...EN], [FA[0], ...EN.map(inTo('fa'))]],
+  ['Persian with one English paragraph', [EN[2], ...FA], [EN[2], ...FA.map(inTo('en'))]],
+  ['an English sentence with a Persian word', ['The word سلام means hello.'], [inTo('fa')('The word سلام means hello.')]],
+  ['only Persian', FA, FA.map(inTo('en'))],
+  ['only English', EN, EN.map(inTo('fa'))],
+];
+for (const [what, before, after] of MIXED) {
+  test(`the direction of ${what} (#159)`, withFedo({ files: { 'a.md': before.join('\n\n') + '\n' } }, async (fedo) => {
+    await oneLanguage(fedo);
+    await selectAll(fedo);
+    await translate(fedo, 'Replace');
+    await fedo.save();
+    assert.equal(fedo.read('a.md'), after.join('\n\n') + '\n');
+    assert.deepEqual(fedo.errors, []);
+  }));
+}
+
+test('a long English document with a Persian beginning, and a target chosen by hand (#159)', withFedo({ files: { 'a.md': [FA[0], LONG.trim(), FA[1]].join('\n\n') + '\n' }, settings: { trTo: 'fa' } }, async (fedo) => {
+  await oneLanguage(fedo);
+  await selectAll(fedo);
+  await translate(fedo, 'Replace');
+  await fedo.save();
+  assert.equal(fedo.read('a.md'), [FA[0], ...LONG.trim().split('\n\n').map(inTo('fa')), FA[1]].join('\n\n') + '\n');
+}));
+
+test('a Persian sentence that is mostly English names still goes to English (#159)', withFedo({ files: { 'a.md': 'نصب React Native Development Tools روی Windows\n' } }, async (fedo) => {
+  await fedo.answer('translate:text', (_extra, text, _sl, tl) => ({ ok: true, src: 'fa', alts: [], text: tl === 'fa' ? text : 'Installing it' }));
+  await selectAll(fedo);
+  await translate(fedo, 'Replace');
+  await fedo.save();
+  assert.equal(fedo.read('a.md'), 'Installing it\n');
+}));

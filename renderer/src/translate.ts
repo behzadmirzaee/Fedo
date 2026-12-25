@@ -1,7 +1,7 @@
 // Built-in extensions "translator" and "Google search" for the selection toolbar.
 // The translator card opens under the selection on request only (button or Alt+T); its main job is to show
 // the meaning, so the language pickers and the actions (copy, replace, insert below) stay quiet.
-import { linesOf, marksOf, piecesOf, translateAll } from './translate-pieces.js';
+import { isMostlyPersian, linesOf, marksOf, piecesOf, translateAll } from './translate-pieces.js';
 import { notice } from './notice.js';
 import { retryAction } from './toast.js';
 import { el, ICON } from './ui.js';
@@ -41,7 +41,6 @@ export const langName = (code) => {
   const map = getLang() === 'en' ? NAME_EN : NAME_FA;
   return map[code] || map[String(code).split('-')[0]] || code;
 };
-const PERSIAN = /[؀-ۿ]/;
 /** Same rule as the document: any Persian/Arabic/Hebrew letter → right-to-left, otherwise left-to-right.
  *  A tab with a forced direction ('rtl' / 'ltr') puts every line on that side; words keep their order. */
 function placeText(node, align) {
@@ -85,11 +84,12 @@ export function openTranslate(opts) {
   const pieces = piecesOf(view.state.doc, opts.ranges);
   if (!pieces.length) return;
   const range = { from: opts.ranges[0].from, to: opts.ranges.at(-1).to };
+  const written = isMostlyPersian(pieces.map((piece) => piece.text)) ? 'fa' : 'en';
   /** bold words or a link inside a sentence have no known place in its translation */
   const losesStyle = pieces.some((piece) => marksOf(view.state.doc, piece).mixed);
   const st = {
     sl: 'auto',
-    tl: settings.trTo && settings.trTo !== 'auto' ? settings.trTo : (PERSIAN.test(text) ? 'en' : 'fa'),
+    tl: settings.trTo && settings.trTo !== 'auto' ? settings.trTo : (written === 'fa' ? 'en' : 'fa'),
     detected: null,
     result: null, // { text, texts (one for each piece), alts }
     state: 'loading', // loading | done | err
@@ -134,7 +134,7 @@ export function openTranslate(opts) {
     });
     return b;
   };
-  const srcLang = () => (st.sl === 'auto' ? st.detected || (PERSIAN.test(text) ? 'fa' : 'en') : st.sl);
+  const srcLang = () => (st.sl === 'auto' ? st.detected || written : st.sl);
   const srcRow = el('div', { class: 'tr-row' }, src, listenBtn(() => text, srcLang));
   const body = el('div', { class: 'tr-body' });
   const gt = el('button', { class: 'tr-gt', title: t('translate.openInGoogle') }, el('span', {}, 'Google Translate'), el('span', { class: 'ic', html: I.ext }));
@@ -346,7 +346,12 @@ export function openTranslate(opts) {
         if (b && b.ok && a && a.ok && b.text.trim() !== a.text.trim()) asName = b.text.trim();
       } else {
         const { sl, tl } = st;
-        r = await translateAll(pieces.map((piece) => piece.text), (part) => api.translate(part, sl, tl), (found) => my === st.seq && card === self && !wrongWay(found), MAX);
+        r = await translateAll(pieces.map((piece) => piece.text), {
+          ask: (part) => api.translate(part, sl, tl),
+          goOn: (found) => my === st.seq && card === self && !wrongWay(found),
+          max: MAX,
+          target: tl,
+        });
       }
     } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
     if (my !== st.seq || card !== self) return;
@@ -380,7 +385,7 @@ export function openTranslate(opts) {
   };
 
   swapBtn.addEventListener('click', () => {
-    const from = st.sl === 'auto' ? (st.detected || (PERSIAN.test(text) ? 'fa' : 'en')) : st.sl;
+    const from = st.sl === 'auto' ? (st.detected || written) : st.sl;
     st.sl = st.tl; st.tl = from;
     closeMenu(); run();
   });

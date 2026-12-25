@@ -20,6 +20,16 @@ export interface Translation {
 }
 
 const LETTER = /\p{L}/u;
+const PERSIAN_LETTERS = /(?=\p{L})\p{Script=Arabic}/gu;
+const OTHER_LETTERS = /(?=\p{L})\P{Script=Arabic}/gu;
+const countOf = (text: string, letters: RegExp): number => text.match(letters)?.length ?? 0;
+
+/** at least half of the letters are Persian or Arabic; a few names or words in the other alphabet change nothing */
+export function isMostlyPersian(texts: readonly string[]): boolean {
+  const all = texts.join(' ');
+  const persian = countOf(all, PERSIAN_LETTERS);
+  return persian > 0 && persian >= countOf(all, OTHER_LETTERS);
+}
 
 /** code stays as it is, unless nothing else is selected */
 export function piecesOf(doc: DocNode, ranges: readonly TextRange[], withCode = false): Piece[] {
@@ -89,18 +99,37 @@ export function cutLong(text: string, max: number): string[] {
   return [...parts, rest];
 }
 
-/**
- * Translates every text, several in one request where they fit. `goOn` gets the language that was found and
- * can end the work (then null comes back). The first failure is the answer to all: nothing is left half done.
- */
-export async function translateAll(texts: readonly string[], ask: (text: string) => Promise<Translation>, goOn: (src: string | null) => boolean, max: number): Promise<(Translation & { texts: string[] }) | null> {
-  const lines = texts.flatMap((text, of) => cutLong(text, max).map((part) => ({ of, text: part })));
-  const requests: (typeof lines)[] = [];
+interface Line { of: number; text: string }
+
+function requestsOf(lines: readonly Line[], max: number): Line[][] {
+  const requests: Line[][] = [];
   let size = 0;
   for (const line of lines) {
     const last = requests.at(-1);
     if (last && size + line.text.length + 1 <= max) { last.push(line); size += line.text.length + 1; } else { requests.push([line]); size = line.text.length; }
   }
+  return requests;
+}
+
+interface Work {
+  ask: (text: string) => Promise<Translation>;
+  /** gets the language most of the text is in, and can end the work: then null comes back */
+  goOn: (src: string | null) => boolean;
+  max: number;
+  /** a text that turns out to be in this language already stays as it is */
+  target?: string;
+}
+
+/**
+ * Translates every text, several in one request where they fit. One request gets one language from the translator,
+ * so Persian texts and the others never share one (#159). The first failure is the answer to all: nothing is left half done.
+ */
+export async function translateAll(texts: readonly string[], { ask, goOn, max, target }: Work): Promise<(Translation & { texts: string[] }) | null> {
+  const lines = texts.flatMap((text, of) => cutLong(text, max).map((part) => ({ of, text: part })));
+  const main = isMostlyPersian(texts);
+  const isMain = ({ of }: Line): boolean => isMostlyPersian([texts[of] ?? '']) === main;
+  const rest = requestsOf(lines.filter((line) => !isMain(line)), max);
+  const requests = [...requestsOf(lines.filter(isMain), max), ...rest];
   const done: string[][] = texts.map(() => []);
   let first: Translation | null = null;
   while (requests.length) {
@@ -109,6 +138,7 @@ export async function translateAll(texts: readonly string[], ask: (text: string)
     first ??= answer;
     if (!answer.ok) return { ...answer, texts: [] };
     if (!goOn(first.src ?? null)) return null;
+    if (rest.length && answer.src === target) { request.forEach(({ of, text }) => { done[of]?.push(text); }); continue; }
     const text = answer.text ?? '';
     const back = request.length > 1 ? text.replace(/\n+$/, '').split('\n').map((line) => line.trim()) : [text];
     if (back.length === request.length && back.every(Boolean)) request.forEach(({ of }, i) => { done[of]?.push(back[i] ?? ''); });
