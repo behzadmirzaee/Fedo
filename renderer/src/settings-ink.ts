@@ -14,6 +14,8 @@ const SURFACES = [
   ['--nav', '--pane'], ['--fill', '--card'], ['--track', '--pane'], ['--raised', '--card'],
   ['--chosen', '--card'], ['--tint', '--card'], ['--note', '--card'], ['--here', '--nav'],
 ] as const;
+/** a dialog is lifted off the page, so its own surfaces can be too close to the text as well */
+const LIFTED = [['--pane', '--bg'], ['--card', '--pane']] as const;
 
 interface Ink {
   color: string;
@@ -45,16 +47,20 @@ function soften(surface: string, base: string, text: string): string {
 
 /** call when the window opens and after the theme changed */
 export function fitSettingsInk(box: HTMLElement): void {
-  for (const [name] of SURFACES) box.style.removeProperty(name);
+  const isDialog = box.classList.contains('dialog');
+  const surfaces = isDialog ? [...LIFTED, ...SURFACES] : SURFACES;
+  for (const [name] of surfaces) box.style.removeProperty(name);
   const eye = createEye(box);
   const see = (name: string): string => eye.see([`var(${name})`]);
   const text = see('--fg');
   const lightText = lum(text) > lum(see('--bg'));
   // light text on a dark page: the cards get lighter instead of whiter
   box.classList.toggle('dark', lightText);
-  for (const [name, base] of SURFACES) box.style.setProperty(name, soften(see(name), see(base), text));
+  for (const [name, base] of surfaces) box.style.setProperty(name, soften(see(name), see(base), text));
   // no room left above the card for a lighter part: the rest of the control sinks instead
-  if (lightText && contrast(see('--raised'), see('--track')) < APART_MIN) box.style.setProperty('--track', mix('#000000', SUNK, see('--card')));
+  // (in a dialog it is the buttons that would disappear into the window)
+  if (lightText && contrast(see(isDialog ? '--pane' : '--raised'), see('--track')) < APART_MIN) box.style.setProperty('--track', mix('#000000', SUNK, see('--card')));
+  if (isDialog) box.classList.toggle('faint', contrast(see('--pane'), see('--track')) < APART_MIN);
   const pole = lightText ? '#ffffff' : '#000000';
   for (const [name, { color, on, min }] of Object.entries(INKS)) box.style.setProperty(name, ensure(eye.see([color]), on.map(see), min, pole));
   box.style.setProperty('--on-danger', onColor(see('--danger-fill')));
