@@ -2055,12 +2055,24 @@ async function copyImage(blk) {
     toast(tr('toast.imageCopied'), 'ok');
   } catch { toast(tr('toast.imageCopyFailed'), 'err'); }
 }
+/** places of the pictures with this address */
+function picturesWith(t, src: string): number[] {
+  const places: number[] = [];
+  getView(t.crepe).state.doc.descendants((n, p) => { if (/image/.test(n.type.name) && n.attrs.src === src) places.push(p); });
+  return places;
+}
+/** The same picture may be in a document more than once. While one was being edited the document may have changed too:
+ *  it is still the third of three, or else the nearest to where it was. */
+function sameOne(before: number[], place: number, now: number[]): number | undefined {
+  return now.length === before.length ? now[before.indexOf(place)] : now.toSorted((a, b) => Math.abs(a - place) - Math.abs(b - place))[0];
+}
 const IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif' };
 async function editImage(t, blk) {
   if (settings.extImage === false) return;
   if (t.locked) { showLockedToast(); return; }
   const info = imageInfo(t, blk);
   if (!canEditImage(info)) return;
+  const places = picturesWith(t, info.src);
   let bytes, ext = info.ext;
   try {
     if (info.kind === 'file') bytes = await api.readImage(info.abs);
@@ -2096,18 +2108,17 @@ async function editImage(t, blk) {
       newSrc = r.relative || toFileURL(r.absolute);
     }
   } catch { toast(tr('toast.imageSaveFailed'), 'err'); return; }
-  const setSrc = (from, to) => {
-    const v = getView(t.crepe);
-    let at = null;
-    v.state.doc.descendants((n, p) => { if (at == null && /image/.test(n.type.name) && n.attrs.src === from) { at = p; return false; } });
-    if (at == null) return false;
-    const n = v.state.doc.nodeAt(at);
-    v.dispatch(v.state.tr.setNodeMarkup(at, undefined, { ...n.attrs, src: to }));
+  const setSrc = (at: number | undefined, to: string) => {
+    if (at === undefined) return false;
+    const { state, dispatch } = getView(t.crepe);
+    dispatch(state.tr.setNodeMarkup(at, undefined, { ...state.doc.nodeAt(at).attrs, src: to }));
     return true;
   };
-  setSrc(info.src, newSrc);
+  const at = sameOne(places, info.pos, picturesWith(t, info.src));
+  setSrc(at, newSrc);
+  const edited = picturesWith(t, newSrc);
   getView(t.crepe).focus();
-  const actions = [undoAction(() => setSrc(newSrc, info.src))];
+  const actions = [undoAction(() => setSrc(sameOne(edited, at, picturesWith(t, newSrc)), info.src))];
   if (info.kind === 'file') toast(tr('toast.imageSavedOriginalKept'), 'ok', { sub: tr('toast.originalKept'), actions }); else toast(tr('toast.imageSavedBesideDoc'), 'ok', { actions });
 }
 
