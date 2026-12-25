@@ -116,7 +116,8 @@ contextBridge.exposeInMainWorld('api', {
   historyMove: inv('history:move'),
 
   getSettings: inv('settings:get'),
-  setSettings: inv('settings:set'),
+  changeSettings: inv('settings:change'),
+  onSettingsChanged: on('settings-changed'),
   getSession: inv('session:get'),
   setSession: inv('session:set'),
   customThemes: inv('themes:custom'),

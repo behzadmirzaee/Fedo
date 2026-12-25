@@ -10,6 +10,7 @@ const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
 const { openFile } = require('./open-file');
 const { readText } = require('./text-file');
+const { setupSettings } = require('./settings-store');
 const { picturesOf, settle } = require('./telegram/bundle');
 
 const isDev = !!process.env.VITE_DEV_URL;
@@ -977,8 +978,7 @@ ipcMain.handle('history:move', async (_e, from, to) => {
 });
 
 // ---------- IPC: settings, session, themes ----------
-ipcMain.handle('settings:get', () => readJSON(settingsFile(), {}));
-ipcMain.handle('settings:set', (_e, s) => writeJSON(settingsFile(), s));
+setupSettings({ ipcMain, windows: () => BrowserWindow.getAllWindows(), read: (otherwise) => readJSON(settingsFile(), otherwise), write: (settings) => writeJSON(settingsFile(), settings) });
 ipcMain.handle('app:reload-windows', (e) => {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed() && w.webContents !== e.sender) w.webContents.send('ui-lang-changed');

@@ -194,7 +194,8 @@ interface FedoApi {
   historyMove(from: string, to: string): Promise<unknown>;
 
   getSettings(): Promise<Record<string, unknown> | null>;
-  setSettings(settings: object): Promise<unknown>;
+  changeSettings(change: import('./settings-sync.js').SettingsChange): Promise<unknown>;
+  onSettingsChanged: FedoListener<[news: Record<string, unknown>]>;
   getSession(): Promise<unknown>;
   setSession(session: unknown): Promise<unknown>;
   customThemes(): Promise<{ id: string; name: string; css: string }[]>;

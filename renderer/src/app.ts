@@ -52,6 +52,7 @@ import { isolatePhrases } from './ltr-isolate.js';
 import { addressOf, decodeAddress, pictureAddresses, plainAddress, serverOf } from './local-address.js';
 import { webAddressOf } from './web-address.js';
 import { inFormOf } from './text-form.js';
+import { SettingsSync } from './settings-sync.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -3633,13 +3634,27 @@ function applyAll() {
   updateStatus();
 }
 let persistT = null;
-function persistSettings() { clearTimeout(persistT); persistT = setTimeout(() => api.setSettings(settings), 300); }
+let settingsSync = new SettingsSync({}, DEFAULTS);
+/** only what this window changed: other windows have their own copy of the settings (#125) */
+const sendSettings = () => { clearTimeout(persistT); return settingsSync.send(settings, (change) => api.changeSettings(change)); };
+function persistSettings() { clearTimeout(persistT); persistT = setTimeout(() => { sendSettings().catch(() => {}); }, 300); }
+/** another window changed them */
+async function settingsCame(news: Record<string, unknown>) {
+  const { taken, toShow } = settingsSync.take(settings, news);
+  if (taken.includes('recent') && filesShown() && settings.sideView === 'recent') void renderRecent();
+  if (!toShow.length) return;
+  if (toShow.includes('theme') && !THEMES.some((th) => th.id === settings.theme)) customThemes = await api.customThemes().catch(() => customThemes);
+  showSettings(toShow);
+}
 function updateSettings(patch) {
   Object.assign(settings, patch);
-  applyAll();
   persistSettings();
-  if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => k in patch)) { paintBrand(); renderTabs(); refreshAiViews(); }
-  if ('aiMarks' in patch) refreshAiViews();
+  showSettings(Object.keys(patch));
+}
+function showSettings(changed: string[]) {
+  applyAll();
+  if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => changed.includes(k))) { paintBrand(); renderTabs(); refreshAiViews(); }
+  if (changed.includes('aiMarks')) refreshAiViews();
 }
 function fontItems(key) {
   return FONTS.map((f) => ({
@@ -5187,11 +5202,13 @@ function forgetMissingDraftMeta(drafts) {
   const meta = Object.fromEntries(Object.entries(settings.draftMeta).filter(([id]) => keep.has(id)));
   if (Object.keys(meta).length !== Object.keys(settings.draftMeta).length) { settings.draftMeta = meta; persistSettings(); }
 }
-async function persistNow() { clearTimeout(persistT); await api.setSettings(settings); await saveSession(); }
+async function persistNow() { await sendSettings(); await saveSession(); }
 
 export async function start() {
   const disk = (await api.getSettings()) || {};
   settings = { ...DEFAULTS, ...disk };
+  settingsSync = new SettingsSync(disk, DEFAULTS);
+  api.onSettingsChanged((news) => { void settingsCame(news); });
   // a brand-new install starts in English; the first-run window lets the person switch to Persian
   if (!disk.langChosen && !disk.logoChosen && !disk.welcomed) settings.uiLang = 'en';
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
@@ -5264,7 +5281,7 @@ export async function start() {
     if (!settings.welcomed && !settings.logoChosen && winRole === 'main' && !tabs.length) {
       const lang = await askLanguage(settings.uiLang);
       settings.langChosen = true;
-      if (lang !== settings.uiLang) { settings.uiLang = lang; await api.setSettings(settings); location.reload(); return; }
+      if (lang !== settings.uiLang) { settings.uiLang = lang; await sendSettings(); location.reload(); return; }
     }
     settings.langChosen = true;
     persistSettings();

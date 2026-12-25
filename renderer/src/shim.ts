@@ -1,6 +1,9 @@
 // In-memory stand-in for the Electron bridge, used only when the UI runs in a normal browser (tests).
 import { VersionId } from './ids.js';
 
+const withPart = (value, { put, drop }) => (Array.isArray(value)
+  ? [...put.map(([, entry]) => entry), ...value]
+  : Object.fromEntries([...Object.entries(value ?? {}).filter(([id]) => !drop.includes(id)), ...put]));
 export function installShim() {
   const files = new Map();
   const hist = new Map();
@@ -59,8 +62,8 @@ export function installShim() {
     historyLabel: async (p, id, label) => { hist.get(p).find((v) => v.id === id).label = label; },
     historyDelete: async (p, id) => { hist.set(p, hist.get(p).filter((v) => v.id !== id)); },
     historyMove: async (a, b) => { if (hist.has(a)) hist.set(b, hist.get(a).slice()); },
-    getSettings: async () => settings, setSettings: async (s) => {
-      settings = JSON.parse(JSON.stringify(s));
+    getSettings: async () => settings, onSettingsChanged: on('settings-changed'), changeSettings: async ({ fill, set, entries }) => {
+      settings = JSON.parse(JSON.stringify({ ...fill, ...settings, ...set, ...Object.fromEntries(Object.entries(entries).map(([key, part]) => [key, withPart(settings[key], part)])) }));
       if (!window.__nvSettings) { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* ignore */ } }
     },
     getSession: async () => session, setSession: async (s) => { session = s; },
