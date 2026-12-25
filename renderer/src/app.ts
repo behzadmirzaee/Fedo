@@ -49,6 +49,7 @@ import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
+import { addressOf, decodeAddress, pictureAddresses, plainAddress } from './local-address.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -315,7 +316,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     groupId: group && groups.has(group) ? group : null,
   };
   applyTabDir(t);
-  t.crepe = await createEditor(wys, content, editorHooks(t));
+  try { t.crepe = await createEditor(wys, content, editorHooks(t)); } catch (e) { pane.remove(); throw e; }
   applyTabDir(t);
   applySpell(t);
   // the alignment just picked in a column toolbar shows as chosen at once
@@ -539,10 +540,12 @@ function toFileURL(p) {
   const norm = p.replace(/\\/g, '/');
   return 'file://' + (norm.startsWith('/') ? '' : '/') + encodeURI(norm).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }
+/** a file's full address, safe inside `![](…)` */
+const fileAddress = (path: string): string => toFileURL(path).replace(/[()]/g, addressOf);
 function resolveImage(t, url) {
   if (!url || /^(https?:|data:|blob:|file:)/i.test(url)) return url;
   if (/^[a-zA-Z]:[\\/]/.test(url) || url.startsWith('/')) return toFileURL(url);
-  if (t.path) return toFileURL(dirname(t.path) + '/' + decodeURI(url));
+  if (t.path) return toFileURL(dirname(t.path) + '/' + decodeAddress(url));
   return url;
 }
 async function openLink(t, href) {
@@ -551,12 +554,12 @@ async function openLink(t, href) {
   if (/^www\./i.test(href)) return api.openUrl('https://' + href);
   if (href.startsWith('#')) {
     // jump to a heading inside the document
-    const slug = decodeURIComponent(href.slice(1)).toLowerCase();
+    const slug = decodeAddress(href.slice(1)).toLowerCase();
     const h = headingsFromView(t.crepe).find((x) => x.text.trim().toLowerCase().replace(/\s+/g, '-') === slug);
     if (h) jumpTo(t.crepe, h.pos);
     return;
   }
-  const clean = decodeURI(href.split('#')[0]);
+  const clean = decodeAddress(href.split('#')[0]);
   const abs = /^[a-zA-Z]:[\\/]/.test(clean) || clean.startsWith('/') ? clean : t.path ? dirname(t.path) + '/' + clean : null;
   if (!abs) return;
   if (/\.(md|markdown|mdown|mkd|txt)$/i.test(abs)) {
@@ -573,8 +576,7 @@ function showSelectionCount(text) {
 async function insertImageFromDisk(t) {
   const r = await api.pickImage(t.path);
   if (!r) return;
-  const src = r.relative || toFileURL(r.absolute);
-  t.crepe.editor.action(insert(`![](${src.replace(/ /g, '%20')})`));
+  t.crepe.editor.action(insert(`![](${r.relative ? addressOf(r.relative) : fileAddress(r.absolute)})`));
   getView(t.crepe).focus();
 }
 async function uploadImage(t, file) {
@@ -1934,8 +1936,8 @@ function imageInfo(t, blk) {
   else if (/^(blob:)/i.test(src) || !src) kind = 'none';
   else {
     let p = src;
-    if (/^file:/i.test(p)) p = decodeURI(p.replace(/^file:\/\/\/?/i, '/')).replace(/^\/([a-zA-Z]:)/, '$1');
-    else if (!/^[a-zA-Z]:[\\/]/.test(p) && !p.startsWith('/')) p = t.path ? dirname(t.path) + '/' + decodeURI(p) : null;
+    if (/^file:/i.test(p)) p = decodeAddress(p.replace(/^file:\/\/\/?/i, '/')).replace(/^\/([a-zA-Z]:)/, '$1');
+    else if (!/^[a-zA-Z]:[\\/]/.test(p) && !p.startsWith('/')) p = t.path ? dirname(t.path) + '/' + decodeAddress(p) : null;
     abs = p;
     if (!abs) kind = 'none';
   }
@@ -2067,7 +2069,7 @@ async function editImage(t, blk) {
   try {
     if (info.kind === 'file') {
       const r = await api.saveEditedImage(info.abs, res.ext, res.bytes);
-      newSrc = info.src.replace(/[^/\\]*$/, r.name.replace(/ /g, '%20'));
+      newSrc = info.src.replace(/[^/\\]*$/, () => addressOf(r.name));
     } else {
       const base = (info.kind === 'web' ? basename(info.src.split(/[?#]/)[0]).replace(/\.[^.]+$/, '') : '') || 'image';
       const r = await api.saveImage(t.path, `${base}-edited.${res.ext}`, res.bytes);
@@ -2245,6 +2247,10 @@ async function openPath(p, { activate = true, group = null, changes = true } = {
   let t;
   try {
     t = await newTab({ path: p, content: file.content, mtime: file.mtime, activate, group, index: reuse ? tabs.indexOf(reuse) + 1 : undefined });
+  } catch (e) {
+    console.error(e); // one document the editor cannot show must not take the others with it
+    toast(tr('toast.openFileFailed', { name: basename(p) }), 'err', { sub: reasonOf(e) });
+    return null;
   } finally {
     if (loading) loading.remove();
   }
@@ -2280,25 +2286,18 @@ const SAVE_FORMATS = [
   { ext: 'zip', get label() { return tr('save.format.zip'); }, sub: '.zip', tag: 'ZIP', color: '#7A4DD8', needsImages: true },
 ];
 /** pictures of the document that live on this computer: { raw (as written in the text), abs (its file, or null) } */
-function docImages(t, md = t.md) {
+function docImages(t: Tab, md = t.md): { raw: string; abs: string | null }[] {
   const out = [];
-  const seen = new Set();
-  const add = (raw) => {
-    if (!raw || seen.has(raw)) return;
-    seen.add(raw);
-    const src = raw.replace(/^<|>$/g, '');
-    if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return;
+  for (const raw of pictureAddresses(md)) {
+    const src = plainAddress(raw);
+    if (/^(https?:|data:|blob:|mailto:)/i.test(src)) continue;
     let abs = null;
-    try {
-      if (/^file:/i.test(src)) abs = decodeURI(src.replace(/^file:\/*/i, '')).replace(/^([a-zA-Z]:)/, '$1');
-      else if (/^[a-zA-Z]:[\\/]/.test(src) || src.startsWith('/')) abs = decodeURI(src);
-      else if (t.path) abs = dirname(t.path) + '/' + decodeURI(src);
-    } catch { abs = null; }
+    if (/^file:/i.test(src)) abs = decodeAddress(src.replace(/^file:\/*/i, ''));
+    else if (/^[a-zA-Z]:[\\/]/.test(src) || src.startsWith('/')) abs = decodeAddress(src);
+    else if (t.path) abs = dirname(t.path) + '/' + decodeAddress(src);
     if (abs && !/^[a-zA-Z]:/.test(abs) && !abs.startsWith('/')) abs = '/' + abs;
     out.push({ raw, abs });
-  };
-  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g)) add(m[1]);
-  for (const m of md.matchAll(/<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) add(m[1]);
+  }
   return out;
 }
 /** the document with its pictures copied into images/ and the text pointing there; withPdf adds a PDF copy */
@@ -2493,12 +2492,12 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
       el('label', { class: 'sv-zip-pdf', onclick: (e) => { if (!zipCk.contains(e.target)) zipCk.click(); } }, zipCk, el('span', {}, tr('save.zip.pdf'), el('span', { class: 'mut' }, ' · ' + tr('save.zip.pdfHint')))),
       zipWarn);
     if (imgs.length) {
-      Promise.all(imgs.map(async (im) => ({ ...im, st: im.abs ? await api.stat(im.abs).catch(() => ({ exists: false })) : { exists: false } }))).then((list) => {
+      Promise.all(imgs.map(async (im) => ({ ...im, st: im.abs ? await api.stat(im.abs).catch(() => ({ exists: false, size: 0 })) : { exists: false, size: 0 } }))).then((list) => {
         const found = new Map();
         for (const x of list) if (x.st.exists) found.set(x.abs.toLowerCase(), x.st.size || 0);
         const size = [...found.values()].reduce((a, b) => a + b, 0);
         zipImgs.textContent = tr('save.zip.images', { n: fa(found.size), size: size < 1048576 ? tr('save.zip.kb', { n: fa(Math.max(1, Math.round(size / 1024))) }) : tr('save.zip.mb', { n: mb(size) }) });
-        const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeURI(x.raw.replace(/^<|>$/g, ''))));
+        const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeAddress(plainAddress(x.raw))));
         zipWarn.hidden = !missing.length;
         zipWarn.replaceChildren(...noticeParts({ kind: 'warn', title: tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) }) }));
       });
@@ -2847,11 +2846,10 @@ async function announceTelegram(t: Tab, first: boolean) {
 /** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
 async function carryImages(oldPath, newPath, md) {
   const rels = [];
-  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) {
-    let src = (m[1] || m[2] || '').replace(/^<|>$/g, '');
+  for (const raw of pictureAddresses(md)) {
+    let src = plainAddress(raw);
     if (!src || /^([a-z][a-z0-9+.-]*:|\/|\\)/i.test(src)) continue; // web, data:, file:, C:\…, /abs
-    src = src.split(/[?#]/)[0];
-    try { src = decodeURI(src); } catch { /* keep as written */ }
+    src = decodeAddress(src.split(/[?#]/)[0]);
     if (!rels.includes(src)) rels.push(src);
   }
   if (!rels.length) return;
@@ -4808,6 +4806,8 @@ function saveSession() {
  * Bring back this window's tabs from the last session. `drafts` are the unsaved documents on disk;
  * the main window also takes those no window claims (left by a crash).
  */
+/** a document that cannot be shown stays in its draft, and the ones after it still open */
+const notRestored = (e: unknown): null => { console.error(e); return null; };
 async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed: Set<string> | null) {
   restoring = true;
   const byId = new Map(drafts.map((d) => [d.id, d]));
@@ -4818,7 +4818,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
     for (const st of entry.tabs || []) {
       const draft = st.draft && !used.has(st.draft) ? byId.get(st.draft) : null;
       if (draft) used.add(draft.id);
-      let t = draft ? await openDraft(draft, st.group) : null;
+      let t = draft ? await openDraft(draft, st.group).catch(notRestored) : null;
       if (t?.dirty) restoredDrafts++;
       if (!t && st.path && (await api.stat(st.path)).exists) t = await openPath(st.path, { activate: false, group: st.group });
       if (!t) continue;
@@ -4829,7 +4829,7 @@ async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed:
     if (claimed) {
       for (const d of drafts) {
         if (used.has(d.id) || claimed.has(d.id)) continue;
-        const t = await openDraft(d);
+        const t = await openDraft(d).catch(notRestored);
         if (t?.dirty) restoredDrafts++;
       }
     }
