@@ -32,11 +32,13 @@ import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
 import { splitFrontMatter, joinFrontMatter } from './front-matter.js';
 import { frontMatterDocSchema, frontMatterView, docFrontMatter, setDocFrontMatter } from './front-matter-editor.js';
+import { useDefinitionLines } from './definition-lines.js';
+import { withFedoWriter } from './markdown-writer.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
 import {
-  editorViewCtx, parserCtx, serializerCtx,
+  editorViewCtx, parserCtx, remarkStringifyOptionsCtx, serializerCtx,
   ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady, SerializerReady,
   EditorStateReady, PasteRulesReady, EditorViewReady,
 } from '@milkdown/kit/core';
@@ -554,6 +556,8 @@ export async function createEditor(root, markdownText, hooks) {
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root));
   for (const p of hooks.plugins || []) crepe.editor.use(p);
+  await useDefinitionLines(crepe.editor);
+  crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
   crepe.editor.config(useFedoCodeBlock);
