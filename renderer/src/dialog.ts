@@ -1,4 +1,5 @@
 // Questions in the middle of the window: a title, what it is about, and the buttons to answer with.
+import { keepFocus } from './focus-back.js';
 import { langDir } from './i18n.js';
 import { fitSettingsInk } from './settings-ink.js';
 import { el } from './ui.js';
@@ -61,6 +62,7 @@ export function modal(options: DialogOptions<unknown> & { input: DialogInput }):
 export function modal<V>(options: DialogOptions<V>): Promise<V>;
 export function modal({ title, text, body = [], input, note, buttons, wide = false, onOpen }: DialogOptions<unknown>): Promise<unknown> {
   return new Promise((resolve) => {
+    const focusBack = keepFocus();
     const typed = input ? field(input) : null;
     const parts = [...(Array.isArray(body) ? body : [body]), ...(typed ? [typed.box] : [])];
     const answer = (button: DialogButton<unknown> | undefined): void => { if (button) done(typed && button.primary ? typed.input.value : button.value); };
@@ -68,7 +70,7 @@ export function modal({ title, text, body = [], input, note, buttons, wide = fal
     const primary = drawn[buttons.findIndex((button) => button.primary)];
     const toFill = parts.some((part) => part instanceof Element && (part.matches(CONTROLS) || part.querySelector(CONTROLS)));
     const frame = dialogFrame(title, text, parts, [note ? el('span', { class: 'dialog-note' }, note) : null, ...drawn], { wide, role: toFill ? 'dialog' : 'alertdialog' });
-    const done = (value: unknown): void => { frame.overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(value); };
+    const done = (value: unknown): void => { frame.overlay.remove(); document.removeEventListener('keydown', onKey, true); focusBack(); resolve(value); };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); return; }
       if (e.key !== 'Enter') return;

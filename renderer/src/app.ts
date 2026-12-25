@@ -28,6 +28,7 @@ import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installDragScroll } from './drag-scroll.js';
+import { keepFocus, setTextFocus } from './focus-back.js';
 import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
@@ -1240,17 +1241,17 @@ function activateTab(id, { keepFocus = false } = {}) {
   if (!keepFocus) focusEditor(t);
   saveSessionSoon();
 }
-function focusEditor(t) {
-  requestAnimationFrame(() => {
-    const y = t.pane.scrollTop;
-    if (t.locked) return;
-    if (t.mode === 'source' && t.cm) t.cm.focus();
-    else { try { getView(t.crepe).focus(); } catch {} }
-    // focusing puts the browser caret back and can scroll to it: keep the reader where they were
-    if (t.pane.scrollTop !== y) t.pane.scrollTop = y;
-    requestAnimationFrame(() => { if (t.pane.scrollTop !== y) t.pane.scrollTop = y; });
-  });
+function focusEditor(t: Tab): void { requestAnimationFrame(() => { focusText(t); }); }
+function focusText(t: Tab): void {
+  const y = t.pane.scrollTop;
+  if (t.locked) return;
+  if (t.mode === 'source' && t.cm) t.cm.focus();
+  else { try { getView(t.crepe).focus(); } catch {} }
+  // focusing puts the browser caret back and can scroll to it: keep the reader where they were
+  if (t.pane.scrollTop !== y) t.pane.scrollTop = y;
+  requestAnimationFrame(() => { if (t.pane.scrollTop !== y) t.pane.scrollTop = y; });
 }
+setTextFocus(() => { const t = active(); if (t) focusText(t); });
 function cycleTab(dir) {
   if (tabs.length < 2) return;
   const i = tabs.findIndex((t) => t.id === activeId);
@@ -2451,6 +2452,7 @@ function startPlace(t: Tab, as: boolean): SavePlace {
  */
 function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
   return new Promise<SaveChoice | null>((resolve) => {
+    const focusBack = keepFocus();
     if (!appInfo) appInfo = { documents: '' };
     let cur = t.path ? basename(t.path).replace(/\.[^.]+$/, '') : suggestedName(t).replace(/\.md$/, '');
     let stamp = STAMP_RE.test(cur);
@@ -2646,7 +2648,7 @@ function saveModal(t: Tab, as: boolean, memory: SaveMemory | null) {
         if (changed) paint();
       }, 250);
     }
-    const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); focusBack(); resolve(v); };
     const submit = () => {
       const name = fullName();
       const folder = places.folder();

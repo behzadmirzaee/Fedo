@@ -1,5 +1,6 @@
 // small UI helpers: icons, menus, names and dates
 import { isInside } from './dom.js';
+import { keepFocus } from './focus-back.js';
 import { t, langDir, langLocale } from './i18n.js';
 // Icons: Iconly "Light" outlines (24px grid, 1.5 stroke); a few simple glyphs are drawn by hand.
 const s = (d, cls?) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -156,11 +157,14 @@ let openedAt: readonly number[] | undefined;
 const openedUnder = (e: MouseEvent) => !!openedAt && e.clientX === openedAt[0] && e.clientY === openedAt[1];
 let outsideHandler = null;
 let onMenuClose = null;
+let focusBack: (() => void) | null = null;
 export const menuOpen = () => openMenus.length > 0;
 export function closeMenu() {
   while (openMenus.length) openMenus.pop().remove();
   if (onMenuClose) { const f = onMenuClose; onMenuClose = null; f(); }
   if (outsideHandler) { document.removeEventListener('mousedown', outsideHandler, true); outsideHandler = null; }
+  focusBack?.();
+  focusBack = null;
 }
 function closeFrom(level) { while (openMenus.length > level) openMenus.pop().remove(); }
 
@@ -421,10 +425,15 @@ export function showMenu(items, x, y, onClose = null, end = false) {
   closeMenu();
   openedAt = lastPts.at(-1);
   onMenuClose = onClose;
+  focusBack = keepFocus();
   const m = buildMenu(items, 0);
   place(m, x, y, undefined, end);
   setTimeout(() => {
-    outsideHandler = (e) => { if (!openMenus.some((n) => n.contains(e.target))) closeMenu(); };
+    outsideHandler = (e) => {
+      if (openMenus.some((n) => n.contains(e.target))) return;
+      focusBack = null; // the press itself says where the focus goes
+      closeMenu();
+    };
     document.addEventListener('mousedown', outsideHandler, true);
   }, 0);
   return m;

@@ -1,4 +1,5 @@
 // The short messages over the document, one at a time: a toast, and the card after a save or an export.
+import { closestFrom } from './dom.js';
 import { t as tr, langDir } from './i18n.js';
 import { fileRow, noteRow } from './file-row.js';
 import { BANG_ICON, NEWS_ICON, UNDO_ICON } from './message-icons.js';
@@ -66,6 +67,7 @@ function countDown(node: HTMLElement, ms: number, close: () => void, ring?: SVGE
 function show(node: HTMLElement): void {
   document.querySelectorAll('.toast').forEach((old) => old.remove());
   document.body.append(node);
+  node.addEventListener('mousedown', (e) => { if (closestFrom(e.target, 'button')) e.preventDefault(); }); // the caret stays in the text
   placeOverDocument(node);
 }
 const closeButton = (close: () => void, ...inside: Node[]): HTMLElement =>
