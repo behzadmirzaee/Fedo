@@ -1,5 +1,7 @@
 // The blocks a transaction touched, so decorations are redone only there.
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
+import type { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { AddMarkStep, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 
 type Range = [from: number, to: number];
@@ -42,4 +44,15 @@ export function changedBlocks(tr: Transaction): Range[] {
     else merged.push([r[0], r[1]]);
   }
   return merged;
+}
+
+/** An edit only redoes the decorations of the blocks it touched (big files: a full rebuild per keystroke was slow). */
+export function redoneWhereChanged(tr: Transaction, old: DecorationSet, decosIn: (doc: ProseNode, from: number, to: number) => Decoration[]): DecorationSet {
+  if (!tr.docChanged) return old;
+  let set = old.map(tr.mapping, tr.doc);
+  for (const [from, to] of changedBlocks(tr)) {
+    const stale = set.find(from, to, () => true).filter((d) => d.from >= from && d.to <= to);
+    set = set.remove(stale).add(tr.doc, decosIn(tr.doc, from, to));
+  }
+  return set;
 }

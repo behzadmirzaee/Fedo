@@ -1,11 +1,12 @@
 // Pure text helpers for Markdown: no DOM, no app state.
 import { splitFrontMatter } from './front-matter.js';
+import { outsideCode, replaceLineTags } from './line-tags.js';
 
 /**
  * Words and visible characters of a document; code blocks, images and link targets are not counted.
  */
 export function countWords(md: string): { words: number; chars: number } {
-  const text = splitFrontMatter(md).body.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
+  const text = replaceLineTags(splitFrontMatter(md).body, ' ').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
   const words = (text.match(/[\p{L}\p{N}‌'’]+/gu) || []).length;
   const chars = text.replace(/\s/g, '').length;
   return { words, chars };
@@ -31,12 +32,11 @@ function plainText(md: string): string {
     if (BR.test(block) || /^[ \t]*\\[ \t]*$/.test(block)) { extra++; continue; }
     if (out) out += sep + '\n'.repeat(extra);
     extra = 0;
-    out += block
-      .replace(/[ \t]*<br\s*\/?>[ \t]*/gi, '\n')
+    out += outsideCode(replaceLineTags(block, '\n'), (text) => text
       // a line break inside a paragraph is written «\» at the end of the line (or alone on a line)
       .replace(/(^|[^\\])\\[ \t]*$/gm, '$1')
       // escaped punctuation: «\*» → «*», «\\» → «\»
-      .replace(/\\([\\`*_{}[\]()#+\-.!|<>~"'=:;,?@$%&^/])/g, '$1');
+      .replace(/\\([\\`*_{}[\]()#+\-.!|<>~"'=:;,?@$%&^/])/g, '$1'));
   }
   return out;
 }

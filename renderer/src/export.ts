@@ -6,6 +6,7 @@ import { defaultTableDir } from './table-direction.js';
 import { autoWidths, readableWidth, refitWidths } from './column-widths.js';
 import { renderMermaid, sheetColors } from './mermaid-render.js';
 import { ISOLATE_CSS, isolateAll, isolatePhrases, orderCodeLine, orderFormulas } from './ltr-isolate.js';
+import { LINE_GAP_CSS, addLineGaps } from './line-gap.js';
 import { captionImages } from './export-images.js';
 import { EXPORT_THEMES } from './export-options.js';
 import { isPlainLang } from './code-block-kinds.js';
@@ -335,6 +336,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     if (d) n.setAttribute('dir', d);
   });
   isolateAll(doc);
+  addLineGaps(doc);
   sizeTables(doc, tables, kind === 'pdf');
   renderMath(doc, kind === 'pdf');
   orderFormulas(doc);
@@ -357,7 +359,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
 <title>${title.replace(/</g, '&lt;')}</title>
 <style>${fonts}</style>
 <style>${katexCSS.replace(/url\([^)]*\)\s*format\(["']?(woff|truetype)["']?\),?/g, '')}</style>
-<style>:root { ${themeVars(theme)} } ${BASE_CSS}${ISOLATE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}${imgFrame ? IMG_FRAME_CSS(kind === 'html') : ''}</style>
+<style>:root { ${themeVars(theme)} } ${BASE_CSS}${ISOLATE_CSS}${LINE_GAP_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}${imgFrame ? IMG_FRAME_CSS(kind === 'html') : ''}</style>
 </head>
 <body>${doc.body.innerHTML}</body>
 </html>`;

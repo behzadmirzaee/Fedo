@@ -1,11 +1,10 @@
 // Order inside a line of the editor: English phrases, URLs and paths in Persian lines, and Persian inline code.
 import { $prose } from '@milkdown/kit/utils';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
-import type { Transaction } from '@milkdown/kit/prose/state';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Isolate } from './bidi-phrases.js';
-import { changedBlocks } from './changed-blocks.js';
+import { redoneWhereChanged } from './changed-blocks.js';
 import { persianInCode } from './code-text.js';
 import { isolateMark } from './ltr-isolate.js';
 import { HOLE, ltrRanges } from './ltr-phrases.js';
@@ -82,21 +81,10 @@ function islandDecos(doc: ProseNode, from = 0, to = doc.content.size): Decoratio
   return decos;
 }
 
-function update(tr: Transaction, old: DecorationSet): DecorationSet {
-  if (!tr.docChanged) return old;
-  let set = old.map(tr.mapping, tr.doc);
-  // an edit only redoes the blocks it touched (big files: a full rebuild per keystroke was slow)
-  for (const [from, to] of changedBlocks(tr)) {
-    const stale = set.find(from, to, () => true).filter((d) => d.from >= from && d.to <= to);
-    set = set.remove(stale).add(tr.doc, islandDecos(tr.doc, from, to));
-  }
-  return set;
-}
-
 const KEY = new PluginKey<DecorationSet>('nv-ltr-islands');
 /** English phrases, URLs and paths keep their own order inside Persian lines, and Persian inline code reads right to left. */
 export const ltrIslands = $prose(() => new Plugin({
   key: KEY,
-  state: { init: (_, s) => DecorationSet.create(s.doc, islandDecos(s.doc)), apply: update },
+  state: { init: (_, s) => DecorationSet.create(s.doc, islandDecos(s.doc)), apply: (tr, old) => redoneWhereChanged(tr, old, islandDecos) },
   props: { decorations: (s) => KEY.getState(s) },
 }));

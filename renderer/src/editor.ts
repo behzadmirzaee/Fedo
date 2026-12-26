@@ -36,6 +36,9 @@ import { codeWithInfo } from './code-info.js';
 import { useDefinitionLines } from './definition-lines.js';
 import { withFedoWriter } from './markdown-writer.js';
 import { useTildes } from './subscript.js';
+import { keepCellBreaks, useLineBreaks } from './line-breaks.js';
+import { useCellPaste } from './cell-paste.js';
+import { cellLineGaps } from './line-gap.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -62,6 +65,7 @@ const naturalAlign = (schema) => schema.extendSchema((prev) => (ctx) => {
   return {
     ...base,
     attrs: { ...base.attrs, alignment: { default: null } },
+    toMarkdown: keepCellBreaks(base.toMarkdown),
     parseDOM: (base.parseDOM || []).map((rule) => ({
       ...rule,
       getAttrs: (dom) => ({ ...(rule.getAttrs ? rule.getAttrs(dom) : {}), alignment: dom.style.textAlign || null }),
@@ -554,15 +558,17 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableDelete).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(cellLineGaps).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableDelete).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root)).use(codeWithInfo);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   await useDefinitionLines(crepe.editor);
   await useTildes(crepe.editor);
+  await useLineBreaks(crepe.editor);
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
   // Alt+Shift+5 is the one the menu shows
   crepe.editor.config((ctx) => { ctx.set(strikethroughKeymap.key, { ToggleStrikethrough: { shortcuts: ['Alt-Shift-5', 'Mod-Alt-x'] } }); });
+  crepe.editor.config(useCellPaste);
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
   crepe.editor.config(useFedoCodeBlock);

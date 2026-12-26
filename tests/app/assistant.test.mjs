@@ -68,6 +68,22 @@ test('a whole answer goes in with Enter as before', withService({ reply: (_quest
   assert.ok(await until(async () => (await fedo.text()) === 'SHORT text\nlast line'), await fedo.text());
 }));
 
+test('an answer of several paragraphs stays in its table cell (#182)', withService({
+  files: { 'a.md': '| a | b |\n| - | - |\n| one two three | x |\n' }, reply: (_question, response) => { send(response, events('first\n\nsecond')); },
+}, async (fedo) => {
+  await fedo.page.locator('.pane.active .ProseMirror td').first().click();
+  await fedo.key('Home');
+  await fedo.key('Shift+End');
+  await fedo.key('Control+j');
+  await fedo.page.locator('[role="menuitem"]', { hasText: 'Make shorter' }).first().click();
+  assert.ok(await cardSays(fedo, 'second'));
+  await button(fedo, 'Accept').click();
+  await until(async () => (await fedo.text()).includes('first'));
+  await wait(SETTLE);
+  await fedo.save();
+  assert.equal(fedo.read('a.md').split('\n')[2], '| first<br>second | x |');
+}));
+
 test('stopping while the rest is on its way keeps what was there (#124)', withService({
   reply: (_question, response, number) => { if (number === 1) send(response, events('SHORT one two thr', 'length')); /* the second one never answers */ },
 }, async (fedo) => {

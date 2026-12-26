@@ -6,6 +6,7 @@
  * Up and down stay free so the page can still scroll.
  */
 import { splitFrontMatter } from './front-matter.js';
+import { replaceLineTags } from './line-tags.js';
 
 /** Keys typed at least this close together belong to one heading number. */
 export const HEADING_DIGIT_GAP_MS = 500;
@@ -162,7 +163,7 @@ export function sourceHeadings(md: string): MdHeading[] {
     if (inCode) continue;
     const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     const marks = m?.[1];
-    const text = m?.[2];
+    const text = m?.[2] && replaceLineTags(m[2], '\n');
     if (marks == null || text == null) continue;
     out.push({ level: marks.length, text, line: i });
   }
