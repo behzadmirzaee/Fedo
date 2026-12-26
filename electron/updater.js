@@ -4,6 +4,7 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { isBeta, isNewer, newestRelease } = require('./versions');
 
 const OWNER = 'behzadmirzaee';
 const REPO = 'Fedo';
@@ -12,8 +13,8 @@ const EVERY = 6 * 60 * 60 * 1000;
 
 let updater = null;
 let timer = null;
-let config = { auto: true, download: false, installOnQuit: true };
-const state = { status: 'idle', current: app.getVersion(), version: null, percent: 0, checkedAt: 0, error: null, manual: false, url: RELEASES };
+let config = { auto: true, download: false, installOnQuit: true, beta: false };
+const state = { status: 'idle', current: app.getVersion(), beta: isBeta(app.getVersion()), version: null, percent: 0, checkedAt: 0, error: null, manual: false, url: RELEASES };
 
 const installed = () => {
   if (!app.isPackaged || process.platform !== 'win32') return false;
@@ -24,21 +25,15 @@ function broadcast() {
 }
 function set(patch) { Object.assign(state, patch); broadcast(); }
 
-const newer = (a, b) => {
-  const pa = String(a).replace(/^v/, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  const pb = String(b).replace(/^v/, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  return false;
-};
-
-// portable build (or a dev run): ask the GitHub API for the latest release, nothing more
+// portable build (or a dev run): ask the GitHub API for the newest release, nothing more. GitHub's «latest» is never a beta
 async function checkByApi() {
-  const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fedo' } });
+  const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases${config.beta ? '?per_page=20' : '/latest'}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fedo' } });
   if (res.status === 404) return set({ status: 'none', checkedAt: Date.now() });
   if (!res.ok) throw new Error('GitHub ' + res.status);
-  const r = await res.json();
+  const answer = await res.json();
+  const r = (config.beta ? newestRelease(answer) : answer) || {};
   const v = String(r.tag_name || '').replace(/^v/, '');
-  if (v && newer(v, state.current)) set({ status: 'available', version: v, url: r.html_url || RELEASES, checkedAt: Date.now() });
+  if (v && isNewer(v, state.current)) set({ status: 'available', version: v, url: r.html_url || RELEASES, checkedAt: Date.now() });
   else set({ status: 'none', checkedAt: Date.now() });
 }
 
@@ -47,7 +42,7 @@ function setupUpdater() {
   ({ autoUpdater: updater } = require('electron-updater'));
   updater.autoDownload = config.download;
   updater.autoInstallOnAppQuit = config.installOnQuit;
-  updater.allowPrerelease = false;
+  updater.allowPrerelease = config.beta;
   updater.on('checking-for-update', () => set({ status: 'checking', error: null }));
   updater.on('update-available', (i) => set({ status: state.status === 'downloading' ? 'downloading' : 'available', version: i.version, checkedAt: Date.now(), url: `${RELEASES}/tag/v${i.version}` }));
   updater.on('update-not-available', () => set({ status: 'none', checkedAt: Date.now() }));
@@ -95,11 +90,13 @@ ipcMain.handle('update:install', () => {
 ipcMain.handle('update:open-page', (_e, which) => shell.openExternal(which === 'notes' && state.version ? `${RELEASES}/tag/v${state.version}` : RELEASES));
 ipcMain.handle('update:config', (_e, c) => {
   const first = !config._set;
+  const wasBeta = config.beta;
   config = { ...config, ...c, _set: true };
-  if (updater) { updater.autoDownload = !!config.download; updater.autoInstallOnAppQuit = !!config.installOnQuit; }
+  if (updater) { updater.autoDownload = !!config.download; updater.autoInstallOnAppQuit = !!config.installOnQuit; updater.allowPrerelease = !!config.beta; }
   schedule();
   // first check shortly after start, so it never slows the window down
   if (first && config.auto && app.isPackaged) setTimeout(check, 8000);
+  else if (!first && wasBeta !== config.beta && app.isPackaged && state.status !== 'downloaded') check();
   return true;
 });
 

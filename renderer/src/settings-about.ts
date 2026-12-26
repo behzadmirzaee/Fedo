@@ -18,7 +18,12 @@ const JUST_NOW_MS = 60_000;
 
 const api = window.api;
 
-export const versionText = (version: string | undefined): string => (version ?? '').split('.').map((part) => fa(Number(part) || 0)).join('.');
+const numbersText = (numbers: string): string => numbers.split('.').map((part) => fa(Number(part) || 0)).join('.');
+/** 3.8.0, or «3.8.0 beta 2» for 3.8.0-beta.2 */
+export function versionText(version = ''): string {
+  const [numbers = '', beta] = version.split('-beta.');
+  return beta ? tr('update.betaVersion', { v: numbersText(numbers), n: numbersText(beta) }) : numbersText(numbers);
+}
 export const updateWaits = ({ status }: UpdateState): boolean => status === 'available' || status === 'downloading' || status === 'downloaded';
 
 type Tone = 'ok' | 'new' | 'bad' | 'quiet';
@@ -78,10 +83,10 @@ function updateRow(host: SettingsHost): HTMLElement {
   return row;
 }
 
-type UpdateSwitch = 'updateAuto' | 'updateDownload' | 'updateInstallOnQuit';
+type UpdateSwitch = 'updateAuto' | 'updateDownload' | 'updateInstallOnQuit' | 'updateBeta';
 const updateSwitch = (host: SettingsHost, key: UpdateSwitch, label: string, hint: string): SettingSpec => ({
   label: tr(label), hint: tr(hint), words: 'update آپدیت',
-  end: () => [prefSwitch(tr(label), () => host.settings()[key], () => host.update({ [key]: !host.settings()[key] }))],
+  end: () => [prefSwitch(tr(label), () => !!host.settings()[key], () => host.update({ [key]: !host.settings()[key] }))],
 });
 /** the portable build only says that there is a new version, so it has nothing to download or install by itself */
 const updateSettings = (host: SettingsHost): SettingSpec[] => [
@@ -90,6 +95,7 @@ const updateSettings = (host: SettingsHost): SettingSpec[] => [
     updateSwitch(host, 'updateDownload', 'update.bgDownload', 'update.bgDownloadHint'),
     updateSwitch(host, 'updateInstallOnQuit', 'update.installOnQuit', 'update.installOnQuitHint'),
   ]),
+  updateSwitch(host, 'updateBeta', 'update.beta', 'update.betaHint'),
 ];
 const githubLink = (label: string, words: string, run: () => unknown): SettingSpec => ({ label: tr(label), words: `github گیت‌هاب ${words}`, end: () => [prefLink(tr('settings.about.github'), run, { external: true })] });
 const links = (): SettingSpec[] => [

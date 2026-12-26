@@ -2940,7 +2940,7 @@ function applyAll() {
   if (settings.extTranslate === false) closeTranslate();
   const lc = settings.lastColor || DEFAULTS.lastColor;
   document.documentElement.style.setProperty('--nv-last-color', lc.bg || lc.color || '#D93A3A');
-  if (api.updateConfig) api.updateConfig({ auto: settings.updateAuto !== false, download: !!settings.updateDownload, installOnQuit: settings.updateInstallOnQuit !== false });
+  if (api.updateConfig) api.updateConfig({ auto: settings.updateAuto !== false, download: !!settings.updateDownload, installOnQuit: settings.updateInstallOnQuit !== false, beta: !!settings.updateBeta });
   Object.assign(typingOpts, { autoPair: settings.autoPair !== false, pasteLink: settings.pasteLink !== false, plainAfterPaste: settings.plainAfterPaste !== false });
   applySidebar();
   updateStatus();
@@ -2983,6 +2983,7 @@ function onUpdateState(next, initial = false) {
   upd = next;
   paintUpdatePill();
   updListeners.forEach((f) => f());
+  if (next.beta && settings.updateBeta == null) updateSettings({ updateBeta: true });
   if (initial || prev.status === next.status) return;
   if (next.status === 'available' && prev.status !== 'downloading') {
     toast(tr('update.versionReady', { v: versionText(next.version) }), 'neutral', { icon: ICON.download, ms: 12000, actions: [
