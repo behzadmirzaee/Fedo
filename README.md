@@ -59,6 +59,8 @@ npm run dist:win   # ساخت نصب‌کننده‌ی ویندوز در پوش�
 
 - `electron/main.js`: پنجره، تک‌نمونه بودن برنامه (فایل جدید در تب)، فایل‌ها، تاریخچه، خروجی PDF
 - `renderer/src/app.ts`: تب‌ها، نوار کناری، تنظیمات، میان‌برها
+- `renderer/src/open-document.ts`، `save-document.ts`، `outside-changes.ts`: باز کردن، ذخیره و تغییر فایل از بیرون. آنچه از `app.ts` لازم دارند در `document-host.ts` است
+- `renderer/src/save-window.ts`، `export-files.ts`: پنجره‌ی ذخیره، و ساختن HTML، PDF و ZIP
 - `renderer/src/editor.ts`: ادیتور (Milkdown) و تشخیص جهت هر پاراگراف
 - `renderer/src/history.ts`: پنل تاریخچه
 - `renderer/src/themes.css`: تم‌ها

@@ -114,6 +114,8 @@
     "renderer/src/message-ink.ts",
     "renderer/src/message-icons.ts",
     "renderer/src/file-error.ts",
+    "renderer/src/file-names.ts",
+    "renderer/src/save-formats.ts",
     "renderer/src/telegram-state.ts",
     "renderer/src/drafts.ts",
     "renderer/src/qr-code.ts",
