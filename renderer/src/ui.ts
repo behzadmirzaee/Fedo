@@ -441,6 +441,8 @@ export function showMenu(items, x, y, onClose = null, end = false) {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openMenus.length) { e.stopPropagation(); if (rowMenu?.isConnected) closeRowMenu(); else closeMenu(); } }, true);
 
 export const fa = (n) => new Intl.NumberFormat(langLocale()).format(n);
+/** bytes as megabytes, in the digits of the interface */
+export const mb = (b: number): string => new Intl.NumberFormat(langLocale(), { maximumFractionDigits: b >= 10485760 ? 0 : 1 }).format(b / 1048576);
 export const faTime = (ts) => new Intl.DateTimeFormat(langLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ts);
 /** "Today" / "Yesterday" / full date */
 export function faDayRel(ts) {
