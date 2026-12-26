@@ -5,6 +5,7 @@ import { $prose, $remark } from '@milkdown/kit/utils';
 import type { Editor } from '@milkdown/kit/core';
 import type { Node as ProseNode, ResolvedPos } from '@milkdown/kit/prose/model';
 import type { Command, EditorState } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import type { NodeSchema } from '@milkdown/kit/transformer';
 import type { Root } from 'mdast';
 import { readLineTags } from './line-tags.js';
@@ -74,24 +75,38 @@ const breakInCell: Command = (state, dispatch) => {
   return true;
 };
 
-/** the caret is on an empty line of a cell that has another line that way */
-function leavesEmptyLine({ selection }: EditorState, key: string): boolean {
-  if (!(selection instanceof TextSelection) || !selection.empty || !isInCell(selection.$from)) return false;
-  const { nodeBefore, nodeAfter } = selection.$from;
-  const above = nodeBefore?.type.name === 'hardbreak';
-  const below = nodeAfter?.type.name === 'hardbreak';
-  return key === 'ArrowDown' ? below && (above || !nodeBefore) : key === 'ArrowUp' && above && (below || !nodeAfter);
+const endsLine = (node: ProseNode | null): boolean => node?.type.name === 'hardbreak' && !node.attrs.isInline;
+
+/** the caret, or the end of the selection that Shift moves, stands right at a break, and there is a line on its other side */
+function movesOverBreak({ selection }: EditorState, { key, shiftKey }: KeyboardEvent): boolean {
+  if (!(selection instanceof TextSelection) || (!selection.empty && !shiftKey)) return false;
+  const { nodeBefore, nodeAfter } = selection.$head;
+  return (key === 'ArrowDown' && endsLine(nodeAfter)) || (key === 'ArrowUp' && endsLine(nodeBefore));
 }
 
-// Milkdown refuses a break in a table, and its own command would put a new paragraph there
-const cellBreakKey = $prose(() => new Plugin({
-  key: new PluginKey('nv-cell-break'),
+/** Shift moves the end of a selection to another line of the same cell; prosemirror-tables looks at the other end and takes whole cells */
+function selectsInCell(view: EditorView, { key, shiftKey }: KeyboardEvent): boolean {
+  const { selection } = view.state;
+  if (!shiftKey || !(selection instanceof TextSelection) || !isInCell(selection.$head)) return false;
+  const block = view.nodeDOM(selection.$head.before());
+  if (!(block instanceof Element)) return false;
+  const box = block.getBoundingClientRect();
+  const caret = view.coordsAtPos(selection.head);
+  const height = caret.bottom - caret.top;
+  return key === 'ArrowUp' ? caret.top - box.top > height : key === 'ArrowDown' && box.bottom - caret.bottom > height;
+}
+
+const lineKeys = $prose(() => new Plugin({
+  key: new PluginKey('nv-line-keys'),
   props: {
     handleDOMEvents: {
       keydown: (view, e) => {
-        // an empty line has no size to measure, so prosemirror-tables would go to the next cell: the browser moves the caret
-        if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && leavesEmptyLine(view.state, e.key)) return true;
-        if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
+        // The browser alone moves the caret right here. ProseMirror first steps over the invisible element it keeps on an
+        // empty line, which skips a line on the way down and stays put on the way up; in a table it goes to the next cell (#184).
+        const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing;
+        if (plain && (movesOverBreak(view.state, e) || selectsInCell(view, e))) return true;
+        // Milkdown refuses a break in a table, and its own command would put a new paragraph there
+        if (!plain || !e.shiftKey || e.key !== 'Enter') return false;
         if (!view.editable || !breakInCell(view.state, view.dispatch)) return false;
         e.preventDefault();
         return true;
@@ -103,5 +118,5 @@ const cellBreakKey = $prose(() => new Plugin({
 export async function useLineBreaks(editor: Editor): Promise<void> {
   // it empties a cell that has nothing but a `<br>`, so it reads the page after us
   await editor.remove(remarkPreserveEmptyLinePlugin);
-  editor.use(lineTagsRemark).use(remarkPreserveEmptyLinePlugin).use(taggedBreak).use(headingWithTags).use(cellBreakKey);
+  editor.use(lineTagsRemark).use(remarkPreserveEmptyLinePlugin).use(taggedBreak).use(headingWithTags).use(lineKeys);
 }
