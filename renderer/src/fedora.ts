@@ -26,6 +26,8 @@ import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, setM
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
 import { closestFrom } from './dom.js';
+import { asOneParagraph } from './cell-paste.js';
+import { isInCell } from './line-breaks.js';
 import { docKey } from './drafts.js';
 import { askForMore, wholeWords, withMore } from './cut-answer.js';
 import type { AiMessage, AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
@@ -421,6 +423,10 @@ function replaceRange(t, r, md, tr0?) {
   if (r.inline && doc.childCount === 1 && doc.firstChild.type === P) {
     tr.replaceWith(r.from, r.to, doc.firstChild.content);
     to = r.from + doc.firstChild.content.size;
+  } else if (r.inline && isInCell(state.doc.resolve(r.from))) {
+    const line = asOneParagraph(doc.content, state.schema) ?? doc.firstChild.content;
+    tr.replaceWith(r.from, r.to, line);
+    to = r.from + line.size;
   } else if (r.inline) {
     // one sentence became several paragraphs: split the paragraph around it, the text before and after stays
     const n = tr.steps.length;

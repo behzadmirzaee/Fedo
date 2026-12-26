@@ -37,6 +37,7 @@ import { useDefinitionLines } from './definition-lines.js';
 import { withFedoWriter } from './markdown-writer.js';
 import { useTildes } from './subscript.js';
 import { keepCellBreaks, useLineBreaks } from './line-breaks.js';
+import { useCellPaste } from './cell-paste.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -566,6 +567,7 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
   // Alt+Shift+5 is the one the menu shows
   crepe.editor.config((ctx) => { ctx.set(strikethroughKeymap.key, { ToggleStrikethrough: { shortcuts: ['Alt-Shift-5', 'Mod-Alt-x'] } }); });
+  crepe.editor.config(useCellPaste);
   crepe.editor.config(keepImageAlt);
   crepe.editor.config(imageCardLabels);
   crepe.editor.config(useFedoCodeBlock);
