@@ -1,6 +1,7 @@
 // The editor's side of link-definitions.ts: a definition nothing refers to is a paragraph that remembers where it came from.
 import { linkSchema, paragraphSchema, remarkInlineLinkPlugin } from '@milkdown/kit/preset/commonmark';
 import { $remark } from '@milkdown/kit/utils';
+import { keepLastTag } from './line-breaks.js';
 import { isDefinitionLine, resolveDefinitions } from './link-definitions.js';
 import type { Editor } from '@milkdown/kit/core';
 import type { Root } from 'mdast';
@@ -11,6 +12,7 @@ const definitionsRemark = $remark('nvDefinitions', () => () => (tree: Root, file
 
 const definitionParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
   const base = prev(ctx);
+  const writeText = keepLastTag(base.toMarkdown, 'paragraph');
   return {
     ...base,
     attrs: { ...base.attrs, definition: { default: false } },
@@ -36,7 +38,7 @@ const definitionParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
       match: base.toMarkdown.match,
       runner: (state, node) => {
         if (node.attrs.definition && isDefinitionLine(node.textContent)) state.addNode('definitionLine', undefined, node.textContent);
-        else base.toMarkdown.runner(state, node);
+        else writeText.runner(state, node);
       },
     },
   };

@@ -3,6 +3,7 @@ import { defaultHandlers } from 'mdast-util-to-markdown';
 import type { Handle, Info, Join, Options, State } from 'mdast-util-to-markdown';
 import type { Emphasis, PhrasingContent, Root, RootContent, Strong, Text } from 'mdast';
 import { definitionLabel, labelsOf, visitParents } from './link-definitions.js';
+import { writeLineTags } from './line-tags.js';
 import { settleTildes, struckSize, tildesAreHarmless } from './tildes.js';
 import type { DefinitionLine } from './link-definitions.js';
 import type { Struck } from './tildes.js';
@@ -192,6 +193,7 @@ const tildeHandler = (sizeOf: (node: Struck) => number): Handle => Object.assign
 
 const writeRoot: Handle = (node: Root, _parent, state, info) => {
   keptLabels.set(state, labelsOf(node));
+  writeLineTags(node);
   settleTildes(node);
   visitParents(node, (part) => {
     if (hasMarks(part.children)) part.children = movePunctuationOut(part.children);

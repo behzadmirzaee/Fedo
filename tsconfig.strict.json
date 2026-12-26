@@ -54,6 +54,8 @@
     "renderer/src/subscript.ts",
     "renderer/src/subscript-syntax.ts",
     "renderer/src/link-definitions.ts",
+    "renderer/src/line-tags.ts",
+    "renderer/src/line-breaks.ts",
     "renderer/src/local-address.ts",
     "renderer/src/web-address.ts",
     "renderer/src/code-info.ts",
