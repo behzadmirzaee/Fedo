@@ -1,9 +1,12 @@
 // What opening, saving and exporting need from the rest of the app.
-import type { NewTabOptions, Settings, Tab } from './types.js';
+import type { GroupId } from './ids.js';
+import type { NewTabOptions, Settings, SplitState, Tab, TabGroup } from './types.js';
 
 export interface DocumentHost {
   settings: () => Settings;
   update: (patch: Partial<Settings>) => void;
+  /** after a change made in `settings()` itself */
+  persistSettings: () => void;
   /** null until the main process has answered */
   appInfo: () => FedoAppInfo | null;
   openTelegramSettings: () => void;
@@ -14,10 +17,19 @@ export interface DocumentHost {
   /** `moved`: its text lives on in another tab */
   closeTab: (t: Tab, options?: { moved?: boolean }) => Promise<boolean>;
   activateTab: (id: Tab['id']) => void;
+  /** moves a tab to this place among the tabs */
+  placeTab: (t: Tab, index: number) => void;
+  groups: () => Map<GroupId, TabGroup>;
+  /** puts the tabs of each group next to each other, and drops empty groups */
+  normalizeGroups: () => void;
+  split: () => SplitState | null;
+  setSplit: (split: SplitState) => void;
   setMode: (t: Tab, mode: string) => void;
   setLocked: (t: Tab, on: boolean, silent?: boolean) => void;
   tabDir: (t: Tab) => string;
   tabAlign: (t: Tab) => string;
+  /** after its `align` changed */
+  applyTabDir: (t: Tab) => void;
   /** the caret and the scroll go back to where they were in this file */
   restorePos: (t: Tab) => void;
 
@@ -31,10 +43,14 @@ export interface DocumentHost {
   dropDraft: (t: Tab) => void;
   /** the changes this file's tab was closed with come back */
   bringChangesBack: (t: Tab) => Promise<void>;
+  /** keeps the title and the direction of a document without a file */
   saveTabMeta: (t: Tab) => void;
+  /** the document is in Telegram under this id; `fetched`: it was opened from there */
+  linkToTelegram: (t: Tab, id: string, fetched: boolean, light?: boolean) => void;
   saveSession: () => void;
   saveSessionSoon: () => void;
   addRecent: (path: string) => void;
+  renderRecent: () => Promise<void>;
 
   renderTabs: () => void;
   updateTitle: () => void;

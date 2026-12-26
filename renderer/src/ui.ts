@@ -454,6 +454,8 @@ export const faClock = (ts) => new Intl.DateTimeFormat(langLocale(), { hour: '2-
 export const faDay = (ts) => new Intl.DateTimeFormat(langLocale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(ts);
 export const basename = (p) => p.split(/[\\/]/).pop();
 export const dirname = (p) => p.replace(/[\\/][^\\/]*$/, '');
+/** a file's name without its extension */
+export const nameOnly = (p: string): string => basename(p).replace(/\.[^.]+$/, '');
 export function relTime(ts) {
   const d = (Date.now() - ts) / 1000;
   if (d < 60) return t('time.justNow');
