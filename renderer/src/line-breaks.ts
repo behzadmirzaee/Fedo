@@ -74,12 +74,23 @@ const breakInCell: Command = (state, dispatch) => {
   return true;
 };
 
+/** the caret is on an empty line of a cell that has another line that way */
+function leavesEmptyLine({ selection }: EditorState, key: string): boolean {
+  if (!(selection instanceof TextSelection) || !selection.empty || !isInCell(selection.$from)) return false;
+  const { nodeBefore, nodeAfter } = selection.$from;
+  const above = nodeBefore?.type.name === 'hardbreak';
+  const below = nodeAfter?.type.name === 'hardbreak';
+  return key === 'ArrowDown' ? below && (above || !nodeBefore) : key === 'ArrowUp' && above && (below || !nodeAfter);
+}
+
 // Milkdown refuses a break in a table, and its own command would put a new paragraph there
 const cellBreakKey = $prose(() => new Plugin({
   key: new PluginKey('nv-cell-break'),
   props: {
     handleDOMEvents: {
       keydown: (view, e) => {
+        // an empty line has no size to measure, so prosemirror-tables would go to the next cell: the browser moves the caret
+        if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && leavesEmptyLine(view.state, e.key)) return true;
         if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
         if (!view.editable || !breakInCell(view.state, view.dispatch)) return false;
         e.preventDefault();

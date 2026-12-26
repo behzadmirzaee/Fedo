@@ -56,6 +56,28 @@ for (const [where, cell] of [['a cell', 2], ['the header', 0]]) {
   });
 }
 
+test('a line that ends in a break has a little more room below it (#182)', async () => {
+  await openTable('| a |\n| - |\n| one<br>two<br><br>three |\n');
+  const { rows, line } = await fedo.page.evaluate(() => {
+    const cell = document.querySelector('.pane.active .ProseMirror td > p');
+    const texts = [...cell.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+    const middle = (node) => { const range = document.createRange(); range.selectNodeContents(node); const box = range.getBoundingClientRect(); return box.top + box.height / 2; };
+    return { rows: texts.map(middle), line: parseFloat(getComputedStyle(cell).lineHeight) };
+  });
+  const [toTwo, toThree] = [rows[1] - rows[0] - line, rows[2] - rows[1] - 2 * line];
+  assert.ok(toTwo > 3 && toTwo < 6, String(toTwo));
+  assert.ok(Math.abs(toThree - 2 * toTwo) < 1, String(toThree));
+});
+
+test('the arrow keys go through every line of a cell, also an empty one (#182)', async () => {
+  const name = await openTable('| a | b |\n| - | - |\n| one<br>two<br><br>four<br> | x |\n');
+  await fedo.page.locator(CELL).nth(2).click({ position: { x: 20, y: 16 } });
+  for (const letter of 'ABCDE') { await fedo.key('End'); await fedo.type(letter); await fedo.key('ArrowDown'); await wait(60); }
+  await wait(SETTLE);
+  await fedo.save();
+  assert.equal(fedo.read(name).split('\n')[2], '| oneA<br>twoB<br>C<br>fourD<br>E | x |');
+});
+
 test('Shift+Enter in a small heading stays (#182)', async () => {
   fedo.write('heading.md', '### one\n');
   await fedo.open('heading.md');

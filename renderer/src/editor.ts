@@ -38,6 +38,7 @@ import { withFedoWriter } from './markdown-writer.js';
 import { useTildes } from './subscript.js';
 import { keepCellBreaks, useLineBreaks } from './line-breaks.js';
 import { useCellPaste } from './cell-paste.js';
+import { cellLineGaps } from './line-gap.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
@@ -557,7 +558,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableDelete).use(tableColumns(hooks.docId ?? (() => '')))
+  crepe.editor.use(wordUndo).use(dirPlugin).use(caretAfterTableDelete).use(listOrderAfterUiEvents).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(cellLineGaps).use(captionSide).use(pmSearchPlugin).use(slashMenuPlugin).use(noPointerScroll).use(mouseSelection).use(piecesSelection).use(rawHtmlView).use(inlineMathView).use(tableHeaderHint).use(tableSelection).use(tableDelete).use(tableColumns(hooks.docId ?? (() => '')))
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   crepe.editor.use(frontMatterDocSchema).use(frontMatterView(root)).use(codeWithInfo);
   for (const p of hooks.plugins || []) crepe.editor.use(p);

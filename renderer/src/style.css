@@ -60,6 +60,8 @@ button { font: inherit; color: inherit; }
 /* an English phrase in a Persian line: invisible marks around it keep its order (ltr-isolate.ts) */
 .nv-iso-a::before { content: '\2066'; }
 .nv-iso-z::before { content: '\2069'; }
+/* the end of a line in a table cell is a little taller (line-gap.ts) */
+.nv-line-gap { line-height: calc(var(--line-height) * 1em + 0.25em); vertical-align: -0.125em; }
 body.ctrl-down .milkdown .ProseMirror a { cursor: pointer; text-decoration: underline; }
 .milkdown .ProseMirror [dir]:not(:where(svg *, input)) { text-align: start; }
 .milkdown .ProseMirror pre, .milkdown .ProseMirror code, .milkdown .cm-editor { direction: ltr; unicode-bidi: isolate; text-align: left; }

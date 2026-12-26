@@ -57,6 +57,7 @@
     "renderer/src/line-tags.ts",
     "renderer/src/line-breaks.ts",
     "renderer/src/cell-paste.ts",
+    "renderer/src/line-gap.ts",
     "renderer/src/local-address.ts",
     "renderer/src/web-address.ts",
     "renderer/src/code-info.ts",
