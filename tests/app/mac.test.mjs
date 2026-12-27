@@ -106,7 +106,7 @@ onMac('Persian is typed with the Persian keyboard, and the shortcuts work with i
   } finally { selectKeyboard('com.apple.keylayout.US'); }
 });
 
-const NO_PANEL = process.arch !== 'arm64' && 'the Intel Macs of GitHub show this window in no app, TextEdit neither';
+const NO_PANEL = process.arch !== 'arm64' && 'the Intel Macs of GitHub did not show this window, in TextEdit neither';
 onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'], skip: NO_PANEL }, async (fedo) => {
   const panel = fedo.app.evaluate(({ BrowserWindow }) => new Promise((shown) => {
     BrowserWindow.getAllWindows()[0].once('sheet-begin', () => { shown(true); });
