@@ -10,9 +10,13 @@ const OWNER = 'behzadmirzaee';
 const REPO = 'Fedo';
 const RELEASES = `https://github.com/${OWNER}/${REPO}/releases`;
 const EVERY = 6 * 60 * 60 * 1000;
+/** a check that failed (no internet yet, a VPN that was still connecting) comes back sooner; the last one repeats */
+const RETRY = [1, 5, 30].map((minutes) => minutes * 60 * 1000);
 
 let updater = null;
 let timer = null;
+let retryTimer = null;
+let failures = 0;
 let config = { auto: true, download: false, installOnQuit: true, beta: false };
 const state = { status: 'idle', current: app.getVersion(), beta: isBeta(app.getVersion()), version: null, percent: 0, checkedAt: 0, error: null, manual: false, url: RELEASES };
 
@@ -51,14 +55,23 @@ function setupUpdater() {
   updater.on('error', (e) => set({ status: 'error', failedDownload: state.status === 'downloading' || state.failedDownload, error: String((e && e.message) || e).split('\n')[0].slice(0, 200), checkedAt: Date.now() }));
 }
 
+function retryLater() {
+  if (!config.auto || !app.isPackaged) return;
+  retryTimer = setTimeout(check, RETRY[Math.min(failures, RETRY.length - 1)]);
+  failures += 1;
+}
+
 async function check() {
   if (['checking', 'downloading'].includes(state.status)) return state;
+  clearTimeout(retryTimer);
   set({ status: 'checking', error: null, manual: !installed() });
   try {
     if (installed()) { setupUpdater(); await updater.checkForUpdates(); }
     else await checkByApi();
+    failures = 0;
   } catch (e) {
     set({ status: 'error', error: String((e && e.message) || e).split('\n')[0].slice(0, 200), checkedAt: Date.now() });
+    retryLater();
   }
   return state;
 }
@@ -66,6 +79,7 @@ async function check() {
 function schedule() {
   clearInterval(timer);
   timer = null;
+  if (!config.auto) clearTimeout(retryTimer);
   if (!config.auto || !app.isPackaged) return;
   timer = setInterval(check, EVERY);
 }
