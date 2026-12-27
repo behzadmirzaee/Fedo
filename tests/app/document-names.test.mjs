@@ -73,6 +73,7 @@ test('typing does not end a rename that has just begun (#219)', withFedo({}, asy
   await fedo.type('First words');
   await wait(SETTLE); // the tab has not taken its name yet
   await fedo.page.locator('.tab.active').dblclick();
+  await fedo.page.locator('.t-rename:focus').waitFor(); // the field takes the keys one frame later
   await fedo.type('My na');
   await wait(NAMED);
   await fedo.type('me');
