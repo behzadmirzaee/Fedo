@@ -3,7 +3,7 @@ import { whileOnPage } from './dom.js';
 import { t as tr } from './i18n.js';
 import { toast } from './toast.js';
 import { ICON, dirname } from './ui.js';
-import { TELEGRAM_OFF, fileOf, isConnected, isSynced, parseTelegramState, syncMarkOf } from './telegram-state.js';
+import { TELEGRAM_OFF, fileOf, isConnected, isSynced, keptFiles, parseTelegramState, syncMarkOf } from './telegram-state.js';
 import type { SyncMark, TelegramState } from './telegram-state.js';
 import type { Tab } from './types.js';
 
@@ -23,6 +23,8 @@ const listeners = new Set<() => void>();
 
 export const telegramState = (): TelegramState => state;
 export const telegramConnected = (): boolean => isConnected(state);
+/** whether «Open from Telegram» has something to offer */
+export const telegramOpenable = (): boolean => isConnected(state) || keptFiles(state).length > 0;
 
 export function onTelegramChange(run: () => void): void {
   listeners.add(run);

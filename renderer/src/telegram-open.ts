@@ -1,4 +1,5 @@
 // «Open from Telegram»: the documents that have a message in the person's own chat, to open again from there.
+// Without a connection it lists those Fedo has a copy of (#191).
 import * as z from 'zod/mini';
 import { langDir, t as tr } from './i18n.js';
 import { notice } from './notice.js';
@@ -6,7 +7,7 @@ import { ICON, el, fa, faClock, faDayRel, kbd } from './ui.js';
 import { fuzzyScore } from './fuzzy.js';
 import { markedName } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
-import { CLOUD_ICON, PLANE_ICON, SEND_ICON, whileShown } from './telegram.js';
+import { CLOUD_ICON, PLANE_ICON, SEND_ICON, telegramConnected, whileShown } from './telegram.js';
 import type { Tab } from './types.js';
 
 const api = window.api;
@@ -15,7 +16,7 @@ const TelegramDoc = z.object({
   id: z.string(),
   path: z.string(),
   name: z.string(),
-  sentAt: z.number(),
+  savedAt: z.number(),
   /** its file is still on this computer */
   here: z.boolean(),
   /** the last save has not reached Telegram yet */
@@ -122,7 +123,7 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
       case 'busy': return el('span', { class: 'qo-kind' }, el('span', { class: 'telegram-spin' }), tr('telegram.open.fetching'));
       case 'big': return el('button', { class: 'btn', onmousedown: (e: Event) => { e.stopPropagation(); }, onclick: () => { void api.tgOpenBot(); } }, tr('telegram.step2.open'));
       case 'failed': return el('button', { class: 'btn' }, tr('common.retry'));
-      default: return el('span', { class: 'qo-kind' }, icon(CLOUD_ICON), tr('telegram.open.onlyThere'));
+      default: return telegramConnected() ? el('span', { class: 'qo-kind' }, icon(CLOUD_ICON), tr('telegram.open.onlyThere')) : null;
     }
   }
   function lineOf(doc: TelegramDoc): HTMLElement {
@@ -130,7 +131,7 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
     if (state === 'big') return el('small', { class: 'bad' }, tr('telegram.open.big'));
     if (state === 'failed') return el('small', { class: 'bad' }, tr('telegram.open.failed'));
     if (doc.waiting) return el('small', {}, tr('telegram.open.waiting'));
-    return el('small', {}, tr('telegram.open.savedAt', { time: `${faDayRel(doc.sentAt)}${tr('common.listSep')}${faClock(doc.sentAt)}` }));
+    return el('small', {}, tr('telegram.open.savedAt', { time: `${faDayRel(doc.savedAt)}${tr('common.listSep')}${faClock(doc.savedAt)}` }));
   }
   function row(doc: TelegramDoc, i: number): HTMLElement {
     const node = el('div', { class: `qo-item${i === sel ? ' sel' : ''}`, role: 'option', 'aria-selected': String(i === sel), title: doc.here ? doc.path : doc.name },
@@ -151,7 +152,7 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
     shown = docs.filter((doc) => fuzzyScore(q, doc.name) > 0);
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     total.textContent = shown.length ? tr('telegram.open.count', { n: fa(shown.length) }) : '';
-    list.replaceChildren(...(shown.length ? [el('div', { class: 'qo-hd' }, tr('telegram.open.list')), ...shown.map(row)] : [nothing()]), ...(unreachable ? [offlineNote(unreachable)] : []));
+    list.replaceChildren(...(shown.length ? [el('div', { class: 'qo-hd' }, tr(telegramConnected() ? 'telegram.open.list' : 'telegram.open.listKept')), ...shown.map(row)] : [nothing()]), ...(unreachable ? [offlineNote(unreachable)] : []));
     list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   }
 

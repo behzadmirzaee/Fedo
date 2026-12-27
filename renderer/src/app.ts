@@ -80,7 +80,7 @@ import { undo } from '@milkdown/kit/prose/history';
 import { undo as undoSource } from '@codemirror/commands';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
-import { CLOUD_ICON, SEND_ICON, keptInTelegram, livesInTelegram, onTelegramChange, setTabSync, startTelegram, tabOfTelegram, tabSynced, telegramConnected, telegramState } from './telegram.js';
+import { CLOUD_ICON, SEND_ICON, keptInTelegram, livesInTelegram, onTelegramChange, setTabSync, startTelegram, tabOfTelegram, tabSynced, telegramConnected, telegramOpenable, telegramState } from './telegram.js';
 import { createSettingsApplier } from './apply-settings.js';
 import { createPageLook } from './page-look.js';
 import { createSharedSettings } from './shared-settings.js';
@@ -2926,7 +2926,7 @@ function openMainMenu(anchor) {
   ], again);
   const rows = shownRows([
     { id: 'menu-quick', icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
-    telegramConnected() ? { id: 'menu-telegram', icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
+    telegramOpenable() ? { id: 'menu-telegram', icon: CLOUD_ICON, label: tr('telegram.open.menu'), run: openFromTelegram } : null,
     { id: 'menu-folder', icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
     { id: 'menu-save-as', icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
     { id: 'menu-save-all', icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },

@@ -8,19 +8,31 @@ import { Fedo } from './app.mjs';
 const ID = 'doc-1';
 const NAME = 'Doc.md';
 const CHAT = 42;
+/** the bots this Telegram knows, by the number their token starts with */
+const BOTS = { 123456: 7, 654321: 8 };
+export const tokenOf = (bot) => `${Object.keys(BOTS).find((number) => BOTS[number] === bot)}:${'x'.repeat(35)}`;
 
-/** takes every document and remembers the last request that carried one */
+/** takes every document and remembers the requests that carried one; `code` is what the person sends the bot with Start */
 async function startServer() {
   const server = createServer((request, response) => {
     const parts = [];
     request.on('data', (part) => parts.push(part));
     request.on('end', () => {
-      if (/sendDocument|editMessageMedia/.test(request.url)) api.last = Buffer.concat(parts).toString('utf8');
+      const [, number, method] = /bot(\d+):[^/]*\/(\w+)/.exec(request.url) ?? [];
+      if (/sendDocument|editMessageMedia/.test(method)) {
+        api.last = Buffer.concat(parts).toString('utf8');
+        api.uploads.push({ bot: BOTS[number], method });
+      }
+      const answer = (result) => { response.end(JSON.stringify({ ok: true, result })); };
       response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ ok: true, result: { message_id: 1, document: { file_id: 'file' } } }));
+      if (method === 'getMe') answer({ id: BOTS[number], username: `bot_${BOTS[number]}`, first_name: 'Bot' });
+      else if (method === 'getUpdates') setTimeout(() => { answer(started()); }, 100);
+      else answer({ message_id: 1, document: { file_id: 'file' } });
     });
   });
-  const api = { last: '', stop: () => { server.closeAllConnections(); server.close(); } };
+  const person = { id: CHAT, first_name: 'Someone' };
+  const started = () => (api.code ? [{ update_id: 1, message: { from: person, chat: { id: CHAT, type: 'private' }, text: `/start ${api.code}` } }] : []);
+  const api = { last: '', uploads: [], code: '', stop: () => { server.closeAllConnections(); server.close(); } };
   await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
   api.url = `http://127.0.0.1:${server.address().port}`;
   return api;
@@ -32,7 +44,7 @@ export const withTelegramDoc = (text, run) => async () => {
   const folder = mkdtempSync(join(tmpdir(), 'fedo-telegram-'));
   const copy = join(folder, 'profile', 'telegram-docs', `${ID}.md`);
   const state = {
-    enabled: true, scope: 'mine', token: { enc: false, v: Buffer.from(`123456:${'x'.repeat(35)}`).toString('base64') },
+    enabled: true, scope: 'mine', token: { enc: false, v: Buffer.from(tokenOf(7)).toString('base64') },
     bot: { id: 7, username: 'fedo_bot' }, owner: { chatId: CHAT, name: 'Someone' },
     files: { [ID]: { path: copy, name: NAME, on: true, messageId: 1, to: `7:${CHAT}`, sentAt: 1 } },
   };
