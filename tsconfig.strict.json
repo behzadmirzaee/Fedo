@@ -108,6 +108,8 @@
     "renderer/src/drag-speed.ts",
     "renderer/src/drag-scroll.ts",
     "renderer/src/split-pair.ts",
+    "renderer/src/split-state.ts",
+    "renderer/src/pane-scroll.ts",
     "renderer/src/tab-crowding.ts",
     "renderer/src/tab-selection.ts",
     "renderer/src/group-colors.ts",
