@@ -1,9 +1,10 @@
 // A stand-in for Telegram, and an app that is connected to it with one document saved there alone.
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Fedo } from './app.mjs';
+import { Fedo, until } from './app.mjs';
 
 const ID = 'doc-1';
 const NAME = 'Doc.md';
@@ -17,11 +18,12 @@ export async function startServer() {
   const server = createServer((request, response) => {
     const parts = [];
     request.on('data', (part) => parts.push(part));
-    request.on('end', () => {
+    request.on('end', async () => {
       const [, number, method] = /bot(\d+):[^/]*\/(\w+)/.exec(request.url) ?? [];
       if (/sendDocument|editMessageMedia/.test(method)) {
         api.last = Buffer.concat(parts).toString('utf8');
         api.uploads.push({ bot: BOTS[number], method });
+        await api.held;
       }
       const answer = (result) => { response.end(JSON.stringify({ ok: true, result })); };
       response.setHeader('Content-Type', 'application/json');
@@ -32,8 +34,14 @@ export async function startServer() {
   });
   const person = { id: CHAT, first_name: 'Someone' };
   const started = () => (api.code ? [{ update_id: 1, message: { from: person, chat: { id: CHAT, type: 'private' }, text: `/start ${api.code}` } }] : []);
-  const api = { last: '', uploads: [], code: '', stop: () => { server.closeAllConnections(); server.close(); } };
+  const api = { last: '', uploads: [], code: '', held: null, stop: () => { server.closeAllConnections(); server.close(); } };
   await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+  /** documents arrive, but their answer waits until the returned function is called */
+  api.hold = () => {
+    const { promise, resolve } = Promise.withResolvers();
+    api.held = promise;
+    return () => { api.held = null; resolve(); };
+  };
   api.url = `http://127.0.0.1:${server.address().port}`;
   return api;
 }
@@ -57,3 +65,15 @@ export const withTelegramDoc = (text, run) => async () => {
     delete process.env.FEDO_TELEGRAM_API;
   }
 };
+
+export const telegramState = (page) => page.evaluate(() => window.api.tgState());
+export async function disconnect(page) {
+  await page.evaluate(() => window.api.tgDisconnect());
+  await until(async () => (await telegramState(page)).bot === null);
+}
+export async function connect(page, telegram, bot) {
+  assert.deepEqual(await page.evaluate((token) => window.api.tgToken(token), tokenOf(bot)), { ok: true });
+  await page.evaluate(() => window.api.tgPair('hello'));
+  telegram.code = new URL((await telegramState(page)).pairing.link).searchParams.get('start');
+  assert.ok(await until(async () => (await telegramState(page)).owner !== null), 'connected again');
+}
