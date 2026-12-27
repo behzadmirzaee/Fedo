@@ -18,6 +18,7 @@ import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
+import { IS_MAC, isMacMenuKey } from './mac-keys.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
@@ -3337,6 +3338,7 @@ document.addEventListener('dragstart', (e) => {
 // keyboard, drag & drop, paste
 // ======================================================================
 function onKey(e) {
+  if (isMacMenuKey(e)) return;
   const ctrl = e.ctrlKey || e.metaKey;
   const code = e.code;
   const t = active();
@@ -3388,7 +3390,7 @@ function onKey(e) {
     case 'KeyT': handled(); if (e.shiftKey) void api.reopenClosed(); else newTab(); break;
     case 'Slash': handled(); toggleSource(); break;
     case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
-    case 'KeyF': handled(); openFind(); break;
+    case 'KeyF': handled(); openFind(IS_MAC && e.altKey); break;
     case 'KeyL': if (e.shiftKey) { handled(); toggleSidebar(); } break;
     case 'Digit1': if (e.shiftKey) { handled(); setSidePart('sideOutline', true); } break;
     case 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sideView: 'files' }); setSidePart('sideFiles', true); } break;

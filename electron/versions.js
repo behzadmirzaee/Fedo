@@ -1,6 +1,6 @@
 // Which version of Fedo is the newer one: 3.8.0-beta.1 < 3.8.0-beta.2 < 3.8.0.
 
-/** @typedef {{ tag_name?: string, draft?: boolean, html_url?: string }} Release */
+/** @typedef {{ tag_name?: string, draft?: boolean, html_url?: string, assets?: { name: string }[] }} Release */
 
 /** @param {string} version */
 const parts = (version) => {

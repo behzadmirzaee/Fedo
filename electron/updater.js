@@ -30,13 +30,16 @@ function broadcast() {
 }
 function set(patch) { Object.assign(state, patch); broadcast(); }
 
+/** a release without a file for the Mac is no news there @param {import('./versions').Release} release */
+const isForThisSystem = (release) => process.platform !== 'darwin' || (release.assets ?? []).some(({ name }) => /-mac-/.test(name));
+
 // portable build (or a dev run): ask the GitHub API for the newest release, nothing more. GitHub's «latest» is never a beta
 async function checkByApi() {
   const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases${config.beta ? '?per_page=20' : '/latest'}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Fedo' } });
   if (res.status === 404) return set({ status: 'none', checkedAt: Date.now() });
   if (!res.ok) throw new Error('GitHub ' + res.status);
   const answer = await res.json();
-  const r = (config.beta ? newestRelease(answer) : answer) || {};
+  const r = newestRelease((config.beta ? answer : [answer]).filter(isForThisSystem)) || {};
   const v = String(r.tag_name || '').replace(/^v/, '');
   if (v && isNewer(v, state.current)) set({ status: 'available', version: v, url: r.html_url || RELEASES, checkedAt: Date.now() });
   else set({ status: 'none', checkedAt: Date.now() });

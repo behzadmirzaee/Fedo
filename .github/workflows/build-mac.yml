@@ -1,0 +1,54 @@
+# A test build for Macs with Apple's own chips, on GitHub's own Macs. Nothing is published: the .dmg waits under the
+# run's Artifacts. It is not signed by Apple, so a Mac asks before it opens the app the first time.
+name: Build macOS test app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-mac.yml
+      - electron/app-menu.js
+      - electron/app-logo.js
+      - renderer/src/mac-keys.ts
+      - tests/app/mac.test.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx install-electron --no
+      - run: npm run test:unit
+      - run: npm run dist:mac
+        env:
+          # without it electron-builder leaves out even the signature the Mac makes itself, and Apple's chips run nothing without one
+          CSC_FOR_PULL_REQUEST: 'true'
+      - run: codesign --verify --deep --strict --verbose=2 release/mac-arm64/Fedo.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedo-mac
+          path: release/*.dmg
+          retention-days: 14
+      - run: node --test tests/app/mac.test.mjs
+        env:
+          FEDO_SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14
