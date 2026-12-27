@@ -51,6 +51,15 @@ jobs:
       - run: node --test tests/app/mac.test.mjs
         env:
           FEDO_SHOTS: ${{ runner.temp }}/shots
+      # the tests run the code; this opens the finished app, which only an Apple chip can
+      - name: Open the finished app
+        if: runner.arch == 'ARM64'
+        run: |
+          open -n release/mac-arm64/Fedo.app
+          sleep 15
+          mkdir -p "$RUNNER_TEMP/shots"
+          screencapture -x "$RUNNER_TEMP/shots/finished-app.png"
+          pgrep -f 'Fedo.app/Contents/MacOS/Fedo'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
