@@ -51,6 +51,22 @@ export function ensure(fg: string, bgs: string[], min: number, pole?: string): s
 const HL_LIGHT = { keyword: '#cf222e', string: '#0a3069', number: '#0550ae', comment: '#6e7781', func: '#8250df', type: '#953800', prop: '#0550ae' };
 const HL_DARK = { keyword: '#ff7b72', string: '#a5d6ff', number: '#79c0ff', comment: '#8b949e', func: '#d2a8ff', type: '#ffa657', prop: '#79c0ff' };
 
+const HIGHLIGHTER = '#ffd400';
+/** the darkest strong colour: it shows on a dark page and takes little from the contrast of light text */
+const DEEP_BLUE = '#0050ff';
+/** the least distance between two colours, of 441, at which a highlight stands out from the page */
+const STANDS_OUT = 32;
+const distance = (a: string, b: string): number => {
+  const [ar, ag, ab] = hexRgb(a);
+  const [br, bg, bb] = hexRgb(b);
+  return Math.hypot(ar - br, ag - bg, ab - bb);
+};
+/** the yellow behind `<mark>`; where yellow does not show, or hides the text, a shade that does neither */
+export function markColor(bg: string, fg: string, dark: boolean): string {
+  const choices = [mix(HIGHLIGHTER, dark ? 27 : 38, bg), mix(HIGHLIGHTER, dark ? 20 : 60, bg), mix('#ffffff', 45, bg), mix(fg, 18, bg), mix(dark ? '#000000' : '#ffffff', 35, bg), mix(DEEP_BLUE, 25, bg)];
+  return choices.find((color) => distance(color, bg) >= STANDS_OUT && contrast(fg, color) >= 4.5) ?? mix(fg, 14, bg);
+}
+
 /** the app's colours for one Monkeytype theme, every text/background pair readable */
 const FG_MIN = 5.5; // body text: comfortably above WCAG AA (4.5)
 export interface ThemeColors {
@@ -100,6 +116,6 @@ export function themePalette(t: ThemeColors) {
   const hl = Object.fromEntries(Object.entries(lightText ? HL_DARK : HL_LIGHT).map(([k, c]) => [k, ens(c, [panel], 4.5)]));
   return {
     dark: lightText, bg, fg, muted, panel, accent, link, danger, quote, selection, hl, accentFg,
-    border: mix(fg, 14, bg), panel2: mix(fg, 8, bg), hover: mix(fg, 10, bg),
+    mark: markColor(bg, fg, lightText), border: mix(fg, 14, bg), panel2: mix(fg, 8, bg), hover: mix(fg, 10, bg),
   };
 }

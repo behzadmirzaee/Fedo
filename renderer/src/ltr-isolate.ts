@@ -11,7 +11,8 @@ export const ISOLATE_CSS = `
 .nv-iso-a::before { content: '\\2066'; }
 .nv-iso-z::before { content: '\\2069'; }
 `;
-const NOT_TEXT = 'code, pre, svg, kbd, .katex, [data-type]';
+/** a key of a shortcut in the app itself; `<kbd>` of a document is text like the rest of its line */
+const NOT_TEXT = 'code, pre, svg, kbd:not([data-nv-tag]), .katex, [data-type]';
 const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, figcaption';
 
 type MarkSide = 'start' | 'end';

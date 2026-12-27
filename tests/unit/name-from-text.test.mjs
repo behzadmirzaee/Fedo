@@ -14,6 +14,7 @@ test('the first readable line names the document, whatever comes later (#219)', 
     ['\r\n  first words\r\nmore', 'first words'],
     ['## عنوان ##', 'عنوان'],
     ['# 1. Intro', '1. Intro'],
+    ['# آب H<sup>2</sup>O و <kbd>Ctrl</kbd>', 'آب H2O و Ctrl'],
   ]);
 });
 test('what is not text is passed over (#219)', () => {

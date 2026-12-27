@@ -10,6 +10,8 @@ declare module 'mdast' {
 
 export const LINE_TAG = '<br>';
 const IS_LINE_TAG = /^<br\s*\/?>$/i;
+/** a line break in a paragraph, also one that is still a tag */
+export const isLineBreak = (node: RootContent): boolean => node.type === 'break' || (node.type === 'html' && IS_LINE_TAG.test(node.value));
 const LINE_END = /[ \t]*(?:\r\n?|\n)[ \t]*/;
 /** inline code, which never goes on after an empty line */
 const CODE = /(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?!\s*\n))*?(?<!`)\1(?!`)/g;

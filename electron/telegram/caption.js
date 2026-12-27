@@ -10,6 +10,9 @@ const RLM = '\u200F';
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 const FIRST_LETTER = /\p{L}/u;
 
+/** a tag Fedo shows for what it means (simple-tags.ts); its name is not a word */
+const SIMPLE_TAG = /(?<!\\)<(kbd|sup|sub|mark|u|b|i)>(?=\S)([^<]*[^<\s])<\/\1>/g;
+
 /** @param {string} text */
 const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -85,7 +88,7 @@ function readableLines(md) {
  * @param {string} md
  */
 function wordCount(md) {
-  const text = withoutFrontMatter(md).replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
+  const text = withoutFrontMatter(md).replace(SIMPLE_TAG, '$2').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
   return (text.match(/[\p{L}\p{N}\u200C'’]+/gu) || []).length;
 }
 

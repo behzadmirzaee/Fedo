@@ -1,5 +1,6 @@
 // The name a document without a file gets from its own beginning. Pure text work: no DOM, no app state.
 import { frontMatterEntries, splitFrontMatter } from './front-matter.js';
+import { withoutSimpleTags } from './simple-tags.js';
 
 const NAME_MAX = 60;
 const HAS_CONTENT = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
@@ -31,7 +32,7 @@ function withoutLineMarks(line: string): string {
 
 /** one line of Markdown as plain text */
 function plainLine(line: string): string {
-  return showEscaped(withoutLineMarks(hideEscaped(line))
+  return showEscaped(withoutLineMarks(hideEscaped(withoutSimpleTags(line)))
     .replace(/<((?:https?|mailto):[^>\s]+)>/gi, '$1')
     .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\((?:<[^>]*>|[^)]*)\)/g, '')

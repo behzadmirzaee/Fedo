@@ -36,6 +36,7 @@ import { codeWithInfo } from './code-info.js';
 import { useDefinitionLines } from './definition-lines.js';
 import { withFedoWriter } from './markdown-writer.js';
 import { useTildes } from './subscript.js';
+import { useSimpleTags } from './simple-tag-marks.js';
 import { keepCellBreaks, useLineBreaks } from './line-breaks.js';
 import { useCellPaste } from './cell-paste.js';
 import { cellLineGaps } from './line-gap.js';
@@ -565,6 +566,7 @@ export async function createEditor(root, markdownText, hooks) {
   await useDefinitionLines(crepe.editor);
   await useTildes(crepe.editor);
   await useLineBreaks(crepe.editor);
+  useSimpleTags(crepe.editor);
   crepe.editor.config((ctx) => { ctx.update(remarkStringifyOptionsCtx, withFedoWriter); });
   // Alt+Shift+5 is the one the menu shows
   crepe.editor.config((ctx) => { ctx.set(strikethroughKeymap.key, { ToggleStrikethrough: { shortcuts: ['Alt-Shift-5', 'Mod-Alt-x'] } }); });

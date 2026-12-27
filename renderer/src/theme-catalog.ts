@@ -31,7 +31,7 @@ export function moreThemeCss(t: { pal: ReturnType<typeof themePalette> }): strin
   --bg: ${p.bg}; --fg: ${p.fg}; --muted: ${p.muted};
   --border: ${p.border}; --panel: ${p.panel}; --panel-2: ${p.panel2}; --hover: ${p.hover};
   --accent: ${p.accent}; --accent-fg: ${p.accentFg}; --link: ${p.link};
-  --selection: ${p.selection}; --code-bg: ${p.panel}; --quote: ${p.quote}; --danger: ${p.danger};
+  --selection: ${p.selection}; --code-bg: ${p.panel}; --quote: ${p.quote}; --danger: ${p.danger}; --mark: ${p.mark};
   ${hl}
   color-scheme: ${p.dark ? 'dark' : 'light'};
 }`;

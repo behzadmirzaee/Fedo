@@ -11,6 +11,7 @@
   --ctl-2: var(--bg);
   --line: color-mix(in srgb, var(--fg) 10%, transparent);
   --sel: color-mix(in srgb, var(--accent) 13%, transparent);
+  --mark: color-mix(in srgb, #ffd400 38%, var(--bg));
   --on: #1f9d48;
   --off: color-mix(in srgb, var(--fg) 24%, var(--bg));
   --ok: #1a7f3c;
@@ -34,6 +35,7 @@
   --ctl: color-mix(in srgb, var(--fg) 9%, transparent);
   --ctl-2: color-mix(in srgb, var(--fg) 17%, var(--bg));
   --sel: color-mix(in srgb, var(--accent) 22%, transparent);
+  --mark: color-mix(in srgb, #ffd400 27%, var(--bg));
   --on: #30b85a;
   --ok: #4cc272;
   --sh: 0 1px 3px rgba(0, 0, 0, 0.5);
