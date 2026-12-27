@@ -119,6 +119,7 @@
     "renderer/src/recent-map.ts",
     "renderer/src/scroll-sync.ts",
     "renderer/src/zoom.ts",
+    "renderer/src/image-fit.ts",
     "renderer/src/telegram-ink.ts",
     "renderer/src/message-ink.ts",
     "renderer/src/message-icons.ts",

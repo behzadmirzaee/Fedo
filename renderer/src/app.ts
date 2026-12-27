@@ -50,6 +50,7 @@ import { headingFor } from './heading-anchor.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
+import { keepImagesFitted } from './image-fit.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
 import type { NewTabOptions, OutlineState, RecentFile, Shelved, Tab, UpdateState } from './types.js';
@@ -3473,40 +3474,6 @@ function linkedPaths(dt) {
   return out;
 }
 
-/**
- * Image blocks: the editor fixes an image's height once, when it loads, from the page width at that
- * moment. When the page gets narrower later (window, sidebar, split view, a tab opened in the
- * background) the picture was cropped. Keep the height in step with the real width instead.
- */
-function setupImageFit() {
-  const fit = (host) => {
-    const img = host.querySelector(':scope > .image-wrapper img');
-    if (!img || !img.naturalWidth || !img.isConnected) return;
-    const cs = getComputedStyle(host);
-    const hostW = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-    if (hostW <= 0) return; // hidden tab: done when it shows
-    const w = Math.min(img.naturalWidth, hostW);
-    const origin = w * (img.naturalHeight / img.naturalWidth);
-    const o = Number(img.dataset.origin);
-    const h = Number(img.dataset.height);
-    const ratio = o > 0 && h > 0 ? h / o : 1; // a height the user dragged by hand is kept as a ratio
-    const next = origin * ratio;
-    if (Math.abs((parseFloat(img.style.height) || 0) - next) < 0.5) return;
-    img.dataset.origin = origin.toFixed(2);
-    img.dataset.height = next.toFixed(2);
-    img.style.height = `${next.toFixed(2)}px`;
-  };
-  const ro = new ResizeObserver((entries) => { for (const en of entries) fit(en.target); });
-  document.addEventListener('load', (e) => {
-    const img = e.target;
-    if (!(img instanceof HTMLImageElement)) return;
-    const host = img.closest('.milkdown-image-block');
-    if (!host || !img.closest('.image-wrapper')) return;
-    ro.observe(host);
-    requestAnimationFrame(() => fit(host)); // after the editor's own sizing on load
-  }, true);
-}
-
 function setupPaste() {
   document.addEventListener('paste', async (e) => {
     const t = active();
@@ -3604,7 +3571,7 @@ export async function start() {
   installFieldDirection();
   setupFindInputs();
   setupDnD();
-  setupImageFit();
+  keepImagesFitted();
   setupPaste();
 
   const rd = await api.ready();
