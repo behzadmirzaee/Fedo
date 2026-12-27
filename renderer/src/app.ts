@@ -11,21 +11,18 @@ import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableToo
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { selectAllInReadOnlyTable, selectAllInTable } from './table-select-all.js';
 import { tableToolFrom } from './table-tools.js';
-import { redrawDiagrams } from './code-block.js';
-import { remeasureTables } from './table-columns.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
-import { typingOpts } from './typing.js';
 import { DEFAULT_PINS } from './emoji.js';
 import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
-import { DEFAULT_EN_FONT, FONTS, docFontStack, fontStack, loadSystemFonts } from './fonts.js';
+import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
-import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
+import { MORE_THEMES, THEMES } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installDragScroll } from './drag-scroll.js';
 import { setTextFocus } from './focus-back.js';
@@ -41,7 +38,7 @@ import { EditorState as CMState } from '@codemirror/state';
 import { drawRecent, installRecentKeys, markRecentCurrent } from './recent-list.js';
 import type { RecentActions, RecentRow, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
-import { t as tr, setLang, getLang, langDir, langLocale } from './i18n.js';
+import { t as tr, setLang, langDir, langLocale } from './i18n.js';
 import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId, GroupId } from './ids.js';
@@ -49,7 +46,6 @@ import { isolatePhrases } from './ltr-isolate.js';
 import { addressOf, decodeAddress, serverOf } from './local-address.js';
 import { webAddressOf } from './web-address.js';
 import { headingFor } from './heading-anchor.js';
-import { SettingsSync } from './settings-sync.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
@@ -58,7 +54,7 @@ import { placePair } from './split-pair.js';
 import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
-import type { NewTabOptions, OutlineState, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
+import type { NewTabOptions, OutlineState, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, standBeside, closeMenu, kbd, fa, mb, basename, dirname, nameOnly, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, toast, undoAction } from './toast.js';
 import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askPreset, askReplaceAll, askVersionName, matchCount } from './questions.js';
@@ -80,18 +76,18 @@ import { createKeptCopies } from './kept-copy.js';
 import { createSaving, fileNameOf, timeForVersion } from './save-document.js';
 import { createSaveWindow } from './save-window.js';
 import { createSession } from './session.js';
-import { fitMessageInk } from './message-ink.js';
 import { undo } from '@milkdown/kit/prose/history';
 import { undo as undoSource } from '@codemirror/commands';
 import { scrollFade } from './scroll-fade.js';
 import { setSteadyText } from './steady-width.js';
 import { CLOUD_ICON, SEND_ICON, keptInTelegram, livesInTelegram, onTelegramChange, setTabSync, startTelegram, tabOfTelegram, tabSynced, telegramConnected, telegramState } from './telegram.js';
-import { fitTelegramInk } from './telegram-ink.js';
+import { createSettingsApplier } from './apply-settings.js';
+import { createPageLook } from './page-look.js';
+import { createSharedSettings } from './shared-settings.js';
 import { createSettings } from './settings.js';
 import type { SettingsPageId } from './settings.js';
 import { updateWaits, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
-import type { FontChoice } from './settings-host.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
 import { fetchedNote, openTelegramList } from './telegram-open.js';
 import type { FetchedText, TelegramDoc } from './telegram-open.js';
@@ -100,15 +96,17 @@ import { reopenMenuItem, setClosedState } from './closed-tabs.js';
 import { dropButton, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
-import { fitLatinLabels, inkOf } from './label-ink.js';
-import { bottomBarShown, editCommand, markHiddenItems, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
+import { inkOf } from './label-ink.js';
+import { bottomBarShown, editCommand, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
 
 const docDefaults = () => ({ ...FEDO_DOC, ...(settings.userDefaults || {}) });
-let settings: Settings = { ...DEFAULTS };
-let customThemes = [];
+const { settings, loadSettings, updateSettings, persistSettings, sendSettings } = createSharedSettings({
+  show: (changed) => showSettings(changed),
+  showNews: (news) => { void showSettingsNews(news); },
+});
 const tabs: Tab[] = [];
 let activeId: TabId | null = null;
 let seq = 0;
@@ -2748,121 +2746,17 @@ function updateTitle() {
 // ======================================================================
 // themes & settings
 // ======================================================================
-/** the fonts the theme itself asks for */
-let themeFonts = { text: 'Vazirmatn', head: 'Vazirmatn' };
-/** the document's fonts, with `choice` tried on; headings follow the text unless they have fonts of their own */
-function docFonts(choice: FontChoice = {}): { text: string; head: string } {
-  const { textFont, textFontEn, headFont, headFontEn } = { ...settings, ...choice };
-  const english = textFontEn || DEFAULT_EN_FONT;
-  return { text: docFontStack(textFont || themeFonts.text, english), head: docFontStack(headFont || textFont || themeFonts.head, headFontEn || english) };
-}
-function applyTheme() {
-  const id = settings.theme;
-  let style = $('#custom-theme');
-  const custom = customThemes.find((x) => x.id === id);
-  const more = !custom && String(id).startsWith('mt:') ? MORE_THEMES.find((x) => x.id === id) : null;
-  if (custom || more) {
-    if (!style) { style = el('style', { id: 'custom-theme' }); document.head.append(style); }
-    style.textContent = custom ? custom.css : moreThemeCss(more);
-    document.documentElement.dataset.theme = more && more.dark ? 'dark' : 'light';
-    document.documentElement.dataset.custom = '1';
-  } else {
-    if (style) style.remove();
-    delete document.documentElement.dataset.custom;
-    document.documentElement.dataset.theme = THEMES.find((x) => x.id === id) ? id : 'light';
-  }
-  if (tabs.length) renderTabs(); // group names take readable colours for the theme
-  fitTelegramInk();
-  fitMessageInk();
-  const root = document.documentElement.style;
-  root.setProperty('--text-size', settings.fontSize + 'px');
-  root.setProperty('--page-width', settings.pageWidth + 'px');
-  root.setProperty('--line-height', String(settings.lineHeight));
-  root.setProperty('--zoom', String(settings.zoom || 1));
-  checkNarrow();
-  const SANS = "'Vazirmatn', 'Segoe UI', system-ui, sans-serif";
-  for (const v of ['--font-text', '--font-head', '--font-ui']) root.removeProperty(v);
-  const cs = getComputedStyle(document.documentElement);
-  const firstFamily = (stack) => (String(stack).split(',')[0] || '').replace(/["']/g, '').trim();
-  const themeText = firstFamily(cs.getPropertyValue('--font-text')) || 'Vazirmatn';
-  themeFonts = { text: themeText, head: firstFamily(cs.getPropertyValue('--font-head')) || themeText };
-  const { text, head } = docFonts();
-  root.setProperty('--font-text', text);
-  root.setProperty('--font-head', head);
-  // the interface: the chosen font, else by the interface language (Inter in English, Vazirmatn in Persian)
-  if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
-  else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
-  void fitLatinLabels();
-  if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
-  syncTitleBar();
-  settingsWindow.fitColors();
-  redrawDiagrams();
-  remeasureTables();
-}
-// the native caption buttons (− □ ✕) are drawn by Windows over the top bar: keep their colours in step with the theme
-const toHex = (css) => {
-  const c = document.createElement('canvas').getContext('2d');
-  c.fillStyle = '#000'; c.fillStyle = css;
-  c.fillRect(0, 0, 1, 1);
-  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
-  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
-};
-function syncTitleBar() {
-  if (!api.setTitleBar) return;
-  requestAnimationFrame(() => {
-    try {
-      const cs = getComputedStyle(document.body);
-      api.setTitleBar({ color: toHex(cs.backgroundColor), symbolColor: toHex(cs.color) });
-    } catch { /* cosmetic only */ }
-  });
-}
 // keyboard or pointer: a selected image draws a focus halo only when it was reached with the keys
 document.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) document.documentElement.dataset.input = 'keys'; }, true);
 document.addEventListener('pointerdown', () => { document.documentElement.dataset.input = 'pointer'; }, true);
-function applyAll() {
-  applyTheme();
-  for (const t of tabs) applyTabDir(t);
-  document.documentElement.setAttribute('spellcheck', settings.spellcheck ? 'true' : 'false');
-  for (const t of tabs) applySpell(t);
-  api.setSpellcheck(!!settings.spellcheck);
-  api.setLogo(settings.logo);
-  markHiddenItems();
-  document.body.classList.toggle('no-ext-color', settings.extColor === false);
-  document.body.classList.toggle('no-ext-image', settings.extImage === false);
-  document.body.classList.toggle('img-soft', settings.imgFrame !== false);
-  document.body.classList.toggle('no-ext-translate', settings.extTranslate === false);
-  document.body.classList.toggle('no-ext-google', settings.extGoogle === false);
-  if (settings.extTranslate === false) closeTranslate();
-  const lc = settings.lastColor || DEFAULTS.lastColor;
-  document.documentElement.style.setProperty('--nv-last-color', lc.bg || lc.color || '#D93A3A');
-  if (api.updateConfig) api.updateConfig({ auto: settings.updateAuto !== false, download: !!settings.updateDownload, installOnQuit: settings.updateInstallOnQuit !== false, beta: !!settings.updateBeta });
-  Object.assign(typingOpts, { autoPair: settings.autoPair !== false, pasteLink: settings.pasteLink !== false, plainAfterPaste: settings.plainAfterPaste !== false });
-  applySidebar();
-  updateStatus();
-}
-let persistT = null;
-let settingsSync = new SettingsSync({}, DEFAULTS);
-/** only what this window changed: other windows have their own copy of the settings (#125) */
-const sendSettings = () => { clearTimeout(persistT); return settingsSync.send(settings, (change) => api.changeSettings(change)); };
-function persistSettings() { clearTimeout(persistT); persistT = setTimeout(() => { sendSettings().catch(() => {}); }, 300); }
-/** another window changed them */
-async function settingsCame(news: Record<string, unknown>) {
-  const { taken, toShow } = settingsSync.take(settings, news);
-  if (taken.includes('recent') && filesShown() && settings.sideView === 'recent') void renderRecent();
-  if (!toShow.length) return;
-  if (toShow.includes('theme') && !THEMES.some((th) => th.id === settings.theme)) customThemes = await api.customThemes().catch(() => customThemes);
-  showSettings(toShow);
-}
-function updateSettings(patch) {
-  Object.assign(settings, patch);
-  persistSettings();
-  showSettings(Object.keys(patch));
-}
-function showSettings(changed: string[]) {
-  applyAll();
-  if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => changed.includes(k))) { paintBrand(); renderTabs(); refreshAiViews(); }
-  if (changed.includes('aiMarks')) refreshAiViews();
-}
+const { applyTheme, docFonts, customThemes, loadCustomThemes, reloadThemes } = createPageLook({
+  settings, tabs: () => tabs, renderTabs, checkNarrow,
+  fitSettingsColors: () => settingsWindow.fitColors(),
+});
+const { applyAll, applySpell, showSettings, showSettingsNews } = createSettingsApplier({
+  settings, tabs: () => tabs, applyTheme, loadCustomThemes, applyTabDir, renderTabs, applySidebar, updateStatus, paintBrand, refreshAiViews,
+  recentChanged: () => { if (filesShown() && settings.sideView === 'recent') void renderRecent(); },
+});
 function fontItems(key) {
   return FONTS.map((f) => ({
     label: f.name, checked: settings[key] === f.id,
@@ -2991,14 +2885,8 @@ async function installUpdate() {
 const settingsWindow = createSettings({
   settings: () => settings,
   update: (patch) => updateSettings(patch),
-  customThemes: () => customThemes,
-  reloadThemes: (changed) => {
-    api.customThemes().then((list) => {
-      if (JSON.stringify(list) === JSON.stringify(customThemes)) return;
-      customThemes = list;
-      changed();
-    }).catch(() => {});
-  },
+  customThemes,
+  reloadThemes,
   openThemeGallery: (changed) => openThemeGallery(changed),
   changeLanguage: async (uiLang) => {
     settings.uiLang = uiLang;
@@ -3052,7 +2940,7 @@ function openMainMenu(anchor) {
     { id: 'menu-look', icon: ICON.palette, label: tr('settings.sec.look'), sub: [
       { header: tr('settings.look.theme') },
       ...THEMES.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
-      ...customThemes.map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
+      ...customThemes().map((th) => ({ label: th.name, checked: settings.theme === th.id, run: () => updateSettings({ theme: th.id }) })),
       ...MORE_THEMES.filter((th) => th.id === settings.theme).map((th) => ({ label: th.name, checked: true, run: () => {} })),
       'sep',
       { label: tr('menu.look.moreThemes'), run: () => openThemeGallery() },
@@ -3790,12 +3678,6 @@ function isEditKey(e) {
   if (e.altKey) return ['ArrowUp', 'ArrowDown'].includes(e.key);
   return e.key.length === 1 || ['Backspace', 'Delete', 'Enter', 'Tab'].includes(e.key);
 }
-function applySpell(t) {
-  const v = settings.spellcheck ? 'true' : 'false';
-  try { getView(t.crepe).dom.setAttribute('spellcheck', v); } catch {}
-  if (t.cm) t.cm.contentDOM.setAttribute('spellcheck', v);
-}
-
 /** all the extra themes: search, light / dark, and a preview of each in its own colours; a click applies it */
 const STAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.8l2.5 5.1l5.6.8l-4 3.9l1 5.6L12 16.6l-5.1 2.6l1-5.6l-4-3.9l5.6-.8z"/></svg>';
 // background colour groups, in kinship order: neutrals light to dark, then warm, then cool.
@@ -4337,10 +4219,7 @@ async function closeWindow() {
 async function persistNow() { await sendSettings(); await saveSession(); }
 
 export async function start() {
-  const disk = (await api.getSettings()) || {};
-  settings = { ...DEFAULTS, ...disk };
-  settingsSync = new SettingsSync(disk, DEFAULTS);
-  api.onSettingsChanged((news) => { void settingsCame(news); });
+  const disk = await loadSettings();
   // a brand-new install starts in English; the first-run window lets the person switch to Persian
   if (!disk.langChosen && !disk.logoChosen && !disk.welcomed) settings.uiLang = 'en';
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
@@ -4348,7 +4227,7 @@ export async function start() {
   buildLayout();
   paintBrand();
   settings.recent = (settings.recent || []).map((r) => (typeof r === 'string' ? { path: r, time: 0 } : r)).slice(0, RECENT_MAX);
-  customThemes = await api.customThemes();
+  await loadCustomThemes();
   applyTheme();
   // the window is shown only now, once its theme is on (two frames: styles applied and painted)
   requestAnimationFrame(() => requestAnimationFrame(() => api.painted && api.painted()));

@@ -141,6 +141,23 @@ export class Fedo {
   }
 }
 
+/** Ctrl+N, and the page of the window it opens */
+export async function secondWindow(fedo) {
+  const opens = fedo.app.waitForEvent('window');
+  await fedo.key('Control+n');
+  const page = await opens;
+  await page.waitForFunction(() => window.__nvReady, null, { timeout: 20000 });
+  await wait(500);
+  return page;
+}
+
+/** the settings window at one of its pages */
+export async function openSettings(fedo, page) {
+  await fedo.key('Control+,');
+  await fedo.page.locator(`.pref-nav-row[data-id="${page}"]`).click();
+  await wait(150);
+}
+
 /** one test with its own app */
 export const withFedo = (options, run) => async () => {
   const fedo = await Fedo.start(options);

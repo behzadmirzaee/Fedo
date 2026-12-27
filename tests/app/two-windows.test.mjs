@@ -3,17 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { until, wait, withFedo } from '../helpers/app.mjs';
+import { secondWindow, until, wait, withFedo } from '../helpers/app.mjs';
 
 const saved = (fedo) => JSON.parse(readFileSync(join(fedo.profile, 'settings.json'), 'utf8'));
-async function secondWindow(fedo) {
-  const opens = fedo.app.waitForEvent('window');
-  await fedo.key('Control+n');
-  const page = await opens;
-  await page.waitForFunction(() => window.__nvReady, null, { timeout: 20000 });
-  await wait(500);
-  return page;
-}
 const fontSize = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror p, .ProseMirror')).fontSize);
 /** smaller text with the buttons of the size popover */
 async function smaller(page, times) {

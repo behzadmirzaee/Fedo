@@ -65,6 +65,7 @@
     "renderer/src/text-fixes.ts",
     "renderer/src/quick-fixes.ts",
     "renderer/src/settings-sync.ts",
+    "renderer/src/shared-settings.ts",
     "renderer/src/text-form.ts",
     "renderer/src/translate-pieces.ts",
     "renderer/src/cut-answer.ts",
