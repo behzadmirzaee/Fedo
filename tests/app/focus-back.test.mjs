@@ -53,7 +53,7 @@ for (const [how, close] of Object.entries(NEW_FILE)) {
   });
 }
 
-const run = async () => { await fedo.page.locator('.pane.active .ProseMirror a').first().click({ modifiers: ['Control'] }); };
+const run = async () => { await fedo.page.locator('.pane.active .ProseMirror a').first().click({ modifiers: ['ControlOrMeta'] }); };
 const WINDOWS = {
   'save as, Escape': [SAVE, () => fedo.key('Control+Shift+s'), () => fedo.key('Escape')],
   'save as from the menu, Escape': [SAVE, () => fromMenu(/Save as/), () => fedo.key('Escape')],

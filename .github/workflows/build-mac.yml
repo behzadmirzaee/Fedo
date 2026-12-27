@@ -10,7 +10,8 @@ on:
       - electron/app-menu.js
       - electron/app-logo.js
       - renderer/src/mac-keys.ts
-      - tests/app/mac.test.mjs
+      - tests/app/mac*.test.mjs
+      - tests/helpers/mac.mjs
 
 permissions:
   contents: read
@@ -20,15 +21,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Macs with Apple's chips are often all taken at GitHub, and a job that waits too long for one is cancelled. The Intel
-  # ones have their own queue and make the same .dmg, so a build is there even then.
-  mac:
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+  # the app is built, installed from its .dmg, and used from there
+  installed:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      FEDO_SHOTS: ${{ github.workspace }}/shots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run dist:mac
+        env:
+          # without it electron-builder leaves out even the signature the Mac makes itself, and Apple's chips run nothing without one
+          CSC_FOR_PULL_REQUEST: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedo-mac
+          path: release/*.dmg
+          retention-days: 14
+      - name: Install it from the .dmg
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/fedo-dmg release/*.dmg
+          cp -R /tmp/fedo-dmg/Fedo.app /Applications/
+          hdiutil detach /tmp/fedo-dmg
+          codesign --verify --deep --strict --verbose=2 /Applications/Fedo.app
+          echo FEDO_APP=/Applications/Fedo.app/Contents/MacOS/Fedo >> "$GITHUB_ENV"
+      - run: node --test --test-concurrency=1 tests/app/mac*.test.mjs
+      - if: always()
+        run: bash tests/mac-probe.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Macs with Apple's chips are often all taken at GitHub, so the tests every system shares run on the Intel ones
+  tests:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-latest, macos-26-intel]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,33 +78,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx install-electron --no
-      - run: npm run test:unit
-      - run: npm run dist:mac
-        env:
-          # without it electron-builder leaves out even the signature the Mac makes itself, and Apple's chips run nothing without one
-          CSC_FOR_PULL_REQUEST: 'true'
-      - run: codesign --verify --deep --strict --verbose=2 release/mac-arm64/Fedo.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Fedo-mac-from-${{ matrix.machine }}
-          path: release/*.dmg
-          retention-days: 14
-      - run: node --test tests/app/mac.test.mjs
-        env:
-          FEDO_SHOTS: ${{ runner.temp }}/shots
-      # the tests run the code; this opens the finished app, which only an Apple chip can
-      - name: Open the finished app
-        if: runner.arch == 'ARM64'
-        run: |
-          open -n release/mac-arm64/Fedo.app
-          sleep 15
-          mkdir -p "$RUNNER_TEMP/shots"
-          screencapture -x "$RUNNER_TEMP/shots/finished-app.png"
-          pgrep -f 'Fedo.app/Contents/MacOS/Fedo'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots-${{ matrix.machine }}
-          path: ${{ runner.temp }}/shots
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npm run build
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/${{ strategy.job-total }} tests/app/*.test.mjs

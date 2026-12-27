@@ -15,7 +15,7 @@ const fromTop = (fedo, text, nth = 0) => fedo.page.evaluate(([title, n]) => {
   return heading ? Math.round(heading.getBoundingClientRect().top - pane.getBoundingClientRect().top) : null;
 }, [text, nth]);
 const near = (y) => y !== null && y > 0 && y < 80;
-const press = (fedo, text) => fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${text}$`) }).first().click({ modifiers: ['Control'] });
+const press = (fedo, text) => fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${text}$`) }).first().click({ modifiers: ['ControlOrMeta'] });
 const toTop = async (fedo) => { await fedo.page.evaluate(() => { document.querySelector('.pane.active').scrollTop = 0; }); await wait(800); };
 
 for (const safe of [false, true]) {

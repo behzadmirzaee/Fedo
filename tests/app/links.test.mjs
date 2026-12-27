@@ -13,7 +13,7 @@ async function watch(fedo) {
   });
 }
 const opened = (fedo) => fedo.app.evaluate(() => globalThis.opened.splice(0));
-const press = (fedo, text) => fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${text}$`) }).first().click({ modifiers: ['Control'] });
+const press = (fedo, text) => fedo.page.locator('.pane.active .ProseMirror a', { hasText: new RegExp(`^${text}$`) }).first().click({ modifiers: ['ControlOrMeta'] });
 const link = (address) => `[${address.replace(/\W/g, '')}](${address})`;
 const nameOf = (address) => address.replace(/\W/g, '');
 

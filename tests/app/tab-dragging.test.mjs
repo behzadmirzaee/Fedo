@@ -90,7 +90,7 @@ test('each new group has its own colour, and an ungrouped one is gone', withFedo
 
 test('selected tabs move together, and a plain click ends the selection', withFedo({ files: FILES }, async (fedo) => {
   await tabOf(fedo, 'a.md').click();
-  await tabOf(fedo, 'c.md').click({ modifiers: ['Control'] });
+  await tabOf(fedo, 'c.md').click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await fedo.page.locator('.tab.ms').count(), 2);
   await drag(fedo, 'c.md', await pointIn(tabOf(fedo, 'd.md'), 0.8));
   await drop(fedo);

@@ -1,4 +1,5 @@
-// Runs the built app (`npm run build` first) with its own empty profile and folder.
+// Runs the built app (`npm run build` first) with its own empty profile and folder. With FEDO_APP, the path of an
+// installed Fedo's own program, that one is run instead.
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,9 +8,10 @@ import { createRequire } from 'node:module';
 import { _electron } from 'playwright-core';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = createRequire(import.meta.url)('electron');
+const INSTALLED = process.env.FEDO_APP;
+const PROGRAM = INSTALLED ?? createRequire(import.meta.url)('electron');
 /** settings of someone who has seen every first-run window; the English interface, so tests can name its buttons */
-const SETTLED = { langChosen: true, logoChosen: true, welcomed: true, memeLogosOffered: true, uiLang: 'en' };
+export const SETTLED = { langChosen: true, logoChosen: true, welcomed: true, memeLogosOffered: true, uiLang: 'en' };
 /** the editor reports typing about 200 ms later */
 export const SETTLE = 350;
 
@@ -25,6 +27,19 @@ export async function until(ask, isRight = Boolean, timeout = 8000) {
   }
 }
 
+/** keys of the tests that have another place on a Mac, where ⌘ does the rest of what Ctrl does elsewhere */
+const MAC_KEYS = {
+  Home: 'Meta+ArrowLeft', End: 'Meta+ArrowRight', 'Shift+Home': 'Meta+Shift+ArrowLeft', 'Shift+End': 'Meta+Shift+ArrowRight',
+  'Control+Home': 'Meta+ArrowUp', 'Control+Shift+ArrowLeft': 'Alt+Shift+ArrowLeft', 'Control+h': 'Alt+Meta+f',
+};
+const adapted = new WeakSet();
+function pressAsHere(page) {
+  if (process.platform !== 'darwin' || adapted.has(page)) return;
+  adapted.add(page);
+  const press = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = (name, options) => press(MAC_KEYS[name] ?? (name.endsWith('Tab') ? name : name.replace('Control', 'Meta')), options);
+}
+
 export class Fedo {
   /** @param files name → text or bytes, written to the test's folder before the app starts */
   static async start({ files = {}, open = Object.keys(files), settings = {}, profile, folder } = {}) {
@@ -34,11 +49,13 @@ export class Fedo {
     mkdirSync(fedo.profile, { recursive: true });
     if (!profile) writeFileSync(join(fedo.profile, 'settings.json'), JSON.stringify({ ...SETTLED, lastSaveDir: dir, ...settings }));
     fedo.app = await _electron.launch({
-      executablePath: electronPath,
-      args: ['--no-sandbox', `--user-data-dir=${fedo.profile}`, ROOT, ...open.map((name) => fedo.path(name))],
+      executablePath: PROGRAM,
+      args: ['--no-sandbox', `--user-data-dir=${fedo.profile}`, ...(INSTALLED ? [] : [ROOT]), ...open.map((name) => fedo.path(name))],
     });
+    fedo.app.on('window', pressAsHere);
     fedo.process = fedo.app.process();
     fedo.page = await fedo.app.firstWindow();
+    pressAsHere(fedo.page);
     fedo.errors = [];
     fedo.page.on('pageerror', (error) => fedo.errors.push(error.message));
     await fedo.page.waitForFunction(() => window.__nvReady, null, { timeout: 30000 });

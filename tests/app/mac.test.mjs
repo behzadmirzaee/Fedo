@@ -1,28 +1,10 @@
 // What only a Mac has: the menu bar, its real keys, and the round buttons over the top bar. Skipped elsewhere.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { Fedo, until, wait } from '../helpers/app.mjs';
+import { press, pressPlace, selectKeyboard, shoot } from '../helpers/mac.mjs';
 
 const only = { skip: process.platform !== 'darwin' && 'macOS only' };
-const SHOTS = process.env.FEDO_SHOTS;
-
-/** the whole screen as a person sees it, for looking at after the run */
-function shoot(name) {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
-  execFileSync('screencapture', ['-x', join(SHOTS, `${name}.png`)]);
-}
-
-/** a key pressed on the Mac itself: the ones of playwright go to the page and never reach the menu bar */
-async function press(fedo, key, ...held) {
-  await fedo.app.evaluate(({ app }) => { app.focus({ steal: true }); });
-  await wait(300);
-  execFileSync('osascript', ['-e', `tell application "System Events" to keystroke "${key}" using {${held.map((name) => `${name} down`).join(', ')}}`], { timeout: 20000 });
-  await wait(500);
-}
 
 const choose = (fedo, label) => fedo.app.evaluate(({ Menu }, name) => {
   Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu.items).find((row) => row.label === name).click();
@@ -85,4 +67,48 @@ onMac('⌘Q ends Fedo and keeps what was not saved', { files: { 'a.md': 'first\n
   assert.equal(await Promise.race([gone, wait(10000)]), true);
   const again = await Fedo.start({ folder: fedo.dir, profile: fedo.profile });
   try { assert.equal(await again.text(), 'first and more'); } finally { await again.quit({ keep: true }); }
+});
+
+onMac('Persian is typed with the Persian keyboard, and the shortcuts work with it', { files: { 'a.md': '' } }, async (fedo) => {
+  selectKeyboard('com.apple.keylayout.Persian-ISIRI2901');
+  try {
+    await fedo.app.evaluate(({ app }) => { app.focus({ steal: true }); });
+    await fedo.page.locator('.pane.active .ProseMirror').click();
+    for (const place of ['s', 'g', 'h', 'l']) await pressPlace(place);
+    assert.equal(await until(() => fedo.text(), (text) => text.length === 4), 'سلام');
+    assert.equal(await fedo.page.evaluate(() => getComputedStyle(document.querySelector('.pane.active .ProseMirror > p')).direction), 'rtl');
+    await pressPlace('a', 'command');
+    await pressPlace('c', 'command');
+    assert.equal(await until(() => fedo.app.evaluate(({ clipboard }) => clipboard.readText().trim()), (text) => text === 'سلام'), 'سلام');
+    await fedo.key('ArrowLeft');
+    await pressPlace('v', 'command');
+    assert.equal(await until(() => fedo.text(), (text) => text.length === 8), 'سلامسلام');
+    await pressPlace('s', 'command');
+    assert.equal(await until(() => fedo.read('a.md').trim(), Boolean), 'سلامسلام');
+    shoot('persian-typed');
+  } finally { selectKeyboard('com.apple.keylayout.US'); }
+});
+
+onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'] }, async (fedo) => {
+  await press(fedo, 'o', 'command');
+  await wait(1500);
+  await press(fedo, 'g', 'command', 'shift');
+  await wait(1000);
+  await press(fedo, fedo.path('b.md'));
+  await press(fedo, '\\r');
+  await wait(1000);
+  await press(fedo, '\\r');
+  assert.equal(await until(() => fedo.text(), (text) => text === 'second'), 'second');
+});
+
+onMac('a key of an AI service is locked by the Mac and is there after a restart', { files: { 'a.md': 'text\n' } }, async (fedo) => {
+  const info = (one) => one.page.evaluate(() => window.api.aiKeyInfo('gemini'));
+  await fedo.page.evaluate(() => window.api.aiKeySet('gemini', 'made-up-key-for-a-test'));
+  assert.equal((await info(fedo)).has, true);
+  await fedo.closeWindow();
+  const again = await Fedo.start({ folder: fedo.dir, profile: fedo.profile });
+  try {
+    assert.equal((await info(again)).has, true);
+    assert.equal(JSON.parse(again.read('profile/ai-keys.json')).gemini.enc, true);
+  } finally { await again.quit({ keep: true }); }
 });
