@@ -20,6 +20,8 @@ export interface DocumentHost {
   activateTab: (id: Tab['id']) => void;
   /** moves a tab to this place among the tabs */
   placeTab: (t: Tab, index: number) => void;
+  /** the same tabs, in this order */
+  orderTabs: (list: readonly Tab[]) => void;
   groups: () => Map<GroupId, TabGroup>;
   /** puts the tabs of each group next to each other, and drops empty groups */
   normalizeGroups: () => void;
