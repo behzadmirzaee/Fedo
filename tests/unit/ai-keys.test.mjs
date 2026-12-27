@@ -81,8 +81,9 @@ test('without a key store the key is kept as before (#163)', async (t) => {
 });
 
 test('the single key of earlier versions goes to the first service it is used with, and to no other', async (t) => {
-  const { keys } = start(t, { oai: locked('o-key') });
+  const { keys, settled } = start(t, { oai: locked('o-key') });
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'https://one.example/v1' }), 'o-key');
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'https://two.example/v1' }), '');
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'http://localhost:11434/v1' }), 'local');
+  await settled(); // the key's move to its service is still being written
 });
