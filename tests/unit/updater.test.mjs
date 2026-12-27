@@ -26,12 +26,19 @@ const autoUpdater = Object.assign(new EventEmitter(), {
 const standIns = { electron, 'electron-updater': { autoUpdater } };
 const load = Module._load;
 Module._load = (name, ...rest) => standIns[name] ?? load(name, ...rest);
-createRequire(import.meta.url)('../../electron/updater.js');
+
+/** each test starts Fedo afresh: timers left from the one before would stop the new ones */
+function startFedo() {
+  const require = createRequire(import.meta.url);
+  delete require.cache[require.resolve('../../electron/updater.js')];
+  require('../../electron/updater.js');
+}
 
 const settled = () => new Promise((done) => { setImmediate(done); });
 
 test('a check that failed at the start is tried again soon, not hours later', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  startFedo();
   let online = false;
   const fetched = t.mock.method(globalThis, 'fetch', async () => {
     if (!online) throw new Error('net::ERR_INTERNET_DISCONNECTED');
@@ -69,6 +76,7 @@ function asInstalled(t) {
 test('an update that is ready to install stays ready when the next check comes (#208)', async (t) => {
   asInstalled(t);
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  startFedo();
   calls['update:config'](null, { auto: true });
   await calls['update:check']();
   await calls['update:download']();
