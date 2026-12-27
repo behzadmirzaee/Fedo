@@ -2818,7 +2818,7 @@ function paintUpdatePill() {
   b.className = 'upd-pill ' + st;
   const v = versionText(upd.version);
   if (st === 'avail') {
-    b.innerHTML = `<span class="ic">${ICON.download}</span><span class="lb">${tr('settings.sec.update')}</span>`;
+    b.innerHTML = `<span class="ic">${ICON.download}</span><span class="lb">${tr('update.update')}</span>`;
     b.title = tr('update.fedoReady', { v });
   } else if (st === 'down') {
     b.innerHTML = `${ringSvg(upd.percent || 0)}<span class="pc">${tr('status.percent', { n: fa(upd.percent || 0) })}</span>`;
@@ -2962,7 +2962,7 @@ function openMainMenu(anchor) {
     ] },
     { icon: ICON.settings, label: tr('settings.title'), key: 'Ctrl+,', run: () => openSettings() },
     { id: 'menu-keys', icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
-    { id: 'menu-update', icon: ICON.download, label: tr('settings.sec.update'), badge: updateWaits(upd) ? tr('update.versionReadyBadge', { v: versionText(upd.version) }) : null, run: () => openSettings('about') },
+    { id: 'menu-update', icon: ICON.download, label: tr('settings.sec.about'), badge: updateWaits(upd) ? tr('update.versionReadyBadge', { v: versionText(upd.version) }) : null, run: () => openSettings('about') },
   ], again);
   showMenu([tiles.length ? { tiles } : null, ...rows], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
 }
