@@ -1,10 +1,14 @@
 // The editor fixes an image's height once, when it loads, from the page width at that moment. When the page gets
 // narrower later (window, sidebar, split view, a tab opened in the background) the picture was cropped.
 
+import { pictureNeed } from './smart-width.js';
+import { widen } from './wide-blocks.js';
+
 /** the height that goes with the width the image has now */
 function fit(host: HTMLElement): void {
   const img = host.querySelector<HTMLImageElement>(':scope > .image-wrapper img');
   if (!img?.naturalWidth || !img.isConnected) return;
+  widen(host, pictureNeed(img.naturalWidth, img.naturalHeight), 'mid');
   const cs = getComputedStyle(host);
   const hostW = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
   if (hostW <= 0) return; // hidden tab: done when it shows

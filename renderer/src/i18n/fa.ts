@@ -1208,6 +1208,8 @@ export default {
   'settings.font.search': 'جستجوی فونت…',
   'settings.font.sizes': 'اندازه و فاصله',
   'settings.font.sizesNote': 'برای سندهای تازه',
+  'settings.font.smart': 'هوشمند',
+  'settings.font.smartHint': 'هوشمند: متن خوش‌خوان، جدول و عکس جادار',
   'settings.font.text': 'فونت متن',
   'settings.font.textEn': 'فونت انگلیسی متن',
   'settings.font.textFa': 'فونت فارسی متن',

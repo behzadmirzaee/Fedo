@@ -27,6 +27,9 @@ export interface SettingsScreen {
   showNews: (news: SettingsNews) => void;
 }
 
+/** nobody has answered a first-run question here yet */
+export const isNewInstall = (disk: Record<string, unknown>): boolean => !disk.langChosen && !disk.logoChosen && !disk.welcomed;
+
 export function createSharedSettings(screen: SettingsScreen): SharedSettings {
   const settings: Settings = { ...DEFAULTS };
   let sync = new SettingsSync({}, DEFAULTS);
@@ -34,6 +37,8 @@ export function createSharedSettings(screen: SettingsScreen): SharedSettings {
   async function loadSettings(): Promise<Record<string, unknown>> {
     const disk = (await api.getSettings()) ?? {};
     Object.assign(settings, disk);
+    // from before the smart width: the page, and the person's own defaults, stay as wide as they were
+    if (disk.smartWidth === undefined && !isNewInstall(disk)) Object.assign(settings, { smartWidth: false, userDefaults: { ...settings.userDefaults, smartWidth: false } });
     sync = new SettingsSync(disk, DEFAULTS);
     api.onSettingsChanged((news) => { screen.showNews(sync.take(settings, news)); });
     return disk;

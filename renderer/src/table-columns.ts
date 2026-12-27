@@ -11,6 +11,8 @@ import { autoWidths, dragWidths, DRAG_MIN, isShort, readableWidth, refitWidths, 
 import { closestFrom } from './dom.js';
 import { t as tr } from './i18n.js';
 import { sideFade } from './side-fade.js';
+import { tableNeed } from './smart-width.js';
+import { smartTextSize, widen } from './wide-blocks.js';
 import { zoomOf } from './zoom.js';
 
 /** the button in the column tools that gives a dragged column its automatic width back */
@@ -143,6 +145,8 @@ class TableSizer {
     if (!now) return;
     now.natural += ALMOST_FULL;
     now.header += row ? 0 : ALMOST_FULL;
+    widenTable(block, needs);
+    sized.room = this.roomOf(block);
     const widths = sized.hand ? changeWidth(sized.widths, { ...sized, needs }, column, readableWidth(now) - width) : autoWidths(needs, sized.room);
     if ((widths[column] ?? 0) <= width) return;
     sized.needs = needs;
@@ -172,11 +176,12 @@ class TableSizer {
 
   private layout(block: HTMLElement, node: Node, measure: boolean): void {
     const table = block.querySelector<HTMLTableElement>('table.children');
-    const room = this.roomOf(block);
-    if (!table || !room) return;
+    if (!table || !this.roomOf(block)) return;
     const known = this.tables.get(block);
     const count = columnCount(node);
     const needs = known && !measure ? known.needs : measureColumns(block, table, count);
+    widenTable(block, needs);
+    const room = this.roomOf(block);
     let hand = known ? known.hand : this.recall(node);
     if (hand && hand.widths.length !== count) hand = null;
     const sized: SizedTable = { node, cell: caretCell(this.view.state), needs, room, hand, widths: [], stopFade: known?.stopFade ?? null };
@@ -321,6 +326,8 @@ class TableSizer {
     else for (const c of hand.columns) this.resetColumn(block, c);
   };
 }
+
+const widenTable = (block: HTMLElement, needs: readonly ColumnNeed[]): void => { widen(block, tableNeed(needs, smartTextSize() ?? 0)); };
 
 /** One column gets wider or narrower. A table that scrolls has no width to keep, so there the others stay as they are. */
 function changeWidth(from: readonly number[], sized: SizedTable, column: number, by: number): number[] {
