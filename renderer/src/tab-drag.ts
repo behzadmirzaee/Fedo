@@ -39,6 +39,14 @@ export interface TabDrag extends DragStart {
   join?: GroupId | null;
 }
 
+/** opening a dragged tab beside the open document */
+export interface SplitDrop {
+  canOpen: (ds: TabDrag) => boolean;
+  placeAt: (e: PointerEvent, ds: TabDrag) => SplitPlace | null;
+  show: (place: SplitPlace | null) => void;
+  open: (keep: Tab, t: Tab, side: SplitPlace['side']) => void;
+}
+
 interface DragParts {
   places: TabPlaces;
   /** the selected tabs when this is one of them, else this one alone */
@@ -47,12 +55,7 @@ interface DragParts {
   forgetTabSel: () => void;
   /** a tab as another window takes it over */
   tabPayload: (t: Tab) => unknown;
-  split: {
-    canOpen: (ds: TabDrag) => boolean;
-    placeAt: (e: PointerEvent, ds: TabDrag) => SplitPlace | null;
-    show: (place: SplitPlace | null) => void;
-    open: (keep: Tab, t: Tab, side: SplitPlace['side']) => void;
-  };
+  split: SplitDrop;
 }
 
 export interface TabDragging {
