@@ -61,7 +61,9 @@ import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askPreset,
 import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { reasonOf } from './file-error.js';
-import { cleanName, memoryKey, posKey, samePath } from './file-names.js';
+import { memoryKey, posKey, samePath } from './file-names.js';
+import { cleanName, nameFromText } from './name-from-text.js';
+import { nameFollowsText, tabTitle } from './tab-name.js';
 import { withLock, withNewName } from './safe-mode-memory.js';
 import { createClosedDocuments } from './closed-documents.js';
 import type { DocumentHost } from './document-host.js';
@@ -261,11 +263,6 @@ function untitledName() {
   while (used.has(n)) n++;
   return n;
 }
-function tabTitle(t) {
-  if (t.path) return basename(t.path);
-  if (t.title) return t.title;
-  return t.untitledN === 1 ? tr('doc.untitled') : tr('doc.untitledN', { n: fa(t.untitledN) });
-}
 /** each tab can have its own direction; without one it follows the setting */
 // order in the DOM: forced right, automatic, forced left
 const DIR_SEG = [
@@ -307,7 +304,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   $('#editors').append(pane);
   const t: Tab = {
     id, path, pane, wys, src, mode: 'wysiwyg', md: content, baseline: content, diskContent: content,
-    dirty: false, crepe: null, cm: null, mtime, untitledN: path ? 0 : untitledName(), align: DIR_MODES.includes(align) ? align : null, title: path ? null : title || null,
+    dirty: false, crepe: null, cm: null, mtime, untitledN: path ? 0 : untitledName(), align: DIR_MODES.includes(align) ? align : null, title: path ? null : title || null, textName: null,
     lastSnap: content, lastSnapTime: Date.now(), saveTimer: null,
     draftId: path ? null : draftId || newDraftId(),
     // set before the tab is first drawn, so a group being restored is never seen empty (and dropped)
@@ -452,6 +449,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   t.md = documentMarkdown(t.crepe);
   t.baseline = t.md;
   t.lastSnap = t.md;
+  t.textName = nameFromText(t.md);
   if (path) loadMarks(t);
   if (index != null) tabs.splice(index, 0, t); else tabs.push(t);
   renderTabs();
@@ -607,6 +605,7 @@ function contentChanged(t, md) {
   if (replaced?.t === t && docOf(t) !== replaced.doc) { replaced.node.remove(); replaced = null; }
   noteDocChange(t);
   noteChangeForName();
+  nameFollowsText(t, () => { markCrowding(); updateSplitBits(); updateTitle(); });
   const wasDirty = t.dirty;
   t.dirty = t.md !== t.baseline;
   if (wasDirty !== t.dirty) { renderTabs(); updateTitle(); }
@@ -1616,6 +1615,7 @@ async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }
   tabs.splice(i, 1);
   if (t.path) api.unwatch(t.path);
   clearTimeout(t.saveTimer);
+  clearTimeout(t.nameTimer);
   try { t.cm && t.cm.destroy(); await t.crepe.destroy(); } catch {}
   t.pane.remove();
   if (split && (split.a === t.id || split.b === t.id)) split = null;

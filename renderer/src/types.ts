@@ -73,7 +73,11 @@ export interface Tab {
   cm: EditorView | null;
   mtime: number;
   untitledN: number;
+  /** the name its text gives it, as its tab shows it while it has neither a file nor a `title` */
+  textName: string | null;
+  nameTimer?: number;
   align: string | null;
+  /** a name of its own: given by hand, or the one it was saved or opened with */
   title: string | null;
   lastSnap: string;
   lastSnapTime: number;
