@@ -75,3 +75,19 @@ test('an update that is ready to install stays when the page opens (#206)', asyn
     assert.equal(await fedo.page.locator('.pref-main').getByRole('button', { name: 'Install and restart' }).count(), 1);
   } finally { await fedo.quit(); }
 });
+
+test('the message about a new version comes once, not with every check (#208)', async () => {
+  const fedo = await startWith({ status: 'none', checkedAt: Date.now() - HOUR });
+  const message = fedo.page.locator('.toast', { hasText: '3.9.0' });
+  const checkByItself = () => fedo.page.evaluate(() => window.api.updateCheck());
+  try {
+    await checkByItself();
+    await message.waitFor();
+    await message.getByRole('button', { name: 'Later' }).click();
+    await message.waitFor({ state: 'detached' });
+    await checkByItself();
+    await wait(500);
+    assert.equal(await message.count(), 0);
+    assert.equal(await fedo.page.locator('#upd-pill').isVisible(), true);
+  } finally { await fedo.quit(); }
+});

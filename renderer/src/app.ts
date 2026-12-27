@@ -2768,6 +2768,8 @@ function fontItems(key) {
 // ---------- updates (GitHub Releases) ----------
 let upd: UpdateState = { status: 'idle', current: '', manual: false };
 const updListeners = new Set<() => void>();
+/** every later check finds the same version again; the message comes once */
+let announcedVersion: string | null = null;
 function onUpdateState(next, initial = false) {
   const prev = upd;
   upd = next;
@@ -2776,7 +2778,9 @@ function onUpdateState(next, initial = false) {
   if (next.beta && settings.updateBeta == null) updateSettings({ updateBeta: true });
   if (initial || prev.status === next.status) return;
   if (next.status === 'available' && prev.status !== 'downloading') {
-    if (updatesPageShown()) return;
+    const known = next.version === announcedVersion;
+    announcedVersion = next.version;
+    if (known || updatesPageShown()) return;
     toast(tr('update.versionReady', { v: versionText(next.version) }), 'neutral', { icon: ICON.download, ms: 12000, actions: [
       { label: tr('common.later'), quiet: true, run: () => {} },
       { label: next.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), icon: ICON.download, run: () => api.updateDownload() },
