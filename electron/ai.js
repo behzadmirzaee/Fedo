@@ -9,13 +9,12 @@
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+const { createKeys } = require('./ai-keys');
 const { keyFor } = require('./doc-key');
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const ANTHROPIC = 'https://api.anthropic.com/v1';
 const ANTHROPIC_HEADERS = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' });
-/** a local server (Ollama, LM Studio …) needs no key */
-const isLocal = (u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(u || '').trim());
 const TIMEOUT = 90000; // no data for this long → give up
 /** Claude wants a limit for its answer: about as long as the text it was given, within what current models allow */
 const CLAUDE_TOKENS = { least: 8192, most: 32000 };
@@ -420,67 +419,23 @@ function createClient(fetchImpl) {
 // ---------- Electron wiring ----------
 function setup({ ipcMain, net, safeStorage, app }) {
   const client = createClient((url, opts) => net.fetch(url, opts));
-  const keysFile = () => path.join(app.getPath('userData'), 'ai-keys.json');
   const marksDir = () => path.join(app.getPath('userData'), 'ai-marks');
 
-  let keys = null;
-  const loadKeys = () => {
-    if (keys) return keys;
-    try { keys = JSON.parse(fs.readFileSync(keysFile(), 'utf8')) || {}; } catch { keys = {}; }
-    return keys;
-  };
-  // one key per service: Gemini, Claude, and each OpenAI-compatible address (by its host)
-  const slotOf = (cfg) => {
-    const c = typeof cfg === 'string' ? { provider: cfg } : cfg || {};
-    if (c.provider === 'anthropic') return 'anthropic';
-    if (c.provider !== 'oai') return 'gemini';
-    let host = '';
-    try { host = new URL(String(c.baseUrl || '').trim()).host.toLowerCase(); } catch {}
-    return host ? 'oai:' + host : 'oai';
-  };
-  const getKey = (cfg) => {
-    const slot = slotOf(cfg);
-    const all = loadKeys();
-    let k = all[slot];
-    // the single OpenAI-compatible key of earlier versions: bound once to the first service it is used
-    // with, so it is never sent to a second host
-    if (!k && slot.startsWith('oai:') && all.oai && !Object.keys(all).some((x) => x.startsWith('oai:'))) {
-      k = all.oai;
-      all[slot] = k;
-      delete all.oai;
-      fsp.writeFile(keysFile(), JSON.stringify(all), 'utf8').catch(() => {});
-    }
-    if (!k) return cfg && cfg.provider === 'oai' && isLocal(cfg.baseUrl) ? 'local' : '';
-    try {
-      if (k.enc && safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(Buffer.from(k.v, 'base64'));
-      if (!k.enc) return Buffer.from(k.v, 'base64').toString('utf8');
-    } catch {}
-    return '';
-  };
+  const keys = createKeys({ file: () => path.join(app.getPath('userData'), 'ai-keys.json'), safeStorage });
   const mask = (s) => (s ? s.slice(0, 4) + '••••••••' + s.slice(-4) : '');
-  const info = (cfg) => { const k = getKey(cfg); return { has: !!k, mask: k === 'local' ? '' : mask(k), local: k === 'local' }; };
+  const info = async (cfg) => { const k = await keys.get(cfg); return { has: !!k, mask: k === 'local' ? '' : mask(k), local: k === 'local' }; };
 
   ipcMain.handle('ai:key-info', (_e, cfg) => info(cfg));
   ipcMain.handle('ai:key-set', async (_e, cfg, key) => {
-    const provider = cfg;
-    key = String(key || '').trim();
-    const all = loadKeys();
-    const slot = slotOf(cfg);
-    if (!key) delete all[slot];
-    else {
-      const enc = safeStorage.isEncryptionAvailable();
-      all[slot] = { enc, v: (enc ? safeStorage.encryptString(key) : Buffer.from(key, 'utf8')).toString('base64') };
-    }
-    keys = all;
-    await fsp.writeFile(keysFile(), JSON.stringify(all), 'utf8');
-    return info(provider);
+    await keys.set(cfg, String(key || '').trim());
+    return info(cfg);
   });
 
   const plainErr = (e) => (e && e.ai) || { kind: 'offline', message: String(e && e.message || e) };
 
   // opts.key: a key that was typed but is not kept until the service accepts it
   ipcMain.handle('ai:models', async (_e, cfg, opts = {}) => {
-    const key = opts.key || getKey(cfg);
+    const key = opts.key || await keys.get(cfg);
     if (!key) return { ok: false, error: { kind: 'nokey' } };
     let r;
     try { r = await client.listModels(cfg, key); } catch (e) { return { ok: false, error: plainErr(e) }; }
@@ -499,12 +454,13 @@ function setup({ ipcMain, net, safeStorage, app }) {
 
   const jobs = new Map(); // id -> AbortController
   ipcMain.handle('ai:run', async (e, id, cfg, job) => {
-    const key = getKey(cfg);
     const send = (msg) => { if (!e.sender.isDestroyed()) e.sender.send('ai-chunk', id, msg); };
-    if (!key) { send({ error: { kind: 'nokey' } }); return; }
     const ac = new AbortController();
     jobs.set(id, ac);
     try {
+      const key = await keys.get(cfg);
+      if (ac.signal.aborted) { send({ cancelled: true }); return; }
+      if (!key) { send({ error: { kind: 'nokey' } }); return; }
       const r = await client.run(cfg, key, job, (d) => send({ delta: d }), ac.signal, { waiting: () => send({ waiting: true }), again: () => send({ again: true }) });
       if (ac.signal.aborted) { send({ cancelled: true }); return; }
       send({ done: true, text: r.text, model: r.model, fallback: r.fallback, cut: r.cut });
