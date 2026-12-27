@@ -85,13 +85,12 @@ function movesOverBreak({ selection }: EditorState, { key, shiftKey }: KeyboardE
   return (key === 'ArrowDown' && endsLine(nodeAfter)) || (key === 'ArrowUp' && endsLine(nodeBefore));
 }
 
-/** ⌘← and ⌘→ go to an end of the line; right at a break ProseMirror would step over it first, into another line */
-function goesToLineEnd({ selection }: EditorState, { key, metaKey, ctrlKey, altKey }: KeyboardEvent): boolean {
-  if (!IS_MAC || !metaKey || ctrlKey || altKey || (key !== 'ArrowLeft' && key !== 'ArrowRight')) return false;
-  if (!(selection instanceof TextSelection)) return false;
-  const { nodeBefore, nodeAfter } = selection.$head;
-  return endsLine(nodeBefore) || endsLine(nodeAfter);
-}
+/**
+ * ⌘← and ⌘→ go to an end of the line, which the browser does right. ProseMirror takes them for plain arrows: at a break it
+ * steps into another line, and at the end of the text above a picture it selects the picture.
+ */
+const goesToLineEnd = ({ selection }: EditorState, { key, metaKey, ctrlKey, altKey }: KeyboardEvent): boolean =>
+  IS_MAC && metaKey && !ctrlKey && !altKey && (key === 'ArrowLeft' || key === 'ArrowRight') && selection instanceof TextSelection;
 
 /** Shift moves the end of a selection to another line of the same cell; prosemirror-tables looks at the other end and takes whole cells */
 function selectsInCell(view: EditorView, { key, shiftKey }: KeyboardEvent): boolean {
