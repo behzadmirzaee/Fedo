@@ -86,7 +86,10 @@ export interface Tab {
   groupId: GroupId | null;
   locked?: boolean;
   draftTimer?: number;
+  /** where the page goes as soon as it is shown */
   pendingScroll?: number;
+  /** where the page was last seen: a hidden pane reads 0 */
+  leftScroll?: number;
   /** scroll kept while split view moves the pane between sheets; applied once the pane is visible */
   splitScroll?: number;
   lastKeyAt?: number;

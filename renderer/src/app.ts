@@ -437,6 +437,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     if (headingBackspace(getView(t.crepe))) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   installClickScrollGuard(t);
+  pane.addEventListener('scroll', () => { if (paneVisible(t)) t.leftScroll = pane.scrollTop; }, { passive: true });
   wys.addEventListener('keydown', () => { t.lastKeyAt = Date.now(); }, true);
   // the text keeps the focus: without it, Milkdown shows no box above the next link
   wys.addEventListener('mousedown', (e) => { if (closestFrom(e.target, '.link-display')) e.preventDefault(); });
@@ -627,8 +628,7 @@ function rememberPos(t) {
   if (!t || !t.path) return;
   let sel = 0;
   try { sel = t.mode === 'source' && t.cm ? t.cm.state.selection.main.head : getView(t.crepe).state.selection.head; } catch {}
-  const shown = t.pane.classList.contains('active') || (t.pane.classList.contains('shown') && paneVisible(t));
-  const scroll = shown ? t.pane.scrollTop : t.splitScroll ?? t.pendingScroll ?? 0;
+  const scroll = t.pendingScroll ?? (paneVisible(t) ? t.pane.scrollTop : t.splitScroll ?? t.leftScroll ?? 0);
   settings.positions = withNewest(settings.positions, posKey(t.path), { sel, scroll, source: t.mode === 'source' }, FILE_MEMORY_MAX);
   persistSettings();
 }
@@ -641,13 +641,16 @@ function restorePos(t) {
     v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(pos))));
   } catch {}
   t.pendingScroll = p.scroll;
-  if (t.pane.classList.contains('active')) applyPendingScroll(t);
+  applyPendingScroll(t);
 }
-function applyPendingScroll(t) {
-  if (t.pendingScroll == null) return;
-  const y = t.pendingScroll;
-  t.pendingScroll = null;
-  requestAnimationFrame(() => requestAnimationFrame(() => { t.pane.scrollTop = y; }));
+/** `pendingScroll` stays set until the page is really there: what reads the scroll meanwhile would get 0 (#196) */
+function applyPendingScroll(t: Tab): void {
+  if (t.pendingScroll == null || !paneVisible(t)) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (t.pendingScroll == null || !paneVisible(t)) return;
+    t.pane.scrollTop = t.pendingScroll;
+    t.pendingScroll = undefined;
+  }));
 }
 
 // ---------- tab groups (Chrome-style) ----------
@@ -1170,7 +1173,6 @@ function activateTab(id, { keepFocus = false } = {}) {
   highlightTreeCurrent();
   markRecentCurrent($('#side-body'), isActivePath);
   if (historyPanel.visible()) historyPanel.refresh();
-  applyPendingScroll(t);
   showSelectionCount('');
   if (findOpen()) findFollowTab();
   if (!keepFocus) focusEditor(t);
@@ -1178,7 +1180,7 @@ function activateTab(id, { keepFocus = false } = {}) {
 }
 function focusEditor(t: Tab): void { requestAnimationFrame(() => { focusText(t); }); }
 function focusText(t: Tab): void {
-  const y = t.pane.scrollTop;
+  const y = t.pendingScroll ?? t.pane.scrollTop;
   if (t.locked) return;
   if (t.mode === 'source' && t.cm) t.cm.focus();
   else { try { getView(t.crepe).focus(); } catch {} }
@@ -1420,7 +1422,7 @@ function applySplit() {
   const picking = show && !B;
   $('#split-pick').hidden = !picking;
   ed2.hidden = picking;
-  for (const t of tabs) restoreSplitScroll(t);
+  for (const t of tabs) { restoreSplitScroll(t); applyPendingScroll(t); }
   if (picking) paintPicker();
   const actSheet = show && B && activeId === B.id ? sheet2 : sheet;
   sheet.classList.toggle('split-act', show && actSheet === sheet);
