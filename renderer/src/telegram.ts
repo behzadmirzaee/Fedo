@@ -85,6 +85,9 @@ export const livesInTelegram = (tab: Tab): boolean => tab.path === null && !!tab
 /** the person put it there without a file here, so there is nothing to remind them of */
 export const keptInTelegram = (tab: Tab): boolean => !!fileOf(state, tab)?.kept;
 
+/** the tab that shows this document of the person's chat */
+export const tabOfTelegram = (tabs: readonly Tab[], id: string): Tab | undefined => tabs.find((tab) => tab.telegramId === id);
+
 /** the version of Fedo's copy of a document saved in Telegram alone: null when not known, undefined when there is no copy */
 export function copyVersion(tab: Tab): string | null | undefined {
   const file = tab.path === null && tab.fromTelegram ? fileOf(state, tab) : undefined;
