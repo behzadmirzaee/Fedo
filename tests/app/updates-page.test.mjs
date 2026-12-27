@@ -47,9 +47,22 @@ test('the main menu opens the updates page with a check too (#206)', async () =>
   const fedo = await startWith({ status: 'none', checkedAt: Date.now() - HOUR });
   try {
     await fedo.page.locator('#btn-menu').click();
-    await fedo.page.locator('.menu').getByText('Update', { exact: true }).click();
+    await fedo.page.locator('.menu').getByText('About & updates', { exact: true }).click();
     await until(() => line(fedo), (text) => text.includes('3.9.0'));
     assert.equal(await checks(fedo), 1);
+  } finally { await fedo.quit(); }
+});
+
+test('the state of the update and its button stand beside the name of Fedo, over the update settings', async () => {
+  const fedo = await startWith({ status: 'none', checkedAt: Date.now() });
+  try {
+    await openUpdates(fedo);
+    const app = fedo.page.locator('.pref-about');
+    assert.match(await app.locator('.pref-state').innerText(), /Up to date/);
+    await app.getByRole('button', { name: 'Check again' }).click();
+    await app.getByRole('button', { name: 'Download and install' }).waitFor();
+    assert.equal(await fedo.page.locator('.pref-state').count(), 1);
+    assert.equal(await fedo.page.locator('.pref-title').innerText(), 'Update settings');
   } finally { await fedo.quit(); }
 });
 

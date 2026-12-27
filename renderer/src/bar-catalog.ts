@@ -87,7 +87,7 @@ export const BARS = {
       { name: 'bars.menu.app', items: [
         item('menu-look', 'settings.sec.look', ICON.palette),
         item('menu-keys', 'menu.shortcuts', ICON.keyboard),
-        item('menu-update', 'settings.sec.update', ICON.download),
+        item('menu-update', 'settings.sec.about', ICON.download),
       ] },
     ],
   },

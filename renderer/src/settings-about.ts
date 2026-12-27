@@ -8,7 +8,6 @@ import type { SettingSpec } from './settings-kit.js';
 import type { SettingsPage } from './settings-window.js';
 import type { UpdateState } from './types.js';
 import { ICON, el, fa, relTime } from './ui.js';
-import type { ElementChild } from './ui.js';
 import { checksOnOpen } from './update-check.js';
 
 const CREATOR = 'Behzad Mirzaee';
@@ -34,7 +33,7 @@ type Tone = 'ok' | 'new' | 'bad' | 'quiet';
 interface UpdateLine {
   tone: Tone;
   text: string;
-  end: () => ElementChild[];
+  end: () => HTMLElement[];
 }
 const notesLink = (): HTMLElement => prefLink(tr('update.releaseNotes'), () => api.updateOpenPage('notes'), { external: true });
 const checkButton = (busy = false): HTMLElement => {
@@ -64,15 +63,20 @@ function updateLine(update: UpdateState, install: () => void): UpdateLine {
     default: return { tone: 'quiet', text: tr('update.statusNever'), end: () => [checkButton()] };
   }
 }
-/** while it downloads only the numbers change, so the row does not blink */
-function updateRow(host: SettingsHost): HTMLElement {
-  const row = el('div', { class: 'pref-row' });
+/** Fedo's name and version with the state of the update; while it downloads only the numbers change, so nothing blinks */
+function appRow(host: SettingsHost): HTMLElement {
+  const logo = LOGOS.find((x) => x.id === host.settings().logo) ?? LOGOS[0];
+  const state = el('span', { role: 'status' });
+  const actions = el('span', { class: 'pref-end' });
+  const row = el('div', { class: 'pref-about' }, el('img', { src: logo?.url, alt: '' }),
+    el('span', { class: 'pref-tx' }, el('b', {}, 'Fedo', el('span', {}, versionText(host.updates().current))), el('span', { class: 'pref-tagline' }, tr('settings.about.tagline')), state),
+    actions);
   let drawn = '';
   const paint = (): void => {
     const update = host.updates();
     const { tone, text, end } = updateLine(update, host.installUpdate);
-    const bar = row.querySelector<HTMLElement>('.pref-bar i');
-    const label = row.querySelector('.pref-state span');
+    const bar = actions.querySelector<HTMLElement>('.pref-bar i');
+    const label = state.querySelector('span');
     if (drawn === update.status && bar && label) {
       label.textContent = text;
       bar.style.width = `${update.percent ?? 0}%`;
@@ -80,7 +84,9 @@ function updateRow(host: SettingsHost): HTMLElement {
       return;
     }
     drawn = update.status;
-    row.replaceChildren(el('span', { class: 'pref-tx' }, el('span', { class: `pref-state ${tone}`, role: 'status' }, statusDot(), el('span', {}, text))), el('span', { class: 'pref-end' }, end()));
+    state.className = `pref-state ${tone}`;
+    state.replaceChildren(statusDot(), el('span', {}, text));
+    actions.replaceChildren(...end());
   };
   paint();
   host.onUpdate(row, paint);
@@ -108,14 +114,12 @@ const links = (): SettingSpec[] => [
 ];
 
 function appCard(host: SettingsHost): HTMLElement {
-  const logo = LOGOS.find((x) => x.id === host.settings().logo) ?? LOGOS[0];
   const photo = el('img', { alt: tr('settings.about.photo', { name: CREATOR }) });
   keepCreatorPhoto(photo);
   const github = prefLink(tr('settings.about.github'), () => api.openUrl(CREATOR_PAGE), { external: true });
   github.title = CREATOR_PAGE.replace('https://', '');
   return prefCard(
-    el('div', { class: 'pref-about' }, el('img', { src: logo?.url, alt: '' }),
-      el('span', { class: 'pref-tx' }, el('b', {}, 'Fedo', el('span', {}, versionText(host.updates().current))), el('span', {}, tr('settings.about.tagline')))),
+    appRow(host),
     el('div', { class: 'pref-row pref-maker' }, photo, el('span', { class: 'pref-tx' }, el('span', { class: 'pref-name' }, CREATOR), el('small', {}, tr('settings.about.role'))), github));
 }
 
@@ -126,7 +130,7 @@ export const aboutPage = (host: SettingsHost, go: (id: string) => void): Setting
   view: () => ({ title: tr('settings.sec.about'), body: [
     appCard(host),
     prefTitle(tr('settings.sec.update')),
-    prefCard(updateRow(host), updateSettings(host).map((spec) => drawSetting(spec))),
+    prefCard(updateSettings(host).map((spec) => drawSetting(spec))),
     ...(host.updates().manual ? [prefNote(ICON.info, tr('update.portableHint'))] : []),
     prefCard(links().map((spec) => drawSetting(spec))),
     el('p', { class: 'pref-license', dir: 'ltr' }, 'Licensed under ', el('b', {}, 'Doneshe'), ' technology.'),

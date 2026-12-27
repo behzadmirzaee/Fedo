@@ -261,9 +261,11 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
 .pref-about img { width: 64px; height: 64px; object-fit: contain; }
 .pref-about b { display: flex; align-items: baseline; gap: 8px; font-size: 20px; line-height: 30px; }
 .pref-about b span { font-size: 14px; font-weight: 500; color: var(--quiet); }
-.pref-about .pref-tx > span { font-size: 13px; color: var(--quiet); }
+.pref-about .pref-tagline { font-size: 13px; color: var(--quiet); }
 .pref-maker { min-height: 70px; gap: 12px; }
 .pref-maker > img { width: 48px; height: 48px; flex: none; border-radius: 99px; object-fit: cover; box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
+.pref-about .pref-state { margin-top: 4px; font-size: 13px; white-space: normal; }
+.pref-about .pref-end { flex-direction: column-reverse; align-items: end; gap: 8px; }
 .pref-state { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .pref-state.ok .pref-dot { color: var(--ink-ok); }
 .pref-state.new .pref-dot { color: var(--accent); }
@@ -436,9 +438,10 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
   .pref-keys, .pref-exts { grid-template-columns: minmax(0, 1fr); }
   .pref-services { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* a control that does not fit beside its name goes under it */
-  .pref-row:not(.pref-slider), .pref-hero { flex-wrap: wrap; }
-  :is(.pref-row, .pref-hero) > .pref-tx { flex: 1 1 130px; }
-  :is(.pref-row, .pref-hero) > .pref-end { flex: 0 1 auto; flex-wrap: wrap; justify-content: end; margin-inline-start: auto; }
+  .pref-row:not(.pref-slider), .pref-hero, .pref-about { flex-wrap: wrap; }
+  :is(.pref-row, .pref-hero, .pref-about) > .pref-tx { flex: 1 1 130px; }
+  :is(.pref-row, .pref-hero, .pref-about) > .pref-end { flex: 0 1 auto; flex-wrap: wrap; justify-content: end; margin-inline-start: auto; }
+  .pref-about .pref-end { flex-direction: row; align-items: center; gap: 12px; }
   .pref-end > .pref-seg { flex: 0 1 auto; min-width: 0; }
   .pref-end > .pref-seg button { gap: 5px; padding-inline: 8px; }
   .pref-hero .pref-state { white-space: normal; }
