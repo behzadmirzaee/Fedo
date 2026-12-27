@@ -14,6 +14,12 @@ interface FedoImageRef {
   relative?: string;
   absolute?: string;
 }
+/** a tab of another window over this one, in this window's coordinates; `names`: of the tabs being dragged */
+interface FedoDragPoint {
+  x: number;
+  y: number;
+  names?: string[] | null;
+}
 interface FedoTreeNode {
   type: 'file' | 'dir';
   name: string;
@@ -89,7 +95,8 @@ interface FedoApi {
   dragSelf(point: { x: number; y: number; names?: string[] }): void;
   dragMove(x: number, y: number): void;
   dragEnd(x: number, y: number): void;
-  onDragHover(fn: (point: unknown) => unknown): void;
+  /** null: it left this window */
+  onDragHover(fn: (point: FedoDragPoint | null) => boolean): void;
   onMergeInto: FedoListener<[target: unknown]>;
   onDragDone: FedoListener;
   renameFile(from: string, to: string): Promise<{ ok: boolean; exists?: boolean; error?: string }>;

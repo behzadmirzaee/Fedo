@@ -13,7 +13,6 @@ import { selectAllInReadOnlyTable, selectAllInTable } from './table-select-all.j
 import { tableToolFrom } from './table-tools.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { DEFAULT_PINS } from './emoji.js';
-import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
@@ -43,7 +42,7 @@ import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, langDir, langLocale } from './i18n.js';
 import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
-import type { DraftId, GroupId } from './ids.js';
+import type { DraftId } from './ids.js';
 import { isolatePhrases } from './ltr-isolate.js';
 import { addressOf, decodeAddress, serverOf } from './local-address.js';
 import { webAddressOf } from './web-address.js';
@@ -56,7 +55,7 @@ import { placePair } from './split-pair.js';
 import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
-import type { NewTabOptions, OutlineState, RecentFile, Shelved, SplitState, Tab, TabGroup, UpdateState } from './types.js';
+import type { NewTabOptions, OutlineState, RecentFile, Shelved, SplitState, Tab, UpdateState } from './types.js';
 import { el, ICON, showMenu, standBeside, closeMenu, kbd, fa, mb, basename, dirname, nameOnly, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, toast, undoAction } from './toast.js';
 import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askPreset, askReplaceAll, askVersionName, matchCount } from './questions.js';
@@ -81,6 +80,12 @@ import { createKeptCopies } from './kept-copy.js';
 import { addLastVersion, createSaving, fileNameOf, timeForVersion } from './save-document.js';
 import { createSaveWindow } from './save-window.js';
 import { createSession } from './session.js';
+import { colorOf } from './group-colors.js';
+import { createTabDrag } from './tab-drag.js';
+import type { SplitPlace, TabDrag } from './tab-drag.js';
+import { createTabGroups } from './tab-groups.js';
+import { createTabPlaces } from './tab-places.js';
+import { createTabSelection } from './tab-selection.js';
 import { undo } from '@milkdown/kit/prose/history';
 import { undo as undoSource } from '@codemirror/commands';
 import { scrollFade } from './scroll-fade.js';
@@ -512,9 +517,7 @@ initFedora({
   // a tab made from another one (assistant outputs): right after it, the two in one group
   newTabBeside: async (src, opts) => {
     if (!src.groupId || !groups.has(src.groupId)) {
-      const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
-      groups.set(g.id, g);
-      src.groupId = g.id;
+      src.groupId = makeGroup().id;
     }
     const t = await newTab({ ...opts, index: Math.max(0, tabs.indexOf(src)) + 1, group: src.groupId });
     if (opts.content) { t.baseline = ''; contentChanged(t, t.md); } // made here and saved nowhere: closing Fedo must keep it
@@ -659,105 +662,10 @@ function applyPendingScroll(t: Tab): void {
   }));
 }
 
-// ---------- tab groups (Chrome-style) ----------
-const gColor = (id, key, c) => ({ id, get name() { return tr(key); }, c });
-export const GROUP_COLORS = [
-  gColor('blue', 'color.blue', '#0066DD'), gColor('green', 'color.green', '#1F9D48'),
-  gColor('orange', 'color.orange', '#E8830C'), gColor('red', 'color.red', '#D93A3A'),
-  gColor('purple', 'color.purple', '#8E5BD9'), gColor('pink', 'color.pink', '#E0457B'),
-  gColor('cyan', 'color.cyan', '#0E9F8E'), gColor('yellow', 'color.yellow', '#B7791F'),
-  gColor('grey', 'color.gray', '#6E6E78'),
-];
-const groups = new Map<GroupId, TabGroup>();
-const colorOf = (g) => (GROUP_COLORS.find((c) => c.id === g.color) || GROUP_COLORS[0]).c;
-/** a group's name colour, made readable on the bar of the extra themes (the built-in ones are already) */
-function groupText(g) {
-  const c = colorOf(g);
-  const th = String(settings.theme).startsWith('mt:') ? MORE_THEMES.find((x) => x.id === settings.theme) : null;
-  if (!th) return c;
-  const { bg, fg } = th.pal;
-  return ensure(c, [bg, mix(fg, 8, bg), mix(fg, 13, bg), mix('#000000', 22, bg)], 4.5);
-}
-function nextColor() {
-  const used = new Set([...groups.values()].map((g) => g.color));
-  return (GROUP_COLORS.find((c) => !used.has(c.id)) || GROUP_COLORS[groups.size % GROUP_COLORS.length]).id;
-}
-/** keep the tabs of each group next to each other, in their current order */
-function normalizeGroups() {
-  const out = [];
-  const seen = new Set();
-  for (const t of tabs) {
-    if (!t.groupId || !groups.has(t.groupId)) { t.groupId = null; out.push(t); continue; }
-    if (seen.has(t.groupId)) continue;
-    seen.add(t.groupId);
-    out.push(...tabs.filter((x) => x.groupId === t.groupId));
-  }
-  tabs.splice(0, tabs.length, ...out);
-  if (isRestoring()) return; // the tabs of a group may still be on their way
-  for (const id of [...groups.keys()]) if (!tabs.some((t) => t.groupId === id)) groups.delete(id);
-}
-async function addToNewGroup(t) {
-  const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
-  groups.set(g.id, g);
-  t.groupId = g.id;
-  normalizeGroups(); renderTabs(); saveSessionSoon();
-  groupMenuAt(g);
-}
-function setGroup(t, gid) { t.groupId = gid; normalizeGroups(); renderTabs(); saveSessionSoon(); }
-function toggleGroup(g) {
-  g.collapsed = !g.collapsed;
-  const a = active();
-  if (g.collapsed && a && a.groupId === g.id) {
-    const other = tabs.find((t) => t.groupId !== g.id && !(t.groupId && groups.get(t.groupId)?.collapsed));
-    if (other) activateTab(other.id); else { newTab(); return; }
-  }
-  renderTabs(); saveSessionSoon();
-}
-function groupMenu(g, x, y) {
-  const members = tabs.filter((t) => t.groupId === g.id);
-  const redraw = () => { renderTabs(); saveSessionSoon(); };
-  showMenu([
-    { field: { label: tr('group.nameLabel'), value: g.name || '', placeholder: tr('group.namePlaceholder'), focus: true, input: (v) => { g.name = v.trim(); redraw(); } } },
-    { swatches: { label: tr('editor.toolbar.color'), value: g.color, items: GROUP_COLORS.map((c) => ({ id: c.id, name: c.name, color: c.c })), pick: (id) => { g.color = id; redraw(); } } },
-    'sep',
-    { icon: ICON.plusSquare, label: tr('group.newDoc'), run: async () => { const t = await newTab(); setGroup(t, g.id); } },
-    { icon: ICON.window, label: tr('group.moveToNewWindow'), run: () => detachTabs(members, false) },
-    { icon: ICON.x, label: tr('group.ungroup'), run: () => { members.forEach((t) => { t.groupId = null; }); groups.delete(g.id); redraw(); } },
-    { icon: ICON.trash, label: tr('group.closeAll'), danger: true, run: () => closeTabs(members) },
-  ], x, y);
-}
-/** open the group popover next to its chip (or the tab, for a group that was just made) */
-function groupMenuAt(g) {
-  requestAnimationFrame(() => {
-    const node = document.querySelector(`[data-gid="${g.id}"]`) || document.querySelector('.tab.active');
-    if (!node) return;
-    const r = node.getBoundingClientRect();
-    groupMenu(g, r.right, r.bottom + 8);
-  });
-}
-
 // ---------- several tabs selected (Ctrl / Shift + click) ----------
-const tabSel = new Set<TabId>(); // a selection counts from two tabs up
-const selectedTabs = () => (tabSel.size > 1 ? tabs.filter((t) => tabSel.has(t.id)) : []);
-function clearTabSel() { if (tabSel.size) { tabSel.clear(); renderTabs(); } }
-function selectClick(t, e) {
-  const a = active();
-  if (e.shiftKey && a) {
-    // everything between the active tab and this one; Ctrl+Shift adds the range to what was selected
-    const i = tabs.indexOf(a), j = tabs.indexOf(t);
-    if (!(e.ctrlKey || e.metaKey)) tabSel.clear();
-    for (const x of tabs.slice(Math.min(i, j), Math.max(i, j) + 1)) tabSel.add(x.id);
-  } else {
-    if (!tabSel.size && a) tabSel.add(a.id);
-    // the active tab stays selected: it is the document on screen
-    if (tabSel.has(t.id) && t.id !== activeId) tabSel.delete(t.id); else tabSel.add(t.id);
-  }
-  if (tabSel.size < 2) tabSel.clear();
-  renderTabs();
-}
 /** nothing is asked: what is not saved stays in Fedo */
 async function closeTabs(list: Tab[]): Promise<void> {
-  tabSel.clear();
+  forgetTabSel();
   for (const t of list) await settle(t);
   const unsaved = list.filter(holdsUnsaved);
   for (const t of list) if (!unsaved.includes(t)) await closeTab(t);
@@ -770,11 +678,11 @@ async function closeTabs(list: Tab[]): Promise<void> {
 function pairMenuItem(list: Tab[]) {
   const [first, second] = list;
   if (list.length !== 2) return null;
-  if (inSplit(first) && inSplit(second)) return { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => { tabSel.clear(); endSplit(activeId); } };
+  if (inSplit(first) && inSplit(second)) return { icon: SEPARATE_ICON, label: tr('split.separateTabs'), run: () => { forgetTabSel(); endSplit(activeId); } };
   return { icon: ICON.split, label: tr('split.openSelectedSideBySide'), run: () => {
     if (!roomForTwo()) { noRoom(); return; }
     const { stay, join, side } = placePair(first, second, activeId, split);
-    tabSel.clear();
+    forgetTabSel();
     openSplit(stay, join, side);
   } };
 }
@@ -788,15 +696,14 @@ function multiTabMenu(list, x, y) {
     pairMenuItem(list),
     n === 2 ? 'sep' : null,
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => {
-      const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
-      groups.set(g.id, g);
+      const g = makeGroup();
       each((t) => { t.groupId = g.id; })();
       groupMenuAt(g);
     } },
     allGroups.length ? { icon: '', label: tr('tabs.addToGroup'), sub: allGroups.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: each((t) => { t.groupId = g.id; }) })) } : null,
     inGroup ? { icon: '', label: tr('tabs.removeFromGroup'), run: each((t) => { t.groupId = null; }) } : null,
     'sep',
-    { icon: ICON.window, label: tr('tabs.moveToNewWindow'), disabled: n >= tabs.length, run: () => { tabSel.clear(); detachTabs(list, false); } },
+    { icon: ICON.window, label: tr('tabs.moveToNewWindow'), disabled: n >= tabs.length, run: () => { forgetTabSel(); detachTabs(list, false); } },
     'sep',
     { icon: ICON.x, label: tr('tabs.closeN', { n: fa(n) }), key: 'Ctrl+W', run: () => closeTabs(list) },
     { icon: '', label: tr('tabs.closeOthers'), disabled: n >= tabs.length, run: () => closeTabs(tabs.filter((t) => !list.includes(t))) },
@@ -808,13 +715,13 @@ function multiTabMenu(list, x, y) {
   ], x, y);
 }
 
-function tabNode(t, vertical) {
+function tabNode(t: Tab) {
   const g = t.groupId ? groups.get(t.groupId) : null;
   const close = el('button', { class: 't-close', title: tr('common.close'), html: `<span class="x">${ICON.x}</span>`, draggable: 'false' });
   close.addEventListener('pointerdown', (e) => e.stopPropagation());
   close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
   const node = el('div', {
-    class: 'tab' + (t.id === activeId ? ' active' : '') + (t.dirty ? ' dirty' : '') + (g ? ' grouped' : '') + (tabSel.size > 1 && tabSel.has(t.id) ? ' ms' : ''),
+    class: 'tab' + (t.id === activeId ? ' active' : '') + (t.dirty ? ' dirty' : '') + (g ? ' grouped' : '') + (isTabSelected(t) ? ' ms' : ''),
     title: t.path || tabTitle(t), 'data-id': t.id, style: g ? `--g:${colorOf(g)}` : null,
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
@@ -824,14 +731,12 @@ function tabNode(t, vertical) {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
     // Ctrl / Shift + click: build a selection of tabs, without switching documents
     if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); selectClick(t, e); return; }
-    const inSel = tabSel.size > 1 && tabSel.has(t.id);
-    if (!inSel && tabSel.size) { tabSel.clear(); renderTabs(); }
+    const inSel = isTabSelected(t);
+    if (!inSel) clearTabSel();
     const prevId = activeId;
     if (t.id !== activeId) activateTab(t.id);
-    tabDragStart(e, t, node, vertical);
-    dragState.prevId = prevId;
     // pressing a selected tab keeps the selection for a drag; a plain click (no drag) ends it
-    if (inSel) dragState.collapse = true;
+    startTabDrag(e, t, node, { prevId, collapse: inSel });
   });
   node.addEventListener('dblclick', (e) => { if (!closestFrom(e.target, '.t-close')) startRename(t); });
   node.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); });
@@ -839,15 +744,14 @@ function tabNode(t, vertical) {
     if (closestFrom(e.target, '.t-tg')) return; // the bar has a menu for its mark
     e.preventDefault();
     if (node.classList.contains('renaming')) return;
-    if (tabSel.size > 1 && tabSel.has(t.id)) { multiTabMenu(selectedTabs(), e.clientX, e.clientY); return; }
-    if (tabSel.size) { tabSel.clear(); renderTabs(); }
+    if (isTabSelected(t)) { multiTabMenu(selectedTabs(), e.clientX, e.clientY); return; }
+    clearTabSel();
     tabMenu(t, e.clientX, e.clientY);
   });
   return node;
 }
 
 // ---------- renaming a tab: in place, like a file name in Explorer ----------
-const tabNodeOf = (t) => document.querySelector(`${vertTabsOn() ? '#vtabs-list' : '#tabs'} .tab[data-id="${t.id}"]`);
 function startRename(t) {
   if (!t) return;
   if (t.groupId && groups.get(t.groupId)?.collapsed) { groups.get(t.groupId).collapsed = false; renderTabs(); }
@@ -922,213 +826,11 @@ async function commitRename(t, value, ext) {
   toast(tr('toast.fileRenamed'), 'ok');
 }
 
-// ---------- dragging tabs: reorder in the bar, tear off into a window, drop onto another window ----------
-let dragState = null;
-/** where a dragged tab would land among the tabs of this window, for a point in window coordinates */
-function dropSlot(x, y) {
-  const vertical = vertTabsOn();
-  const nodes = [...document.querySelectorAll<HTMLElement>(vertical ? '#vtabs-list .tab:not(.drop-ghost)' : '#tabs .tab:not(.drop-ghost)')];
-  if (!nodes.length) return { index: tabs.length };
-  const rtl = getComputedStyle($(vertical ? '#vtabs-list' : '#tabs')).direction === 'rtl';
-  for (const n of nodes) {
-    const r = n.getBoundingClientRect();
-    const before = vertical ? y < r.top + r.height / 2 : rtl ? x > r.left + r.width / 2 : x < r.left + r.width / 2;
-    if (before) return { index: tabs.findIndex((t) => t.id === Number(n.dataset.id)), node: n, after: false };
-  }
-  const last = nodes[nodes.length - 1];
-  return { index: tabs.findIndex((t) => t.id === Number(last.dataset.id)) + 1, node: last, after: true };
-}
-function clearDropMarks() {
-  clearDropGhost();
-  document.querySelectorAll('.tab.drag-over, .tab.drag-over-after, .tgroup.drag-over, .vgroup.drag-over').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
-}
-function markSlot(slot) {
-  clearDropMarks();
-  if (slot && slot.node) slot.node.classList.add(slot.after ? 'drag-over-after' : 'drag-over');
-}
-/** the tab bar's area: leaving it (into the page, or out of the window) tears the tab off */
-function outsideStrip(e) {
-  if (e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight) return true;
-  if (vertTabsOn()) {
-    const r = $('#vtabs').getBoundingClientRect();
-    return e.clientX < r.left - 8 || e.clientX > r.right + 8;
-  }
-  return e.clientY > $('#topbar').getBoundingClientRect().bottom + 6;
-}
-function tabDragStart(e, t, node, vertical) {
-  dragState = { t, node, vertical, x0: e.clientX, y0: e.clientY, started: false, mode: 'reorder', pointerId: e.pointerId };
-}
-async function tearOff(e) {
-  const ds = dragState;
-  ds.mode = 'window';
-  clearDropMarks();
-  const list = ds.list || [ds.t];
-  if (tabs.length > list.length) {
-    // the tab (or the selected tabs) become their own window right away, and that window follows the pointer
-    const vertical = vertTabsOn();
-    windowDrag = true;
-    tabSel.clear();
-    await api.dragDetach(list.map(tabPayload), { x: e.screenX, y: e.screenY, vertical });
-    for (const t of list) await closeTab(t, { moved: true });
-  } else {
-    // the only tab: the whole window moves with it
-    windowDrag = true;
-    api.dragSelf({ x: e.clientX, y: e.clientY, names: tabs.map((x) => tabTitle(x)) });
-  }
-}
-// A window is following the pointer (this one, or one torn off from here). Whichever window gets the
-// pointer events reports where the button went up; the main process moves the window in between.
-let windowDrag = false;
-function windowDragEvent(e) {
-  if (!windowDrag || (dragState && dragState.started)) return;
-  if (e.type === 'pointermove' && e.buttons) { api.dragMove(e.screenX, e.screenY); return; }
-  windowDrag = false;
-  api.dragEnd(e.screenX, e.screenY);
-}
-window.addEventListener('pointermove', windowDragEvent, true);
-window.addEventListener('pointerup', windowDragEvent, true);
-window.addEventListener('pointermove', (e) => {
-  const ds = dragState;
-  if (!ds || e.pointerId !== ds.pointerId) return;
-  if (!ds.started) {
-    if (Math.hypot(e.clientX - ds.x0, e.clientY - ds.y0) < 6) return;
-    ds.started = true;
-    // the pointer stays with this window even outside it, so a torn-off window can follow it
-    try { $('#app').setPointerCapture(ds.pointerId); } catch {}
-    ds.node = tabNodeOf(ds.t) || ds.node;
-    // dragging one of the selected tabs moves all of them
-    ds.list = tabSel.size > 1 && tabSel.has(ds.t.id) ? selectedTabs() : [ds.t];
-    for (const x of ds.list) { const n = tabNodeOf(x); if (n) n.classList.add('dragging'); }
-    ds.node.classList.add('dragging');
-    document.body.classList.add('tab-dragging');
-  }
-  ds.sx = e.screenX; ds.sy = e.screenY;
-  if (ds.mode === 'window') { api.dragMove(e.screenX, e.screenY); return; }
-  if (ds.mode === 'tearing') return;
-  ds.split = splitDropAt(e, ds);
-  showSplitDrop(ds.split);
-  ds.offStrip = false;
-  if (ds.split) { clearDropMarks(); markJoin(null); return; }
-  if (outsideStrip(e)) {
-    // a tab that could open beside the current document tears off only once it leaves the window
-    const inWin = e.clientX >= 0 && e.clientY >= 0 && e.clientX <= innerWidth && e.clientY <= innerHeight;
-    if (canSplitDrag(ds) && inWin) { ds.offStrip = true; clearDropMarks(); markJoin(null); return; }
-    ds.mode = 'tearing'; tearOff(e); return;
-  }
-  const under = document.elementFromPoint(e.clientX, e.clientY);
-  const chip = under?.closest<HTMLElement>('.tgroup, .vgroup');
-  if (chip) { clearDropMarks(); chip.classList.add('drag-over'); ds.chip = chip; markJoin(chip.dataset.gid); return; }
-  ds.chip = null;
-  const slot = dropSlot(e.clientX, e.clientY);
-  markSlot(slot);
-  // the group it will end up in: the group of the tab under the pointer, anywhere on that tab;
-  // over one of the moving tabs, groups stay as they are; between tabs, the tab it lands before decides
-  const overNode = under?.closest<HTMLElement>('.tab');
-  const over = overNode ? tabs.find((x) => x.id === Number(overNode.dataset.id)) : null;
-  if (over && ds.list.includes(over)) ds.join = undefined;
-  else if (over) ds.join = over.groupId || null;
-  else {
-    const anchor = slot.node && !slot.after ? tabs.find((x) => x.id === Number(slot.node.dataset.id)) : null;
-    ds.join = anchor && !ds.list.includes(anchor) ? anchor.groupId || null : null;
-  }
-  markJoin(ds.join);
-});
-/** while dragging, the whole group the tab would join is tinted */
-function markJoin(gid) {
-  document.querySelectorAll('.g-join').forEach((n) => n.classList.remove('g-join'));
-  if (!gid) return;
-  document.querySelectorAll(`[data-gid="${gid}"]`).forEach((n) => n.classList.add('g-join'));
-  for (const t of tabs) if (t.groupId === gid) { const n = tabNodeOf(t); if (n) n.classList.add('g-join'); }
-}
-async function endTabDrag(e) {
-  const ds = dragState;
-  if (!ds || e.pointerId !== ds.pointerId) return;
-  dragState = null;
-  try { $('#app').releasePointerCapture(e.pointerId); } catch {}
-  document.body.classList.remove('tab-dragging');
-  ds.node.classList.remove('dragging');
-  document.querySelectorAll('.tab.dragging').forEach((n) => n.classList.remove('dragging'));
-  clearDropMarks();
-  markJoin(null);
-  showSplitDrop(null);
-  if (!ds.started) { if (ds.collapse) clearTabSel(); return; }
-  if (ds.split && ds.mode === 'reorder') { const z = ds.split; openSplit(z.keep, ds.t, z.side); return; }
-  if (ds.offStrip && ds.mode === 'reorder') return;
-  if (ds.mode === 'window' || ds.mode === 'tearing') {
-    // the pointer went to the torn-off window: that window reports the end of the drag
-    if (e.type !== 'pointerup') return;
-    windowDrag = false;
-    api.dragEnd(e.screenX, e.screenY);
-    return;
-  }
-  const list = ds.list || [ds.t];
-  if (ds.chip) { for (const x of list) x.groupId = ds.chip.dataset.gid; normalizeGroups(); renderTabs(); saveSession(); return; }
-  const slot = dropSlot(e.clientX, e.clientY);
-  const anchor = slot.node ? tabs.find((x) => x.id === Number(slot.node.dataset.id)) : null;
-  const rest = tabs.filter((x) => !list.includes(x));
-  let at;
-  if (!anchor) at = rest.length;
-  else if (list.includes(anchor)) at = rest.filter((x) => tabs.indexOf(x) < tabs.indexOf(anchor)).length; // dropped on its own place
-  else at = rest.indexOf(anchor) + (slot.after ? 1 : 0);
-  rest.splice(at, 0, ...list);
-  tabs.splice(0, tabs.length, ...rest);
-  if (ds.join !== undefined) for (const x of list) x.groupId = ds.join;
-  normalizeGroups();
-  renderTabs();
-  saveSession();
-}
-window.addEventListener('pointerup', endTabDrag);
-window.addEventListener('pointercancel', endTabDrag);
-// when the torn-off window takes the pointer over, this window just tidies up
-document.addEventListener('lostpointercapture', (e) => { if (dragState && dragState.started && dragState.mode !== 'reorder') endTabDrag(e); }, true);
-// another window's tab is being dragged over this one: show where it would land
-/** a tab from another window is over this tab bar: it shows up right where it would land (Chrome-style) */
-let dropGhost = null;
-function clearDropGhost() { if (dropGhost) { dropGhost.remove(); dropGhost = null; } }
-function showDropGhost(slot, names) {
-  const vertical = vertTabsOn();
-  const box = $(vertical ? '#vtabs-list' : '#tabs');
-  if (!box) return;
-  const label = ((names && names[0]) || tr('doc.untitled')) + (names && names.length > 1 ? ` +${fa(names.length - 1)}` : '');
-  if (!dropGhost) {
-    dropGhost = el('div', { class: 'tab active drop-ghost', 'aria-hidden': 'true' }, el('span', { class: 't-title' }, ''));
-  }
-  const tt = dropGhost.querySelector('.t-title');
-  tt.textContent = markedName(label); tt.dir = bidi(label); tt.dataset.ink = inkOf(label) ?? '';
-  const ref = slot && slot.node ? (slot.after ? slot.node.nextSibling : slot.node) : null;
-  if (dropGhost.parentNode !== box || dropGhost.nextSibling !== ref) box.insertBefore(dropGhost, ref);
-}
-function onDragHover(p) {
-  const on = !!p;
-  let inStrip = false;
-  if (on) {
-    if (vertTabsOn()) { const r = $('#vtabs').getBoundingClientRect(); inStrip = p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom; }
-    else inStrip = p.y >= 0 && p.y <= $('#topbar').getBoundingClientRect().bottom;
-  }
-  document.body.classList.toggle('tab-drop', inStrip);
-  if (inStrip) {
-    const slot = dropSlot(p.x, p.y);
-    document.querySelectorAll('.tab.drag-over, .tab.drag-over-after').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
-    showDropGhost(slot, p.names);
-  } else clearDropMarks();
-  return inStrip;
-}
-function groupChip(g, vertical) {
-  const count = tabs.filter((t) => t.groupId === g.id).length;
-  const chip = el('div', { class: (vertical ? 'vgroup' : 'tgroup') + (g.collapsed ? ' collapsed' : ''), style: `--g:${colorOf(g)};--gt:${groupText(g)}`, title: g.collapsed ? tr('group.expand') : tr('group.collapse'), 'data-gid': g.id },
-    vertical ? el('span', { class: 'vg-chev', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>' }) : null,
-    el('span', { class: 'g-name', dir: bidi(g.name) }, markedName(g.name) || (vertical ? tr('group.defaultName') : '')),
-    (g.collapsed || vertical) ? el('span', { class: 'g-count' }, fa(count)) : null);
-  chip.addEventListener('click', () => toggleGroup(g));
-  chip.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(g, e.clientX, e.clientY); });
-  return chip;
-}
 const markCrowding = watchTabCrowding(() => (vertTabsOn() ? $('#vtabs-list') : $('#tabs')));
 function renderTabs() {
   normalizeSplit();
   normalizeGroups();
-  for (const id of [...tabSel]) if (!tabs.some((t) => t.id === id)) tabSel.delete(id);
-  if (tabSel.size < 2) tabSel.clear();
+  dropClosedFromSel();
   const vertical = vertTabsOn();
   const hbox = $('#tabs');
   const vbox = $('#vtabs-list');
@@ -1143,7 +845,7 @@ function renderTabs() {
     if (g && g.collapsed) continue;
     if (split && split.b != null && t.id === split.b) continue;
     if (split && split.b != null && t.id === split.a) { box.append(pairNode(vertical)); continue; }
-    box.append(tabNode(t, vertical));
+    box.append(tabNode(t));
   }
   updateSplitBits();
   paintFindBadges();
@@ -1235,7 +937,7 @@ function pairNode(vertical) {
   const a = tabById(split.a), b = tabById(split.b);
   const on = activeId === a.id || activeId === b.id;
   return el('div', { class: 'tab-pair' + (on ? ' on' : '') + (vertical ? ' v' : ''), title: tr('toolbar.split') },
-    el('span', { class: 'tp-ic', html: ICON.split }), tabNode(a, vertical), tabNode(b, vertical));
+    el('span', { class: 'tp-ic', html: ICON.split }), tabNode(a), tabNode(b));
 }
 /** open b beside a; side: where b goes ('left' by default, so the current document stays on the right) */
 function openSplit(a, b, side = 'left') {
@@ -1554,22 +1256,21 @@ function setupDivider(dv) {
   dv.addEventListener('dblclick', () => { if (!split) return; split.ratio = 0.5; applySplit(); checkNarrow(); saveSessionSoon(); });
 }
 /** a tab dragged onto the page: which half it would open in, beside the document that was open before */
-function canSplitDrag(ds) {
+function canSplitDrag(ds: TabDrag): boolean {
   if (!ds.list || ds.list.length !== 1 || tabs.length < 2 || splitOn()) return false;
   const keep = tabById(ds.prevId);
   return !!keep && keep !== ds.t;
 }
-function splitDropAt(e, ds) {
+function splitDropAt(e: PointerEvent, ds: TabDrag): SplitPlace | null {
   if (!canSplitDrag(ds)) return null;
   const keep = tabById(ds.prevId);
   const r = $('#sheet').getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return null;
   if (r.width < SPLIT_MIN) return null;
-  const rtl = getComputedStyle($('#main')).direction === 'rtl';
   const leftHalf = e.clientX < r.left + r.width / 2;
-  return { keep, side: leftHalf ? 'left' : 'right', rect: r, leftHalf, rtl };
+  return { keep, side: leftHalf ? 'left' : 'right', rect: r, leftHalf };
 }
-function showSplitDrop(z) {
+function showSplitDrop(z: SplitPlace | null): void {
   let ov = $('#split-drop');
   if (!z) { if (ov) ov.remove(); return; }
   if (!ov) {
@@ -2148,8 +1849,9 @@ const documentHost: DocumentHost = {
     tabs.splice(tabs.indexOf(t), 1);
     tabs.splice(Math.min(Math.max(index, 0), tabs.length), 0, t);
   },
+  orderTabs: (list) => { tabs.splice(0, tabs.length, ...list); },
   groups: () => groups,
-  normalizeGroups,
+  normalizeGroups: () => normalizeGroups(),
   split: () => split,
   setSplit: (pair) => { split = pair; },
   catchUp, contentChanged, setContent,
@@ -2174,6 +1876,14 @@ const { sessionState, saveSession, saveSessionSoon, restoreWindow, isRestoring }
 const { openKept, openFromChat } = createTelegramDocuments(documentHost, { openPath });
 const { shelve, announceShelved, unshelve, bringChangesBack, dropShelved, closedTabOf, reopenTab } = createClosedDocuments(documentHost, { openPath, openDraft, applyDraft, askChangedOutside, openKept });
 const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk, tookFromCopy });
+const { isTabSelected, severalSelected, selectedTabs, selectClick, clearTabSel, forgetTabSel, dropClosedFromSel } = createTabSelection({ tabs: () => tabs, active, changed: renderTabs });
+const { groups, makeGroup, normalizeGroups, addToNewGroup, setGroup, groupMenuAt, groupChip } = createTabGroups(documentHost, { isRestoring, closeTabs, detachTabs });
+const tabPlaces = createTabPlaces(documentHost, () => vertTabsOn());
+const { tabNodeOf, dropSlot, clearDropMarks, onDragHover } = tabPlaces;
+const { startTabDrag, setWindowDrag } = createTabDrag(documentHost, {
+  places: tabPlaces, selectedWith: (t) => (isTabSelected(t) ? selectedTabs() : [t]), clearTabSel, forgetTabSel, tabPayload,
+  split: { canOpen: canSplitDrag, placeAt: splitDropAt, show: showSplitDrop, open: openSplit },
+});
 let appInfo: FedoAppInfo | null = null;
 
 function setContent(t, md, { asSaved = false } = {}) {
@@ -4009,7 +3719,7 @@ function onKey(e) {
   }
   if (e.key === 'Escape' && !$('#findbar').hidden) { handled(); closeFind(); return; }
   if (e.key === 'Escape' && splitOn() && !$('#split-pick').hidden && !document.querySelector('.menu, .overlay')) { handled(); endSplit(); return; }
-  if (e.key === 'Escape' && tabSel.size > 1 && !document.querySelector('.menu, .overlay')) { handled(); clearTabSel(); return; }
+  if (e.key === 'Escape' && severalSelected() && !document.querySelector('.menu, .overlay')) { handled(); clearTabSel(); return; }
   if (e.key === 'F8') { handled(); if (t) setLocked(t, !t.locked); return; }
   if (t && t.locked && headingNavKey(e, t, true)) return;
   if (t && !t.locked && outlineFocused() && headingNavKey(e, t, false)) return;
@@ -4044,7 +3754,7 @@ function onKey(e) {
     case 'KeyN': handled(); api.newWindow(); break;
     case 'KeyO': handled(); e.shiftKey ? openFolder() : openDialog(); break;
     case 'KeyS': handled(); if (e.altKey) saveAll(); else save(t, e.shiftKey); break;
-    case 'KeyW': handled(); if (tabSel.size > 1) closeTabs(selectedTabs()); else if (t) closeTab(t); break;
+    case 'KeyW': handled(); if (severalSelected()) closeTabs(selectedTabs()); else if (t) closeTab(t); break;
     case 'KeyT': handled(); if (e.shiftKey) void api.reopenClosed(); else newTab(); break;
     case 'Slash': handled(); toggleSource(); break;
     case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
@@ -4283,8 +3993,8 @@ export async function start() {
   api.onClosedState(setClosedState);
   api.onDragHover((p) => onDragHover(p));
   api.onMergeInto((m) => mergeInto(m));
-  api.onDragDone(() => { windowDrag = false; document.body.classList.remove('tab-drop'); clearDropMarks(); });
-  if (rd && rd.dragging) windowDrag = true;
+  api.onDragDone(() => { setWindowDrag(false); document.body.classList.remove('tab-drop'); clearDropMarks(); });
+  if (rd && rd.dragging) setWindowDrag(true);
   api.onSetRole((r) => { winRole = r; saveSession(); });
   if (api.onStripMenu) api.onStripMenu((x, y) => stripMenu(x, y));
   await telegramReady; // the tabs that come back ask it where they are kept

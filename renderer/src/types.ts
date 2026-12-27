@@ -113,6 +113,8 @@ export interface Tab {
   splitScroll?: number;
   lastKeyAt?: number;
   aiNames?: unknown;
+  /** the document is one the assistant made from another */
+  aiOut?: { kind: string; icon?: string; working: boolean };
   /** how many marks of Fedora's changes were last read or stored; not set before that */
   marksStored?: number;
   /** «sync with Telegram» chosen while the document has no file */

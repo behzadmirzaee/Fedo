@@ -107,6 +107,8 @@
     "renderer/src/drag-scroll.ts",
     "renderer/src/split-pair.ts",
     "renderer/src/tab-crowding.ts",
+    "renderer/src/tab-selection.ts",
+    "renderer/src/group-colors.ts",
     "renderer/src/scroll-map.ts",
     "renderer/src/save-memory.ts",
     "renderer/src/export-options.ts",

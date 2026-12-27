@@ -62,6 +62,7 @@ npm run dist:win   # ساخت نصب‌کننده‌ی ویندوز در پوش�
 - `renderer/src/open-document.ts`، `save-document.ts`، `outside-changes.ts`: باز کردن، ذخیره و تغییر فایل از بیرون. آنچه از `app.ts` لازم دارند در `document-host.ts` است
 - `renderer/src/keep-drafts.ts`، `open-drafts.ts`، `closed-documents.ts`: نگه داشتن متن ذخیره‌نشده و برگرداندن سندها و تب‌های بسته
 - `renderer/src/session.ts`: جلسه، یعنی سندهای باز هر پنجره برای شروع بعدی
+- `renderer/src/tab-groups.ts`، `tab-drag.ts`، `tab-places.ts`، `tab-selection.ts`: گروه‌های تب، کشیدن تب‌ها، جای فرود آن‌ها در نوار، و انتخاب چند تب با هم
 - `renderer/src/save-window.ts`، `export-files.ts`: پنجره‌ی ذخیره، و ساختن HTML، PDF و ZIP
 - `renderer/src/editor.ts`: ادیتور (Milkdown) و تشخیص جهت هر پاراگراف
 - `renderer/src/history.ts`: پنل تاریخچه
