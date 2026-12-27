@@ -1208,6 +1208,8 @@ export default {
   'settings.font.search': 'Search fonts…',
   'settings.font.sizes': 'Size and spacing',
   'settings.font.sizesNote': 'For new documents',
+  'settings.font.smart': 'Smart',
+  'settings.font.smartHint': 'Smart: readable lines, roomy tables and images',
   'settings.font.text': 'Body font',
   'settings.font.textEn': 'English font of text',
   'settings.font.textFa': 'Persian font of text',

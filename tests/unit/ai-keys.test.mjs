@@ -85,5 +85,5 @@ test('the single key of earlier versions goes to the first service it is used wi
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'https://one.example/v1' }), 'o-key');
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'https://two.example/v1' }), '');
   assert.equal(await keys.get({ provider: 'oai', baseUrl: 'http://localhost:11434/v1' }), 'local');
-  await settled(); // the move is still being written, and the folder goes when the test ends
+  await settled(); // the key's move to its service is still being written
 });

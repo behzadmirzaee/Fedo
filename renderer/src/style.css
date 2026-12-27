@@ -294,6 +294,14 @@ html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; 
 /* tables and images get a little more room than a paragraph, so the text around them doesn't look stuck to them */
 .milkdown .ProseMirror :is(.milkdown-table-block, .milkdown-image-block) { margin-block: 1.2em; }
 .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-image-block):first-child { margin-top: 0.2em; }
+/* smart width (wide-blocks.ts): a block that needs more room than the text grows to both sides, up to the block handle's place at the pane's edge */
+.smart-width .milkdown .ProseMirror > [data-wide] {
+  --most: calc(var(--pane-width, 0px) - 152px);
+  margin-inline: min(0px, calc((100% - min(var(--wide), var(--most))) / 2));
+}
+.smart-width [data-wide='mid'] { --wide: 150%; }
+.smart-width [data-wide='large'] { --wide: 225%; }
+.smart-width [data-wide='full'] { --wide: var(--most); }
 /* code starts from the left; Persian texts in it are turned one by one (source-isolates.ts) */
 .milkdown .cm-editor .cm-line { direction: ltr; text-align: left; }
 /* plain-text blocks: no line numbers, no sideways scroll, lines follow their own language */

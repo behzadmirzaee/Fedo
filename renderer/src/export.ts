@@ -10,6 +10,8 @@ import { LINE_GAP_CSS, addLineGaps } from './line-gap.js';
 import { captionImages } from './export-images.js';
 import { EXPORT_THEMES } from './export-options.js';
 import { isPlainLang } from './code-block-kinds.js';
+import { codeNeed, smartText, tableNeed, WIDE_STEPS, wideStep } from './smart-width.js';
+import { smartTextSize, widen } from './wide-blocks.js';
 import type { TableSizing } from './table-columns.js';
 
 const AUTO = 'p,h1,h2,h3,h4,h5,h6,li,ul,ol,blockquote,table,td,th,figcaption';
@@ -67,11 +69,17 @@ function isDarkSheet(theme) {
   const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
 }
+/** the page of an HTML file; with the smart width its text is as wide as in the editor, though its margins are smaller */
+function webPageWidth(): number {
+  const size = smartTextSize();
+  if (size !== null) return smartText(size) + PAGE_PADDING;
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-width')) || WEB_WIDTH;
+}
 function themeVars(theme) {
   const cs = getComputedStyle(document.documentElement);
   const pal = PALETTES[theme];
   const colors = COLOR_VARS.map((n) => `${n}: ${pal ? pal[n] : cs.getPropertyValue(n).trim()};`);
-  const rest = LAYOUT_VARS.map((n) => `${n}: ${cs.getPropertyValue(n).trim()};`);
+  const rest = LAYOUT_VARS.map((n) => `${n}: ${n === '--page-width' ? `${String(webPageWidth())}px` : cs.getPropertyValue(n).trim()};`);
   return [...colors, ...rest, `color-scheme: ${isDarkSheet(theme) ? 'dark' : 'light'};`].join(' ');
 }
 /** on a dark sheet each text-colour palette entry uses its dark twin, as the editor shows it */
@@ -111,6 +119,10 @@ kbd[data-nv-tag] { font-family: 'Segoe UI', var(--font-text), system-ui, sans-se
   background: color-mix(in srgb, var(--fg) 6%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 0.12em 0 color-mix(in srgb, var(--fg) 24%, var(--bg));
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 img { max-width: 100%; }
+@media screen { article > [data-wide] { margin-inline: min(0px, calc((100% - min(var(--wide), 100vw - 80px)) / 2)); } }
+[data-wide='mid'] { --wide: 150%; }
+[data-wide='large'] { --wide: 225%; }
+[data-wide='full'] { --wide: 100vw; }
 figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
 figure img { display: block; margin: 0 auto; }
 figcaption { margin-top: 0.5em; color: var(--muted); font-size: 0.92em; text-align: center; }
@@ -237,11 +249,14 @@ const TRAY = 8;
 function sizeTables(doc: Document, sizings: TableSizing[], onPaper: boolean) {
   const tables = [...doc.querySelectorAll('table')];
   if (tables.length !== sizings.length) return;
-  const page = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-width')) || WEB_WIDTH;
-  const room = (onPaper ? PAPER_WIDTH : page - PAGE_PADDING) - TRAY;
+  const page = webPageWidth();
+  const size = smartTextSize();
   tables.forEach((table, i) => {
     const { needs = [], hand = null } = sizings[i] ?? {};
     if (!needs.length || needs.length !== table.rows[0]?.cells.length) return;
+    const step = size === null || onPaper ? null : wideStep(tableNeed(needs, size), page - PAGE_PADDING);
+    const wide = (page - PAGE_PADDING) * (step ? Math.min(WIDE_STEPS[step], WIDE_STEPS.large) : 1);
+    const room = (onPaper ? PAPER_WIDTH : wide) - TRAY;
     const least = needs.map(readableWidth);
     const widths = hand ? refitWidths(hand, least, Math.max(room, sum(least))) : autoWidths(needs, room);
     const total = sum(widths);
@@ -260,12 +275,22 @@ function sizeTables(doc: Document, sizings: TableSizing[], onPaper: boolean) {
     if (onPaper) return;
     const box = doc.createElement('div');
     box.className = 'nv-scroll';
+    if (step) box.dataset.wide = step;
     // a sideways-scrolling table starts at its own first column
     box.dir = table.dir;
     table.style.minWidth = `${String(Math.max(sum(least), total > room + 1 ? total : 0) + TRAY)}px`;
     table.replaceWith(box);
     box.append(table);
   });
+}
+/** a web page with the smart width: its pictures, diagrams and code get the room they have in the editor (tables: sizeTables) */
+function widenForWeb(doc: Document, size: number) {
+  for (const block of doc.querySelectorAll<HTMLElement>('article > :is(figure, .mermaid, pre.nv-num)')) {
+    const image = block.querySelector('img'), diagram = block.querySelector('svg');
+    if (block.tagName === 'FIGURE') widen(block, parseFloat(image?.style.width ?? '') || 0, 'mid');
+    else if (block.className === 'mermaid') widen(block, parseFloat(diagram?.style.maxWidth ?? '') || 0);
+    else widen(block, codeNeed([...block.querySelectorAll('.ln')].map((line) => line.textContent).join('\n'), size));
+  }
 }
 const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
 
@@ -353,6 +378,8 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     if (plain) { n.classList.add('nv-text'); orderLines(n); } else numberLines(n);
     if (kind === 'pdf') n.classList.add('nv-wrap');
   });
+  const size = smartTextSize();
+  if (kind === 'html' && size !== null) widenForWeb(doc, size);
   const fonts = await fontFaces();
   const plainText = doc.body.textContent || '';
   const docLang = /[A-Za-z]/.test(plainText) && !/[\u0600-\u06FF]/.test(plainText) ? 'en' : 'fa';

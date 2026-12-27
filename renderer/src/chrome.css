@@ -358,6 +358,10 @@ body.vertical-tabs #tabstrip { display: none; }
 .sp-btn:hover { background: var(--ctl); }
 .sp-btn svg { width: 14px; height: 14px; }
 .sp-val { min-width: 48px; text-align: center; font-weight: 600; }
+.sp-smart { margin-inline-start: auto; height: 30px; padding-inline: 10px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.sp-smart:hover { background: var(--ctl); }
+.sp-smart[aria-pressed='true'] { background: var(--sel); color: var(--accent); }
+.sp-row.smart .sp-val { color: var(--muted); font-weight: 500; }
 .sp-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; }
 .sp-hint { color: var(--muted); font-size: 11px; }
 .sp-reset { height: 30px; padding-inline: 12px; font-size: 12px; }
@@ -528,8 +532,8 @@ body.vertical-tabs #tabstrip { display: none; }
 
 /* small window: the page keeps the block handle (⋮ +) fully inside */
 body.narrow-page .milkdown .ProseMirror { padding-inline: 76px; }
-body.narrow-page .milkdown-block-handle { gap: 0; }
-body.narrow-page .milkdown-block-handle .operation-item { width: 26px; padding-inline: 1px; }
+:is(body.narrow-page, .smart-width) .milkdown-block-handle { gap: 0; }
+:is(body.narrow-page, .smart-width) .milkdown-block-handle .operation-item { width: 26px; padding-inline: 1px; }
 body.compact #st-sel { display: none; }
 
 /* narrow sheet (small window or several panels open): the status bar keeps only what fits */
