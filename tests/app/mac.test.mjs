@@ -2,13 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fedo, until, wait } from '../helpers/app.mjs';
-import { press, pressPlace, selectKeyboard, shoot } from '../helpers/mac.mjs';
+import { ofSystem, press, pressPlace, selectKeyboard, shoot } from '../helpers/mac.mjs';
 
 const only = { skip: process.platform !== 'darwin' && 'macOS only' };
 
 const choose = (fedo, label) => fedo.app.evaluate(({ Menu }, name) => {
   Menu.getApplicationMenu().items.flatMap((menu) => menu.submenu.items).find((row) => row.label === name).click();
 }, label);
+
+const copied = async (fedo) => (await fedo.app.evaluate(({ clipboard }) => clipboard.readText())).trim();
 
 const onMac = (name, options, run) => test(name, only, async () => {
   const fedo = await Fedo.start(options);
@@ -47,7 +49,7 @@ onMac('cut, copy, paste and undo work with ⌘', { files: { 'a.md': 'first\n' } 
   await fedo.caretInFirst();
   await press(fedo, 'a', 'command');
   await press(fedo, 'c', 'command');
-  assert.equal((await fedo.app.evaluate(({ clipboard }) => clipboard.readText())).trim(), 'first');
+  assert.equal(await copied(fedo), 'first');
   await fedo.key('ArrowRight');
   await press(fedo, 'v', 'command');
   assert.equal(await fedo.text(), 'firstfirst');
@@ -79,7 +81,7 @@ onMac('Persian is typed with the Persian keyboard, and the shortcuts work with i
     assert.equal(await fedo.page.evaluate(() => getComputedStyle(document.querySelector('.pane.active .ProseMirror > p')).direction), 'rtl');
     await pressPlace('a', 'command');
     await pressPlace('c', 'command');
-    assert.equal(await until(() => fedo.app.evaluate(({ clipboard }) => clipboard.readText().trim()), (text) => text === 'سلام'), 'سلام');
+    assert.equal(await until(() => copied(fedo), (text) => text === 'سلام'), 'سلام');
     await fedo.key('ArrowLeft');
     await pressPlace('v', 'command');
     assert.equal(await until(() => fedo.text(), (text) => text.length === 8), 'سلامسلام');
@@ -91,13 +93,16 @@ onMac('Persian is typed with the Persian keyboard, and the shortcuts work with i
 
 onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'] }, async (fedo) => {
   await press(fedo, 'o', 'command');
+  const panel = 'sheet 1 of window 1 of (first process whose frontmost is true)';
+  assert.equal(await until(() => ofSystem(`exists ${panel}`), (there) => there === 'true', 15000), 'true');
+  await wait(1000);
+  shoot('open-panel');
+  ofSystem('keystroke "g" using {command down, shift down}');
   await wait(1500);
-  await press(fedo, 'g', 'command', 'shift');
-  await wait(1000);
-  await press(fedo, fedo.path('b.md'));
-  await press(fedo, '\\r');
-  await wait(1000);
-  await press(fedo, '\\r');
+  ofSystem(`keystroke "${fedo.path('b.md')}"`);
+  await wait(1500);
+  shoot('open-panel-path');
+  for (let i = 0; i < 2; i++) { ofSystem('key code 36'); await wait(1500); }
   assert.equal(await until(() => fedo.text(), (text) => text === 'second'), 'second');
 });
 
