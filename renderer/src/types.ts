@@ -6,8 +6,23 @@ import type { DEFAULTS } from './default-settings.js';
 import type { DraftId, GroupId, TabId } from './ids.js';
 
 export interface RecentFile {
+  /** its file; `telegramAddress` for a document in Telegram alone */
   path: string;
   time: number;
+  /** of a document in Telegram alone */
+  name?: string;
+}
+
+/** a document whose tab was closed with unsaved work */
+export interface Shelved {
+  id: DraftId;
+  name: string;
+  /** the file its changes belong to; null when it has none */
+  path: string | null;
+  telegramId: string | undefined;
+  /** it was opened from there or saved there, not only sent along as a draft */
+  fromTelegram: boolean;
+  closedAt: number;
 }
 
 export interface DraftMeta {

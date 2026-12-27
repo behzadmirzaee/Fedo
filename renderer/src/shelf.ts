@@ -6,21 +6,10 @@ import { UNDO_ICON } from './message-icons.js';
 import { notice } from './notice.js';
 import { telegramState } from './telegram.js';
 import { savedInTelegram } from './telegram-state.js';
-import type { Tab } from './types.js';
+import type { Shelved, Tab } from './types.js';
 import { ICON, basename, el } from './ui.js';
 
 const api = window.api;
-
-export interface Shelved {
-  id: DraftId;
-  name: string;
-  /** the file its changes belong to; null when it has none */
-  path: string | null;
-  telegramId: string | undefined;
-  /** it was opened from there or saved there, not only sent along as a draft */
-  fromTelegram: boolean;
-  closedAt: number;
-}
 
 /** the latest first */
 export async function shelvedDocs(): Promise<Shelved[]> {

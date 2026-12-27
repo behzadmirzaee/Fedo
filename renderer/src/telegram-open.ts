@@ -53,7 +53,8 @@ export interface OpenHost {
 }
 
 type RowState = 'busy' | 'big' | 'failed';
-const UNREACHABLE = new Set(['offline', 'busy', 'flood', 'stopped']);
+/** errors that may be over in a moment */
+export const UNREACHABLE: ReadonlySet<string> = new Set(['offline', 'busy', 'flood', 'stopped']);
 
 const icon = (html: string): HTMLElement => el('span', { class: 'ic', html });
 const hint = (keys: string[], text: string): HTMLElement =>
