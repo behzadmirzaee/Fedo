@@ -4,6 +4,7 @@ import { t as tr, langDir } from './i18n.js';
 import { fileRow, noteRow } from './file-row.js';
 import { BANG_ICON, NEWS_ICON, UNDO_ICON } from './message-icons.js';
 import type { SaveCard, SaveCardAction, ToastAction, ToastKind, ToastOptions } from './types.js';
+import { keysHere } from './mac-keys.js';
 import { ICON, el } from './ui.js';
 
 const GLYPH: Readonly<Record<ToastKind, string>> = { ok: ICON.check, info: NEWS_ICON, warn: BANG_ICON, err: BANG_ICON, neutral: NEWS_ICON };
@@ -73,7 +74,7 @@ function show(node: HTMLElement): void {
 }
 const closeButton = (close: () => void, ...inside: Node[]): HTMLElement =>
   el('button', { class: 'msg-x', type: 'button', title: tr('common.close'), 'aria-label': tr('common.close'), onclick: close }, ...inside, el('span', { class: 'ic', html: ICON.x }));
-const keyChips = (keys: readonly string[]): HTMLElement => el('span', { class: 'kb', dir: 'ltr' }, keys.map((key) => el('kbd', {}, key)));
+const keyChips = (keys: readonly string[]): HTMLElement => el('span', { class: 'kb', dir: 'ltr' }, keysHere(keys.join('+')).map((key) => el('kbd', {}, key)));
 
 /** says one thing over the document; an error stays until it is closed, the rest leaves by itself */
 export function toast(text: string, kind: ToastKind, { sub, icon, busy = false, actions = [], ms }: ToastOptions = {}): HTMLElement {

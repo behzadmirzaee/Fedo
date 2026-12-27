@@ -1,5 +1,6 @@
 // The «ویژگی‌های فایل» box above the page: front matter as an editable key/value table.
 import { toast } from './toast.js';
+import { shortcutText } from './mac-keys.js';
 import { el, fa, ICON } from './ui.js';
 import { t as tr, langDir } from './i18n.js';
 import { orderText } from './ltr-isolate.js';
@@ -97,7 +98,7 @@ function entryRow(frontMatter: string, entry: FrontMatterEntry, index: number, h
     editableCell(value, host, (text) => host.change(editFrontMatterEntry(frontMatter, index, { value: text })));
   } else {
     row.classList.add('fm-readonly');
-    value.title = tr('editor.frontMatter.sourceOnly');
+    value.title = tr('editor.frontMatter.sourceOnly', { key: shortcutText('Ctrl+/') });
   }
   const tools = row.insertCell();
   tools.className = 'fm-tools';

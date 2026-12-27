@@ -18,6 +18,7 @@ import type { NoticeAction } from './notice.js';
 import { retryAction } from './toast.js';
 import { SEND_ICON } from './telegram.js';
 import { el, ICON, fa, relTime } from './ui.js';
+import { keysHere, shortcutText } from './mac-keys.js';
 import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
 import { markedText } from './marked-text.js';
 import { placeSubmenu } from './submenu-place.js';
@@ -142,7 +143,7 @@ export function paintBrand() {
   document.querySelectorAll('#btn-fedora .ic').forEach((n) => { n.innerHTML = aiIconHTML(); });
   document.querySelectorAll<HTMLElement>('.fd-work-tx').forEach((n) => { if (n.dataset.kind) n.textContent = workText(n.dataset.kind); });
   document.querySelectorAll('.fd-workfig').forEach((n) => { n.innerHTML = fullHTML(set(), 'fd-bob'); });
-  document.querySelectorAll<HTMLElement>('[data-toolbar-item="nv-ai"]').forEach((n) => { n.setAttribute('aria-label', aiName()); n.title = `${aiName()} (Ctrl+J)`; });
+  document.querySelectorAll<HTMLElement>('[data-toolbar-item="nv-ai"]').forEach((n) => { n.setAttribute('aria-label', aiName()); n.title = `${aiName()} (${shortcutText('Ctrl+J')})`; });
 }
 // ---------- "{name} is ...ing": one shape for every job that is running ----------
 const WORK_KEY = { rewrite: 'ai.working.rewrite', summary: 'ai.working.summary', translate: 'ai.working.translate', explain: 'ai.working.explain', think: 'ai.working.think', prompt: 'ai.working.prompt', waiting: 'ai.working.waiting' };
@@ -680,7 +681,7 @@ const errBox = (e, retry) => {
 };
 /** under an answer that is not whole */
 const cutNote = (more) => notice({ kind: 'warn', title: tr('ai.err.cutTitle'), text: tr('ai.err.cutText'), actions: [{ label: tr('ai.err.cutMore'), run: more, tone: 'primary' }], below: true, className: 'fd-notice' });
-const kb = (...keys) => el('span', { class: 'fd-kb' }, keys.map((k) => el('kbd', {}, k)));
+const kb = (...keys) => el('span', { class: 'fd-kb' }, keysHere(keys.join('+')).map((k) => el('kbd', {}, k)));
 
 // ---------- the first time: what is sent, and to whom ----------
 function noticeRow(icon, name, text) {

@@ -556,7 +556,7 @@ export default {
   'editor.frontMatter.invalidKey': 'نام ویژگی فقط حرف، عدد، فاصله و _ . - می‌پذیرد',
   'editor.frontMatter.keyPlaceholder': 'نام ویژگی',
   'editor.frontMatter.remove': 'حذف ویژگی',
-  'editor.frontMatter.sourceOnly': 'این مقدار را در نمای کد (\u2066Ctrl+/\u2069) ویرایش کنید',
+  'editor.frontMatter.sourceOnly': 'این مقدار را در نمای کد ({key}) ویرایش کنید',
   'editor.frontMatter.tip': 'اطلاعات بالای فایل (Front Matter)',
   'editor.frontMatter.title': 'ویژگی‌های فایل',
   'editor.heading': 'تیتر {n}',

@@ -18,7 +18,7 @@ import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
-import { IS_MAC, isMacMenuKey } from './mac-keys.js';
+import { IS_MAC, isMacMenuKey, shortcutText } from './mac-keys.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
@@ -2276,9 +2276,9 @@ function openMainMenu(anchor) {
   anchor.classList.add('open');
   const again = () => openMainMenu(anchor);
   const tiles = shownRows([
-    { id: 'menu-new', icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: 'Ctrl+T', run: () => newTab() },
-    { id: 'menu-open', icon: ICON.folder, label: tr('common.open'), title: 'Ctrl+O', run: openDialog },
-    { id: 'menu-save', icon: ICON.save, label: tr('common.save'), title: 'Ctrl+S', run: () => save() },
+    { id: 'menu-new', icon: ICON.plusSquare, label: tr('menu.file.newTab'), title: shortcutText('Ctrl+T'), run: () => newTab() },
+    { id: 'menu-open', icon: ICON.folder, label: tr('common.open'), title: shortcutText('Ctrl+O'), run: openDialog },
+    { id: 'menu-save', icon: ICON.save, label: tr('common.save'), title: shortcutText('Ctrl+S'), run: () => save() },
     { id: 'menu-export', icon: ICON.download, label: tr('menu.file.export'), title: tr('menu.file.exportTip'), run: () => save(active(), true) },
   ], again);
   const rows = shownRows([
@@ -2570,7 +2570,7 @@ function replaceOne() {
   e.replaceCurrent(findR().value);
   updateFindCount();
 }
-const undoEachText = (): string => tr('find.undoPerDoc', { key: 'Ctrl+Z' });
+const undoEachText = (): string => tr('find.undoPerDoc', { key: shortcutText('Ctrl+Z') });
 /** the toast that offers to take a replacement back, for as long as nothing else changed in the document */
 let replaced: { t: Tab; doc: unknown; node: HTMLElement } | null = null;
 function announceReplaced(t: Tab, text: string): void {
@@ -3393,7 +3393,7 @@ function onKey(e) {
     case 'KeyF': handled(); openFind(IS_MAC && e.altKey); break;
     case 'KeyL': if (e.shiftKey) { handled(); toggleSidebar(); } break;
     case 'Digit1': if (e.shiftKey) { handled(); setSidePart('sideOutline', true); } break;
-    case 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sideView: 'files' }); setSidePart('sideFiles', true); } break;
+    case IS_MAC ? 'Digit2' : 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sideView: 'files' }); setSidePart('sideFiles', true); } break;
     case 'Comma': handled(); openSettings(); break;
     case 'Backslash': handled(); toggleSplit(); break;
     case 'Equal': case 'NumpadAdd': handled(); zoomBy(1); break;
@@ -3667,7 +3667,7 @@ export async function start() {
     settings.langChosen = true;
     persistSettings();
   }
-  if (!tabs.length) await newTab({ content: settings.welcomed ? '' : tr('welcome.doc') });
+  if (!tabs.length) await newTab({ content: settings.welcomed ? '' : tr('welcome.doc').replace('Ctrl+/', shortcutText('Ctrl+/')) });
   else if (!activeId) activateTab(tabs[0].id);
   if (!settings.welcomed) { settings.welcomed = true; persistSettings(); }
   if (settings.logo && !LOGOS.some((l) => l.id === settings.logo)) updateSettings({ logo: '08' }); // an icon that was removed
