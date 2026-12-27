@@ -1,5 +1,6 @@
 // Which documents were left in safe mode, so they open in it again. No DOM, no app state.
 import { posKey } from './file-names.js';
+import { telegramAddress } from './telegram-address.js';
 import type { Tab } from './types.js';
 
 const LOCKED_MAX = 500;
@@ -7,7 +8,7 @@ const LOCKED_MAX = 500;
 /** under what name safe mode is remembered: the document's file, or its id in Telegram; null when it has neither */
 export function lockKey(tab: Pick<Tab, 'path' | 'telegramId'>): string | null {
   if (tab.path) return posKey(tab.path);
-  return tab.telegramId === undefined ? null : `telegram:${tab.telegramId}`;
+  return tab.telegramId === undefined ? null : telegramAddress(tab.telegramId);
 }
 
 /** the remembered names, with this one added or taken out */

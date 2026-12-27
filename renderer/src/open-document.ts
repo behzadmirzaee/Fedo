@@ -63,7 +63,7 @@ export function createOpening(host: DocumentHost): Opening {
     api.historyAdd(p, t.md, 'open').catch(() => {});
     if (telegramConnected()) api.tgOpened(p).catch(() => {});
     tellEncoding(file.encoding);
-    host.addRecent(p);
+    host.addRecent(t);
     if (changes) await host.bringChangesBack(t);
     return t;
   }

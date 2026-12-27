@@ -2,31 +2,27 @@
 import { closestFrom } from './dom.js';
 import { langLocale, t as tr } from './i18n.js';
 import { markedName, markedText } from './marked-text.js';
+import { recentAddress } from './recent-documents.js';
+import type { RecentRow } from './recent-documents.js';
 import { daysAgo, groupByDay, recentDay, splitName, withoutMarkdownExt } from './recent-days.js';
 import type { RecentDay } from './recent-days.js';
 import { dropButton } from './shelf.js';
-import type { Shelved } from './shelf.js';
 import { dirOfText } from './text-direction.js';
+import type { Shelved } from './types.js';
 import { ICON, basename, dirname, el, faClock, relTime } from './ui.js';
 
-export interface RecentRow {
-  path: string | null;
-  time: number;
-  /** unsaved work of a closed tab */
-  left?: Shelved;
-}
 export interface ShownRow extends RecentRow {
   exists: boolean;
 }
 export interface RecentActions {
   open: (row: ShownRow) => void;
-  /** takes a file off the list */
+  /** takes a file or a document in Telegram off the list */
   remove: (row: ShownRow) => void;
   /** drops the unsaved work of a closed tab */
   drop: (left: Shelved) => void;
   menu: (row: ShownRow, e: MouseEvent) => void;
   /** where a document without a file is */
-  whereKept: (left: Shelved) => string;
+  whereKept: (row: RecentRow) => string;
 }
 
 const ROW = '.recent-row';
@@ -47,7 +43,7 @@ function shortTime(time: number, now: number): string {
   return day === 'yesterday' ? faClock(time) : shortDate(time, now);
 }
 
-const nameOf = (row: RecentRow): string => (row.path ? basename(row.path) : row.left?.name ?? '');
+export const nameOf = (row: RecentRow): string => (row.path ? basename(row.path) : row.telegram?.name ?? row.left?.name ?? '');
 
 function nameLine(name: string): HTMLElement {
   const dir = dirOfText(name) ?? 'ltr';
@@ -57,7 +53,7 @@ function nameLine(name: string): HTMLElement {
 }
 
 function aboutLine(row: ShownRow, now: number, actions: RecentActions): HTMLElement {
-  const place = row.path ? basename(dirname(row.path)) : row.left ? actions.whereKept(row.left) : '';
+  const place = row.path ? basename(dirname(row.path)) : actions.whereKept(row);
   const first = row.exists ? el('bdi', {}, place) : el('span', { class: 'gone' }, tr('sidebar.notFound'));
   const second = row.left ? el('span', { class: 'unsaved' }, tr('status.unsaved')) : shortTime(row.time, now);
   return el('span', { class: 'recent-about' }, first, second ? ' · ' : null, second || null);
@@ -72,7 +68,7 @@ function removeButton(row: ShownRow, actions: RecentActions): HTMLElement {
 function rowOf(row: ShownRow, now: number, actions: RecentActions): HTMLElement {
   const name = nameOf(row);
   const tip = row.exists ? row.path ?? name : `${row.path}\n${tr('sidebar.fileMissing')}`;
-  const item = el('div', { class: row.exists ? 'recent-row' : 'recent-row missing', role: 'listitem', 'data-path': row.path },
+  const item = el('div', { class: row.exists ? 'recent-row' : 'recent-row missing', role: 'listitem', 'data-address': recentAddress(row) },
     el('button', { class: 'recent-main', type: 'button', title: tip, onclick: () => { actions.open(row); } },
       nameLine(withoutMarkdownExt(name)), aboutLine(row, now, actions)),
     removeButton(row, actions));
@@ -103,9 +99,9 @@ export function installRecentKeys(body: HTMLElement): void {
 }
 
 /** Marks the row of the document in front. */
-export function markRecentCurrent(body: HTMLElement, isCurrent: (path: string) => boolean): void {
+export function markRecentCurrent(body: HTMLElement, isCurrent: (address: string) => boolean): void {
   for (const row of body.querySelectorAll<HTMLElement>(ROW)) {
-    const on = !!row.dataset.path && isCurrent(row.dataset.path);
+    const on = !!row.dataset.address && isCurrent(row.dataset.address);
     row.classList.toggle('current', on);
     row.querySelector(MAIN)?.setAttribute('aria-current', String(on));
   }

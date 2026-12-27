@@ -52,7 +52,8 @@ export interface DocumentHost {
   openFetched: (doc: Pick<TelegramDoc, 'id' | 'name'>, text: FetchedText) => Promise<Tab | null>;
   saveSession: () => void;
   saveSessionSoon: () => void;
-  addRecent: (path: string) => void;
+  /** the document was opened or saved; `former`: the address it does not have any more */
+  addRecent: (t: Tab, former?: string) => void;
   renderRecent: () => Promise<void>;
 
   renderTabs: () => void;

@@ -1,5 +1,6 @@
 // What is kept beside the text of an unsaved document (its draft), so it comes back as the document it was.
 import * as z from 'zod/mini';
+import { telegramAddress } from './telegram-address.js';
 import type { Tab } from './types.js';
 
 const DraftAbout = z.object({
@@ -47,7 +48,7 @@ export function fingerprint(text: string): string {
 /** under what name its versions and Fedora's changes are kept: its file, or an id of its own while it has none (electron/doc-key.js) */
 export function docKey(tab: Pick<Tab, 'path' | 'draftId' | 'telegramId' | 'fromTelegram'>): string {
   if (tab.path) return tab.path;
-  return tab.fromTelegram && tab.telegramId !== undefined ? `telegram:${tab.telegramId}` : `draft:${tab.draftId ?? 'none'}`;
+  return tab.fromTelegram && tab.telegramId !== undefined ? telegramAddress(tab.telegramId) : `draft:${tab.draftId ?? 'none'}`;
 }
 
 type Unsaved = Pick<Tab, 'path' | 'dirty' | 'diskContent' | 'telegramId' | 'fromTelegram' | 'lightImages' | 'keptVersion'>;
