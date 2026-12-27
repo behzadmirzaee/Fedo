@@ -1526,6 +1526,7 @@ export default {
   'toast.damagedText': 'چند حرف این فایل خواندنی نیست',
   'toast.damagedTextHint': 'با ذخیره، جای آن‌ها علامت � می‌ماند',
   'toast.fileNotOpened': '«{name}» باز نشد',
+  'toast.linkNeedsFolder': 'این سند روی کامپیوتر ذخیره نشده، پس فدو نمی‌داند لینک به کدام پوشه اشاره می‌کند',
   'toast.oldEncoding': 'این فایل با کدگذاری {name} بود',
   'toast.oldEncodingHint': 'با ذخیره به UTF-8 تبدیل می‌شود',
   'unsaved.back': 'تغییرات ذخیره‌نشده‌ی شما هم برگشت.',

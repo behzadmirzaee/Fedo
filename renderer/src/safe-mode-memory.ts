@@ -1,14 +1,8 @@
 // Which documents were left in safe mode, so they open in it again. No DOM, no app state.
-import { posKey } from './file-names.js';
+import { memoryKey } from './file-names.js';
 import type { Tab } from './types.js';
 
 const LOCKED_MAX = 500;
-
-/** under what name safe mode is remembered: the document's file, or its id in Telegram; null when it has neither */
-export function lockKey(tab: Pick<Tab, 'path' | 'telegramId'>): string | null {
-  if (tab.path) return posKey(tab.path);
-  return tab.telegramId === undefined ? null : `telegram:${tab.telegramId}`;
-}
 
 /** the remembered names, with this one added or taken out */
 export function withLock(locked: readonly string[], key: string | null, on: boolean): string[] {
@@ -21,5 +15,5 @@ export function withLock(locked: readonly string[], key: string | null, on: bool
  * @param left the name it does not have any more; null when its old file stays
  */
 export function withNewName(locked: readonly string[], left: string | null, tab: Pick<Tab, 'path' | 'telegramId' | 'locked'>): string[] {
-  return withLock(withLock(locked, left, false), lockKey(tab), !!tab.locked);
+  return withLock(withLock(locked, left, false), memoryKey(tab), !!tab.locked);
 }

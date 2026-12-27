@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers/ts.mjs';
 
-const { lockKey, withLock, withNewName } = await import('../../renderer/src/safe-mode-memory.ts');
+const { memoryKey } = await import('../../renderer/src/file-names.ts');
+const { withLock, withNewName } = await import('../../renderer/src/safe-mode-memory.ts');
 
 test('safe mode is remembered by the file, or by the id in Telegram (#192)', () => {
-  assert.equal(lockKey({ path: 'C:\\Docs\\A.md', telegramId: 'x' }), 'c:/docs/a.md');
-  assert.equal(lockKey({ path: null, telegramId: 'x' }), 'telegram:x');
-  assert.equal(lockKey({ path: null }), null);
+  assert.equal(memoryKey({ path: 'C:\\Docs\\A.md', telegramId: 'x' }), 'c:/docs/a.md');
+  assert.equal(memoryKey({ path: null, telegramId: 'x' }), 'telegram:x');
+  assert.equal(memoryKey({ path: null }), null);
 });
 
 test('a name is there once, the newest last, and goes when safe mode is turned off', () => {

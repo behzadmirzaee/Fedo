@@ -5,7 +5,8 @@ import { draftAbout, needsDraft, parseDraftAbout } from './drafts.js';
 import { suggestedName } from './file-names.js';
 import { newDraftId } from './ids.js';
 import type { DraftId } from './ids.js';
-import { reportDraft } from './telegram.js';
+import { savedInTelegram } from './telegram-state.js';
+import { reportDraft, telegramState } from './telegram.js';
 import type { Tab } from './types.js';
 import { basename } from './ui.js';
 
@@ -15,6 +16,13 @@ const api = window.api;
 export const openDrafts = async (): Promise<FedoDraft[]> => (await api.draftList()).filter((draft) => !parseDraftAbout(draft.about).closed);
 /** whether closing the tab now would lose something */
 export const holdsUnsaved = (t: Tab): boolean => t.dirty && needsDraft(t, textOf(t));
+/** whether the draft has a text that is nowhere else: no file, copy or message holds it */
+export const onlyInDraft = (t: Tab): boolean => needsDraft(t, textOf(t)) && (t.dirty || !savedInTelegram(telegramState(), t));
+/** the same for a draft on the disk */
+export function isOnlyCopy(draft: FedoDraft): boolean {
+  const { clean, telegram, fetched } = parseDraftAbout(draft.about);
+  return !clean || !savedInTelegram(telegramState(), { telegramId: telegram, fromTelegram: fetched });
+}
 
 export interface Drafts {
   writeDraft(t: Tab): Promise<void>;
