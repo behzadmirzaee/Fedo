@@ -8,12 +8,12 @@ import type { ExportTo } from './export-files.js';
 import { exportLook } from './export-options.js';
 import { markCount, persistMarks } from './fedora.js';
 import { reasonOf } from './file-error.js';
-import { cleanName, othersWith, samePath, suggestedName } from './file-names.js';
+import { cleanName, memoryKey, othersWith, samePath, suggestedName } from './file-names.js';
 import { t as tr } from './i18n.js';
 import { pictureAddresses, plainAddress } from './local-address.js';
 import { beingWritten } from './outside-changes.js';
 import type { OutsideChanges } from './outside-changes.js';
-import { lockKey, withNewName } from './safe-mode-memory.js';
+import { withNewName } from './safe-mode-memory.js';
 import { announceFiles, announceSave } from './save-notes.js';
 import type { AskSavePath } from './save-window.js';
 import type { KeptCopies } from './kept-copy.js';
@@ -76,7 +76,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     }
     const oldPath = t.path;
     const oldKey = docKey(t);
-    const oldLock = lockKey(t);
+    const oldLock = memoryKey(t);
     // its file takes the place of Fedo's copy, so a text saved in another window comes in first
     if (!oldPath && t.fromTelegram) await tookFromCopy(t);
     host.catchUp(t);
@@ -153,7 +153,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     host.catchUp(t);
     const content = textOf(t);
     const oldKey = docKey(t);
-    const oldLock = lockKey(t);
+    const oldLock = memoryKey(t);
     if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON }); return false; }
     const seen = t.keptVersion;
     beingWritten.add(t);
@@ -172,7 +172,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     t.baseline = content;
     t.dirty = textOf(t) !== content;
     t.pane.querySelector(':scope > .doc-note')?.remove();
-    if (lockKey(t) !== oldLock) carryLock(t, oldLock);
+    if (memoryKey(t) !== oldLock) carryLock(t, oldLock);
     const key = docKey(t);
     if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
     if (how !== 'automatically' || key !== oldKey || timeForVersion(t, host.settings().snapshotMinutes)) await addSavedVersion(t, key, content, how === 'automatically').catch(() => {});

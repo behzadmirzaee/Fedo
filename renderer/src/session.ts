@@ -3,6 +3,7 @@ import type { DocumentHost } from './document-host.js';
 import { samePath } from './file-names.js';
 import { t as tr } from './i18n.js';
 import type { TabId } from './ids.js';
+import { isOnlyCopy } from './keep-drafts.js';
 import type { Opening } from './open-document.js';
 import type { DraftOpening } from './open-drafts.js';
 import { toast } from './toast.js';
@@ -10,6 +11,8 @@ import type { SessionWindow, Tab } from './types.js';
 import { fa } from './ui.js';
 
 const api = window.api;
+/** Ctrl+Shift+T may still need the draft of a saved document that closed with its window */
+const LEFT_DRAFT_KEPT = 30 * 24 * 60 * 60 * 1000;
 
 /** a document that cannot be shown stays in its draft, and the ones after it still open */
 const notRestored = (e: unknown): null => { console.error(e); return null; };
@@ -73,6 +76,10 @@ export function createSession(host: DocumentHost, { openPath, openDraft }: Pick<
       if (claimed) {
         for (const d of drafts) {
           if (used.has(d.id) || claimed.has(d.id)) continue;
+          if (!isOnlyCopy(d)) {
+            if (Date.now() - d.mtime > LEFT_DRAFT_KEPT) void api.draftDelete(d.id);
+            continue;
+          }
           const t = await openDraft(d).catch(notRestored);
           if (t?.dirty) restoredDrafts++;
         }
