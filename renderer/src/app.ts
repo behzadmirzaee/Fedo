@@ -62,6 +62,7 @@ import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { reasonOf } from './file-error.js';
 import { cleanName, posKey, samePath } from './file-names.js';
+import { lockKey, withLock } from './safe-mode-memory.js';
 import { createClosedDocuments } from './closed-documents.js';
 import type { DocumentHost } from './document-host.js';
 import { fileAddress, resolveImage, toFileURL } from './document-pictures.js';
@@ -3435,6 +3436,7 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   t.fromTelegram = fetched;
   t.lightImages = light;
   if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
+  if (settings.locked.includes(lockKey(t))) setLocked(t, true, true);
   renderTabs();
 }
 const paintTabMarks = () => paintSyncMarks((id) => { const t = tabById(id); return t ? syncMark(t, id === activeId, openTabSyncCard) : null; });
@@ -3569,11 +3571,9 @@ function setLocked(t, on, silent = false) {
   try { t.crepe.setReadonly(t.locked); } catch {}
   syncLockView(t);
   t.pane.classList.toggle('locked', t.locked);
-  if (t.path) {
-    const k = posKey(t.path);
-    const list = settings.locked.filter((x) => x !== k);
-    if (t.locked) list.push(k);
-    settings.locked = list.slice(-500);
+  const key = lockKey(t);
+  if (key !== null) {
+    settings.locked = withLock(settings.locked, key, t.locked);
     persistSettings();
   }
   renderTabs();

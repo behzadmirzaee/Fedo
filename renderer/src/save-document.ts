@@ -13,6 +13,7 @@ import { t as tr } from './i18n.js';
 import { pictureAddresses, plainAddress } from './local-address.js';
 import { beingWritten } from './outside-changes.js';
 import type { OutsideChanges } from './outside-changes.js';
+import { lockKey, withLock } from './safe-mode-memory.js';
 import { announceFiles, announceSave } from './save-notes.js';
 import type { AskSavePath } from './save-window.js';
 import type { KeptCopies } from './kept-copy.js';
@@ -69,6 +70,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     }
     const oldPath = t.path;
     const oldKey = docKey(t);
+    const oldLock = lockKey(t);
     // its file takes the place of Fedo's copy, so a text saved in another window comes in first
     if (!oldPath && t.fromTelegram) await tookFromCopy(t);
     host.catchUp(t);
@@ -100,6 +102,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
     if (!samePath(oldPath, p)) api.watch(p);
     t.path = p;
+    if (!oldPath) carryLock(t, oldLock);
     beingWritten.delete(t); // under a new name it had the old path until now
     t.baseline = content;
     // typed while the file was being written: that text is not in it
@@ -144,6 +147,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     host.catchUp(t);
     const content = textOf(t);
     const oldKey = docKey(t);
+    const oldLock = lockKey(t);
     if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON }); return false; }
     const seen = t.keptVersion;
     beingWritten.add(t);
@@ -162,6 +166,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     t.baseline = content;
     t.dirty = textOf(t) !== content;
     t.pane.querySelector(':scope > .doc-note')?.remove();
+    if (lockKey(t) !== oldLock) carryLock(t, oldLock);
     const key = docKey(t);
     if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
     if (how !== 'automatically' || key !== oldKey || timeForVersion(t, host.settings().snapshotMinutes)) await addSavedVersion(t, key, content, how === 'automatically').catch(() => {});
@@ -180,6 +185,12 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
       else if (t === host.active()) host.updateStatus(tr('telegram.status.updated'));
     } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
     else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
+  }
+  /** safe mode is remembered under the name the document has from now on */
+  function carryLock(t: Tab, oldLock: string | null): void {
+    if (!t.locked) return;
+    host.settings().locked = withLock(host.settings().locked, oldLock, false);
+    host.setLocked(t, true, true);
   }
   /** the text got new picture addresses on saving: only those change in the editor, so the caret and undo stay */
   function movePictures(t: Tab, before: string, after: string): void {

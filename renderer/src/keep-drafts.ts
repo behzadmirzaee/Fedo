@@ -25,7 +25,7 @@ export interface Drafts {
   forgetMissingDraftMeta(drafts: FedoDraft[]): void;
 }
 
-export function createDrafts(host: Pick<DocumentHost, 'settings' | 'persistSettings' | 'saveSessionSoon'>): Drafts {
+export function createDrafts(host: Pick<DocumentHost, 'settings' | 'persistSettings' | 'saveSessionSoon' | 'setLocked'>): Drafts {
   /** title and direction of an unsaved document live next to its draft, so they come back after a restart */
   function saveTabMeta(t: Tab): void {
     if (t.path || !t.draftId) return;
@@ -54,7 +54,9 @@ export function createDrafts(host: Pick<DocumentHost, 'settings' | 'persistSetti
       if (t.path) return;
       const known = t.telegramId;
       await reportDraft(t, basename(suggestedName(t))).catch(() => {}); // the draft is safe on disk whatever happens here
-      if (t.draftId && t.telegramId !== known) await api.draftSave(t.draftId, text, draftAbout(t));
+      if (t.telegramId === known) return;
+      if (t.locked) host.setLocked(t, true, true); // from now on it has an id to remember safe mode by
+      if (t.draftId) await api.draftSave(t.draftId, text, draftAbout(t));
     } else if (t.draftId) {
       await api.draftDelete(t.draftId);
       if (t.path) t.draftId = null;
