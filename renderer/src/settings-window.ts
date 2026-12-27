@@ -30,6 +30,8 @@ export interface SettingsPage {
   settings: () => SettingSpec[];
   /** what the list shows at the end of the page's name */
   listEnd?: () => HTMLElement | null;
+  /** runs when the page comes up, not when it is drawn again */
+  onOpen?: () => void;
 }
 /** a page that opens from another one: `parent` stays marked in the list */
 export interface SettingsSubPage {
@@ -98,6 +100,7 @@ function buildWindow({ pages: makePages, watch }: SettingsWindowOptions, closed:
       draw(page.view());
       body.scrollTop = before !== current && pageOf(before) === current ? scrolls.get(current) ?? 0 : 0;
       paintList();
+      if (before !== current) pages.find((x) => x.id === current)?.onOpen?.();
     },
     show(view) {
       draw(view);

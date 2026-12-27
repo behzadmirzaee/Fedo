@@ -9,6 +9,7 @@ import type { SettingsPage } from './settings-window.js';
 import type { UpdateState } from './types.js';
 import { ICON, el, fa, relTime } from './ui.js';
 import type { ElementChild } from './ui.js';
+import { checksOnOpen } from './update-check.js';
 
 const CREATOR = 'Behzad Mirzaee';
 const CREATOR_PAGE = 'https://github.com/behzadmirzaee';
@@ -25,6 +26,9 @@ export function versionText(version: string | null | undefined): string {
   return beta ? tr('update.betaVersion', { v: numbersText(numbers), n: numbersText(beta) }) : numbersText(numbers);
 }
 export const updateWaits = ({ status }: UpdateState): boolean => status === 'available' || status === 'downloading' || status === 'downloaded';
+
+/** the page is on the screen, so it tells about a new version itself */
+export const updatesPageShown = (): boolean => document.querySelector('.pref-about') !== null;
 
 type Tone = 'ok' | 'new' | 'bad' | 'quiet';
 interface UpdateLine {
@@ -118,6 +122,7 @@ function appCard(host: SettingsHost): HTMLElement {
 export const aboutPage = (host: SettingsHost, go: (id: string) => void): SettingsPage => ({
   id: 'about', name: tr('settings.sec.about'), icon: ICON.info, color: '#0B8C7D', group: 'about',
   listEnd: () => (updateWaits(host.updates()) ? el('i', { class: 'pref-dot', role: 'img', 'aria-label': tr('update.newReady') }) : el('span', { 'data-ink': 'latin' }, versionText(host.updates().current))),
+  onOpen: () => { if (checksOnOpen(host.updates(), Date.now())) void api.updateCheck(); },
   view: () => ({ title: tr('settings.sec.about'), body: [
     appCard(host),
     prefTitle(tr('settings.sec.update')),

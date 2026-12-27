@@ -8,7 +8,7 @@ const openUpdates = async (fedo) => {
   await fedo.key('Control+,');
   await fedo.page.locator('.pref-nav-row[data-id="about"]').click();
 };
-const running = (fedo, state) => fedo.app.evaluate(({ BrowserWindow }, value) => { BrowserWindow.getAllWindows()[0].webContents.send('update-state', value); }, { status: 'none', manual: false, ...state });
+const running = (fedo, state) => fedo.app.evaluate(({ BrowserWindow }, value) => { BrowserWindow.getAllWindows()[0].webContents.send('update-state', value); }, { status: 'none', manual: false, checkedAt: Date.now(), ...state });
 const chosen = (fedo) => JSON.parse(fedo.read('profile/settings.json')).updateBeta;
 
 test('betas come only once they are turned on', async () => {
