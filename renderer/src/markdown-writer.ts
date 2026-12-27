@@ -4,8 +4,10 @@ import type { Handle, Info, Join, Options, State } from 'mdast-util-to-markdown'
 import type { Emphasis, PhrasingContent, Root, RootContent, Strong, Text } from 'mdast';
 import { definitionLabel, labelsOf, visitParents } from './link-definitions.js';
 import { writeLineTags } from './line-tags.js';
+import { settleSimpleTags } from './simple-tags.js';
 import { settleTildes, struckSize, tildesAreHarmless } from './tildes.js';
 import type { DefinitionLine } from './link-definitions.js';
+import type { SimpleTag } from './simple-tags.js';
 import type { Struck } from './tildes.js';
 
 type Mark = Strong | Emphasis;
@@ -191,8 +193,16 @@ const tildeHandler = (sizeOf: (node: Struck) => number): Handle => Object.assign
     peek: () => '~',
   });
 
+const writeSimpleTag: Handle = (node: SimpleTag, _parent, state, info) => {
+  const tracker = state.createTracker(info);
+  const open = tracker.move(`<${node.tag}>`);
+  const words = tracker.move(state.containerPhrasing({ type: 'paragraph', children: node.children }, { ...tracker.current(), before: '>', after: '<' }));
+  return open + words + tracker.move(`</${node.tag}>`);
+};
+
 const writeRoot: Handle = (node: Root, _parent, state, info) => {
   keptLabels.set(state, labelsOf(node));
+  settleSimpleTags(node);
   writeLineTags(node);
   settleTildes(node);
   visitParents(node, (part) => {
@@ -216,7 +226,7 @@ export const withFedoWriter = (options: Options): Options => ({
     ...options.handlers,
     root: writeRoot, text: writeText, definitionLine: writeDefinitionLine,
     strong: markHandler('strong', 2, defaultHandlers.strong), emphasis: markHandler('emphasis', 1, defaultHandlers.emphasis),
-    delete: tildeHandler(struckSize), subscript: tildeHandler(() => 1),
+    delete: tildeHandler(struckSize), subscript: tildeHandler(() => 1), simpleTag: writeSimpleTag,
   },
   join: [...(options.join ?? []), joinDefinitionLines],
 });

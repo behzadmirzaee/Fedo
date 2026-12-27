@@ -129,6 +129,12 @@ test('the preview in Telegram shows a formula without its «~» (#147)', () => {
   assert.ok(JSON.stringify(caption).includes('آب H2O است، از ~5 تا ~10 لیتر و ~a~'), JSON.stringify(caption));
 });
 
+test('the word count in Telegram leaves the names of simple tags out (#183)', () => {
+  const caption = buildCaption({ md: 'press <kbd>Ctrl</kbd> now\n', fileName: 'a.md', savedAt: new Date(2026, 0, 1) });
+  assert.match(caption, /press Ctrl now/);
+  assert.match(caption, /3 words/);
+});
+
 for (const keys of ['Alt+Shift+5', 'Control+Alt+x']) {
   test(`${keys} strikes the selection out, and gives it back (#174)`, async () => {
     await blank();

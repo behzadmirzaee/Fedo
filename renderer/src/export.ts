@@ -50,10 +50,10 @@ async function fontFaces() {
  * Fonts, text size, line height and page width always come from the app.
  */
 const PALETTES = {
-  light: { '--bg': '#ffffff', '--fg': '#1d1d1f', '--muted': '#5f5f68', '--border': '#e6e6ea', '--panel': '#f4f4f7', '--code-bg': '#f3f4f6', '--quote': '#d0d7de', '--link': '#0066dd', '--accent': '#0066dd' },
-  dark: { '--bg': '#1e1f22', '--fg': '#dcdde1', '--muted': '#8b8f98', '--border': '#33353a', '--panel': '#252629', '--code-bg': '#2a2b2f', '--quote': '#4a4d55', '--link': '#79b8ff', '--accent': '#6ea8fe' },
+  light: { '--bg': '#ffffff', '--fg': '#1d1d1f', '--muted': '#5f5f68', '--border': '#e6e6ea', '--panel': '#f4f4f7', '--code-bg': '#f3f4f6', '--quote': '#d0d7de', '--link': '#0066dd', '--accent': '#0066dd', '--mark': '#ffef9e' },
+  dark: { '--bg': '#1e1f22', '--fg': '#dcdde1', '--muted': '#8b8f98', '--border': '#33353a', '--panel': '#252629', '--code-bg': '#2a2b2f', '--quote': '#4a4d55', '--link': '#79b8ff', '--accent': '#6ea8fe', '--mark': '#5b5019' },
 };
-const COLOR_VARS = ['--bg', '--fg', '--muted', '--border', '--panel', '--code-bg', '--quote', '--link', '--accent'];
+const COLOR_VARS = ['--bg', '--fg', '--muted', '--border', '--panel', '--code-bg', '--quote', '--link', '--accent', '--mark'];
 const LAYOUT_VARS = ['--font-text', '--font-head', '--font-code', '--text-size', '--line-height', '--page-width'];
 /** is the sheet dark? (decides the mermaid theme and the dark twins of the text-colour palette) */
 function isDarkSheet(theme) {
@@ -105,6 +105,11 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: 1.5; margin
 h1 { font-size: 2em; } h2 { font-size: 1.55em; } h3 { font-size: 1.3em; }
 a { color: var(--link); }
 sub { font-size: 0.72em; line-height: 0; vertical-align: -0.3em; }
+sup { font-size: 0.72em; line-height: 0; vertical-align: 0.45em; }
+mark[data-nv-tag] { color: inherit; background: var(--mark); border-radius: 0.2em; padding: 0.08em 0.16em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+kbd[data-nv-tag] { font-family: 'Segoe UI', var(--font-text), system-ui, sans-serif; font-size: 0.78em; font-weight: 500; line-height: 1; vertical-align: 0.06em; margin-inline: 0.1em; padding: 0.16em 0.48em; border-radius: 0.36em;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 13%, transparent), 0 0.12em 0 color-mix(in srgb, var(--fg) 24%, var(--bg));
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 img { max-width: 100%; }
 figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
 figure img { display: block; margin: 0 auto; }
