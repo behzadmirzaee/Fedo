@@ -4,6 +4,7 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { forgetBlockMap } = require('./update-cache');
 const { isBeta, isNewer, newestRelease } = require('./versions');
 
 const OWNER = 'behzadmirzaee';
@@ -66,7 +67,7 @@ async function check() {
   clearTimeout(retryTimer);
   set({ status: 'checking', error: null, manual: !installed() });
   try {
-    if (installed()) { setupUpdater(); await updater.checkForUpdates(); }
+    if (installed()) { setupUpdater(); await forgetBlockMap(); await updater.checkForUpdates(); }
     else await checkByApi();
     failures = 0;
   } catch (e) {
