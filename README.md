@@ -67,6 +67,7 @@ npm run dist:win   # ساخت نصب‌کننده‌ی ویندوز در پوش�
 - `renderer/src/history.ts`: پنل تاریخچه
 - `renderer/src/themes.css`: تم‌ها
 - `renderer/src/theme-catalog.ts`، `fonts.ts`، `logos.ts`: فهرست تم‌ها، فونت‌ها و آیکن‌ها
+- `renderer/src/shared-settings.ts`، `apply-settings.ts`، `page-look.ts`: نگه داشتن تنظیمات و هماهنگی‌شان بین پنجره‌ها، اعمال آن‌ها، و تم و فونت صفحه
 - `renderer/src/default-settings.ts`: مقدارهای پیش‌فرض تنظیمات
 - `renderer/src/markdown-text.ts`، `fuzzy.ts`: تابع‌های خالص متن و جستجو
 - `renderer/src/ids.ts`، `types.ts`: نوع شناسه‌ها و داده‌های مشترک

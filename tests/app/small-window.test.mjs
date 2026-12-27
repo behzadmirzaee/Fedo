@@ -1,7 +1,7 @@
 // A small window: what is in the panels and windows stays inside them, and can be reached (#168).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fedo, until, wait } from '../helpers/app.mjs';
+import { Fedo, openSettings, until, wait } from '../helpers/app.mjs';
 import { picture } from '../helpers/picture.mjs';
 
 const LANGUAGES = ['en', 'fa'];
@@ -26,11 +26,6 @@ const outside = (fedo, box) => fedo.page.evaluate((selector) => {
   return [node, ...node.querySelectorAll('*')].filter((item) => item.checkVisibility() && (past(item.getBoundingClientRect()) || cut(item))).map((item) => `${item.className} ${item.textContent.slice(0, 30)}`);
 }, box);
 const nothingOutside = async (fedo, box) => { assert.deepEqual(await outside(fedo, box), [], box); };
-async function openSettings(fedo, page) {
-  await fedo.key('Control+,');
-  await fedo.page.locator(`.pref-nav-row[data-id="${page}"]`).click();
-  await wait(150);
-}
 
 for (const uiLang of LANGUAGES) {
   for (const width of [420, 640]) {
