@@ -75,6 +75,8 @@ export const ICON = {
   fullscreen: p('M9 3.5H7.5C5.3 3.5 3.5 5.3 3.5 7.5V9M15 3.5h1.5c2.2 0 4 1.8 4 4V9M9 20.5H7.5c-2.2 0-4-1.8-4-4V15M15 20.5h1.5c2.2 0 4-1.8 4-4V15'),
   image: s('<rect x="2.75" y="2.75" width="18.5" height="18.5" rx="5"/><circle cx="8.6" cy="8.8" r="1.8"/><path d="M3.2 16.6l3.4-3.3c.8-.8 2-.8 2.8 0l1.5 1.5 3.5-3.6c.8-.8 2.1-.8 2.9 0l3.5 3.6"/>'),
   edit: s('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  separate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="7.5" height="14" rx="2"/><rect x="13.5" y="5" width="7.5" height="14" rx="2"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>',
   split: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M12 4.5v15"/></svg>',
   spark: p('M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z'),
   words: p('M4 7V5h16v2M12 5v14M9 19h6'),
