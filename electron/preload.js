@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('api', {
   tgDraft: inv('tg:draft'),
   tgSettle: inv('tg:settle'),
   tgKeep: inv('tg:keep'),
+  tgCopy: inv('tg:copy'),
   openUrl: inv('shell:open-url'),
   draftSave: inv('drafts:save'),
   draftDelete: inv('drafts:delete'),

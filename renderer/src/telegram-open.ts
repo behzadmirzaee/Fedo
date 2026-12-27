@@ -24,10 +24,22 @@ const TelegramDoc = z.object({
 export type TelegramDoc = z.infer<typeof TelegramDoc>;
 const TelegramDocs = z.array(TelegramDoc);
 
-const ReadAnswer = z.union([
-  z.object({ ok: z.literal(true), content: z.string(), light: z.boolean() }),
-  z.object({ ok: z.literal(false), error: z.string() }),
-]);
+const FetchedText = z.object({
+  ok: z.literal(true),
+  content: z.string(),
+  /** with the smaller copies of its pictures */
+  light: z.boolean(),
+  /** of Fedo's own copy, when it has one */
+  version: z.optional(z.string()),
+});
+export type FetchedText = z.infer<typeof FetchedText>;
+const ReadAnswer = z.union([FetchedText, z.object({ ok: z.literal(false), error: z.string() })]);
+export type ReadAnswer = z.infer<typeof ReadAnswer>;
+
+export async function readFromTelegram(id: string): Promise<ReadAnswer> {
+  const answer = ReadAnswer.safeParse(await api.tgRead(id).catch(() => null));
+  return answer.success ? answer.data : { ok: false, error: 'offline' };
+}
 
 export interface OpenHost {
   /** the tab that already shows this document */
@@ -35,7 +47,7 @@ export interface OpenHost {
   show(tab: Tab): void;
   openFile(path: string): void;
   /** the document has no file on this computer: its text came from Telegram */
-  openFetched(doc: TelegramDoc, content: string, lightImages: boolean): void;
+  openFetched(doc: TelegramDoc, text: FetchedText): void;
   closed(): void;
 }
 
@@ -83,17 +95,15 @@ export async function openTelegramList(host: OpenHost): Promise<void> {
     unreachable = null;
     states.set(doc.id, 'busy');
     paint();
-    const raw = await api.tgRead(doc.id).catch(() => null);
+    const answer = await readFromTelegram(doc.id);
     if (!overlay.isConnected) return;
     states.delete(doc.id);
-    const answer = ReadAnswer.safeParse(raw);
-    if (answer.success && answer.data.ok) {
+    if (!('error' in answer)) {
       close();
-      host.openFetched(doc, answer.data.content, answer.data.light);
+      host.openFetched(doc, answer);
       return;
     }
-    const error = answer.success && 'error' in answer.data ? answer.data.error : 'offline';
-    if (UNREACHABLE.has(error)) unreachable = doc; else states.set(doc.id, error === 'big' ? 'big' : 'failed');
+    if (UNREACHABLE.has(answer.error)) unreachable = doc; else states.set(doc.id, answer.error === 'big' ? 'big' : 'failed');
     paint();
   }
   function pick(doc: TelegramDoc | undefined): void {

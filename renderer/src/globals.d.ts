@@ -164,8 +164,13 @@ interface FedoApi {
   tgAdopt(id: string, path: string): Promise<void>;
   /** the text of a document opened from Telegram, with its pictures placed for a file at `path` */
   tgSettle(id: string, path: string, content: string): Promise<string>;
-  /** saves a document in Telegram alone; `id` when it was there before. Answers with its id and the new state */
-  tgKeep(name: string, content: string, id: string | undefined, soon: boolean): Promise<{ id: string; state: unknown }>;
+  /**
+   * Saves a document in Telegram alone; `id` when it was there before, `seen` the version its tab last read or wrote.
+   * `changed`: nothing was written, because another tab or window saved a text this one has not seen
+   */
+  tgKeep(name: string, content: string, id: string | undefined, soon: boolean, seen: string | undefined): Promise<{ id: string; version: string; state: unknown } | { changed: true }>;
+  /** Fedo's own copy of such a document, or null: kept-copy.ts reads it */
+  tgCopy(id: string): Promise<unknown>;
   /** a document without a file: sends its draft; `id` when it was sent before. Answers with its id and the new state */
   tgDraft(draftId: FedoDraftId, name: string, id?: string): Promise<{ id: string; state: unknown }>;
   openUrl(url: string): Promise<unknown>;

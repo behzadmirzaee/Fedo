@@ -39,12 +39,12 @@ export const askBeforeInstalling = (docs: NamedDoc[], version: string): Promise<
 });
 
 // ---------- files ----------
-/** true: the version on the disk is loaded */
-export const askMineOrNew = (name: string, savedAt: number): Promise<boolean | null> => modal<boolean | null>({
-  title: tr('dialog.external.title', { name }), text: tr('dialog.external.text'),
+/** true: the new version is loaded; `where` it was saved: in another program, or in another window of Fedo */
+export const askMineOrNew = (name: string, savedAt: number, where: 'program' | 'window' = 'program'): Promise<boolean | null> => modal<boolean | null>({
+  title: tr(where === 'window' ? 'dialog.external.titleWindow' : 'dialog.external.title', { name }), text: tr('dialog.external.text'),
   body: messageCard(
     messageRow({ icon: ICON.edit, name: tr('dialog.external.mine'), sub: tr('dialog.external.mineHint') }),
-    messageRow({ icon: ICON.refresh, name: tr('dialog.external.new'), sub: tr('dialog.external.newHint'), end: savedAt ? rowEnd(faClock(savedAt)) : null })),
+    messageRow({ icon: ICON.refresh, name: tr('dialog.external.new'), sub: tr(where === 'window' ? 'dialog.external.newHintWindow' : 'dialog.external.newHint'), end: savedAt ? rowEnd(faClock(savedAt)) : null })),
   buttons: [{ label: tr('dialog.external.keepMine'), value: false }, { label: tr('dialog.external.loadDisk'), value: true, primary: true }],
 });
 /** true: the files that are there already are replaced; `isOpen` says which have a tab of their own, which goes then */

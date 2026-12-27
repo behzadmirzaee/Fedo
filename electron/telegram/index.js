@@ -106,6 +106,13 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   const copyOf = (id) => path.join(app.getPath('userData'), 'telegram-docs', `${id}.md`);
   /** @param {string} id */
   const hasCopy = (id) => state.files[id]?.path === copyOf(id);
+  /** @param {string} text */
+  const versionOf = (text) => crypto.createHash('sha1').update(text).digest('hex');
+  /** @param {string} id Fedo's copy as it is on the disk now; null when there is none */
+  async function readCopy(id) {
+    if (!hasCopy(id)) return null;
+    return fsp.readFile(copyOf(id), 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+  }
   const queue = createQueue({
     state,
     target,
@@ -174,6 +181,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     if (hasCopy(id)) void fsp.rm(copyOf(id), { force: true });
     state.files[id].path = to;
     delete state.files[id].name;
+    delete state.files[id].version;
     if ((state.files[id].messageId || wasDraft) && isOn(state.files[id])) enqueue(id); else changed();
   }
 
@@ -195,13 +203,14 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
    * @param {string} id
    */
   async function readDocument(id) {
-    const copy = hasCopy(id) ? await fsp.readFile(copyOf(id), 'utf8').catch(() => null) : null;
+    const copy = await readCopy(id).catch(() => null);
     if (copy === null) return fetchDocument(id);
-    const own = { ok: true, content: copy, light: false };
+    const version = versionOf(copy);
+    const own = { ok: true, content: copy, light: false, version };
     const pictures = await Promise.all([...picturesOf(copy, null).keys()].map(onDisk));
     if (state.files[id].pending || pictures.every(Boolean)) return own;
     const fetched = await fetchDocument(id);
-    return fetched.ok ? fetched : own;
+    return fetched.ok ? { ...fetched, version } : own;
   }
   /** @param {string} id */
   async function fetchDocument(id) {
@@ -221,6 +230,42 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     } catch (e) { return { ok: false, error: kindOf(e) }; }
   }
 
+  // ---------- saving documents in Telegram alone ----------
+  // one at a time: comparing with Fedo's copy and replacing it must be one step, whichever window asks
+  /** @type {Promise<unknown>} */
+  let saving = Promise.resolve();
+  /**
+   * @template T
+   * @param {() => T | Promise<T>} run
+   * @returns {Promise<T>}
+   */
+  function inTurn(run) {
+    const done = saving.then(run);
+    saving = done.catch(() => {});
+    return done;
+  }
+  /** @param {string} id */
+  const gotFile = async (id) => !state.files[id].name && await onDisk(state.files[id].path);
+  /**
+   * An explicit save goes at once, automatic ones are gathered.
+   * @param {{ name: string, md: string, known?: string, soon?: boolean, seen?: string }} doc `seen` is the version its tab last read or wrote
+   */
+  async function keep({ name, md, known, soon, seen }) {
+    // saved as a file from another window meanwhile: that one has the message now, and this text becomes a document beside it
+    const id = known && state.files[known] && !await gotFile(known) ? known : crypto.randomUUID();
+    const there = await readCopy(id);
+    if (there !== null && there !== md && versionOf(there) !== seen) return { changed: true };
+    const file = copyOf(id);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file + '.tmp', md, 'utf8');
+    await fsp.rename(file + '.tmp', file);
+    const version = versionOf(md);
+    state.files[id] = { ...state.files[id], path: file, name, version, on: true };
+    const calm = state.files[id].images?.length ? DRAFT_ZIP_DELAY : undefined;
+    enqueue(id, soon ? calm : 0);
+    return { id, version, state: publicState() };
+  }
+
   // ---------- what the page sees: never the token ----------
   function publicState() {
     const { sending, ...status } = queue.status();
@@ -234,7 +279,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
       ...status,
       lastSentAt: state.lastSentAt || 0,
       files: Object.entries(state.files).map(([id, x]) => ({
-        id, path: x.path, name: nameOf(x), draft: !!x.name, kept: hasCopy(id), images: x.images?.length || 0, skipped: x.skipped || [], sentAt: x.sentAt || 0, on: x.on ?? null, pending: !!x.pending, sending: id === sending, sent: !!x.messageId && x.to === target()?.to, error: x.error || null,
+        id, path: x.path, name: nameOf(x), draft: !!x.name, kept: hasCopy(id), version: x.version ?? null, images: x.images?.length || 0, skipped: x.skipped || [], sentAt: x.sentAt || 0, on: x.on ?? null, pending: !!x.pending, sending: id === sending, sent: !!x.messageId && x.to === target()?.to, error: x.error || null,
       })),
     };
   }
@@ -356,17 +401,12 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     if (isOn(state.files[id])) enqueue(id, first ? 0 : state.files[id].images?.length ? DRAFT_ZIP_DELAY : undefined); else changed();
     return { id, state: publicState() };
   });
-  // saved in Telegram alone: an explicit save goes at once, automatic ones are gathered
-  ipcMain.handle('tg:keep', async (_e, name, md, known, soon) => {
-    const id = state.files[known] ? String(known) : crypto.randomUUID();
-    const file = copyOf(id);
-    await fsp.mkdir(path.dirname(file), { recursive: true });
-    await fsp.writeFile(file + '.tmp', String(md), 'utf8');
-    await fsp.rename(file + '.tmp', file);
-    state.files[id] = { ...state.files[id], path: file, name: String(name), on: true };
-    const calm = state.files[id].images?.length ? DRAFT_ZIP_DELAY : undefined;
-    enqueue(id, soon ? calm : 0);
-    return { id, state: publicState() };
+  ipcMain.handle('tg:keep', (_e, name, md, known, soon, seen) => inTurn(() => keep({ name: String(name), md: String(md), known, soon, seen })));
+  ipcMain.handle('tg:copy', async (_e, id) => {
+    const content = await readCopy(String(id));
+    if (content === null) return null;
+    const { mtimeMs } = await fsp.stat(copyOf(String(id)));
+    return { content, version: versionOf(content), savedAt: mtimeMs };
   });
   ipcMain.handle('tg:saved', (_e, file) => {
     if (!state.enabled || !isOn(state.files[idOf(file) || ''])) return;
@@ -382,7 +422,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   // a document opened from Telegram is about to be saved at `file`: its text with addresses that work from there
   ipcMain.handle('tg:settle', (_e, id, file, md) => settle(String(md), { images: state.files[id]?.images || [], store: storeOf(String(id)), folder: path.dirname(file) }));
   // a document opened from Telegram got its file on this computer
-  ipcMain.handle('tg:adopt', (_e, id, file) => { if (state.files[id]) relink(id, file); });
+  ipcMain.handle('tg:adopt', (_e, id, file) => inTurn(() => { if (state.files[id]) relink(id, file); }));
   // saved as another file: the original keeps its message, the new one gets its own
   ipcMain.handle('tg:copied', (_e, from, to) => {
     const on = state.files[idOf(from) || '']?.on;
