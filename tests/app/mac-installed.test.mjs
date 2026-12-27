@@ -1,5 +1,5 @@
-// Fedo as it is installed on a Mac, started by the Mac itself and not by playwright: Finder opens the files and the name
-// is seen from outside. It uses the place where Fedo keeps its own things, so it runs only with FEDO_APP, on GitHub's Macs.
+// Fedo as it is installed on a Mac, started by the Mac itself and not by playwright: files come from outside, and so is
+// the name seen. It uses the place where Fedo keeps its own things, so it runs only with FEDO_APP, on GitHub's Macs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,13 +15,13 @@ const BUNDLE = 'app.neveshtar.editor';
 const quietly = (ask) => { try { return ask(); } catch { return ''; } };
 const isOpen = () => quietly(() => ofSystem('exists process "Fedo"')) === 'true';
 const title = () => quietly(() => ofSystem('get name of window 1 of process "Fedo"'));
-const openInFinder = (path) => appleScript(`tell application "Finder" to open (POSIX file "${path}" as alias) using (application file id "${BUNDLE}")`);
+const openFile = (path) => run('open', ['-b', BUNDLE, path]);
 async function quit() {
   appleScript('tell application "Fedo" to quit');
   assert.equal(await until(isOpen, (open) => !open, 15000), false);
 }
 
-test('Finder opens files in the installed Fedo, and its tabs come back', only, async () => {
+test('macOS opens files in the installed Fedo, and its tabs come back', only, async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fedo-finder-')));
   const [first, second] = ['first.md', 'دوم.md'].map((name) => join(dir, name));
   writeFileSync(first, '# First\n');
@@ -30,11 +30,11 @@ test('Finder opens files in the installed Fedo, and its tabs come back', only, a
   writeFileSync(join(PROFILE, 'settings.json'), JSON.stringify(SETTLED));
   const opened = () => JSON.parse(readFileSync(join(PROFILE, 'session.json'), 'utf8')).windows.flatMap((win) => win.tabs.map((tab) => tab.path));
   try {
-    openInFinder(first);
+    openFile(first);
     assert.match(await until(title, (name) => name.includes('first'), 30000), /first/);
     shoot('installed');
     assert.equal(ofSystem('get name of menu bar item 2 of menu bar 1 of process "Fedo"'), 'Fedo');
-    openInFinder(second);
+    openFile(second);
     assert.match(await until(title, (name) => name.includes('دوم')), /دوم/);
     await wait(1500);
     await quit();
