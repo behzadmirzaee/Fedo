@@ -144,6 +144,18 @@ function createQueue({ state, target, readFile, bundle = () => Promise.resolve(n
     return { messageId: message.message_id, fileId: message.document?.file_id, size, hash, contentHash, pictures, sent: true };
   }
 
+  /**
+   * @param {SyncedFile} file
+   * @param {Target} to
+   * @param {Awaited<ReturnType<typeof upload>>} done
+   */
+  function remember(file, to, done) {
+    if (done.error) return;
+    Object.assign(file, { to: to.to, messageId: done.messageId, hash: done.hash, contentHash: done.contentHash, ...done.pictures, error: null });
+    if (done.size !== undefined) Object.assign(file, { fileId: done.fileId, size: done.size });
+    if (done.sent) { file.sentAt = Date.now(); state.lastSentAt = file.sentAt; }
+  }
+
   /** @param {string} id */
   async function send(id) {
     const file = state.files[id];
@@ -155,17 +167,13 @@ function createQueue({ state, target, readFile, bundle = () => Promise.resolve(n
     try {
       const done = await upload(file, to);
       lastCall = Date.now();
+      // kept also when the bot was disconnected meanwhile: connected again, the document goes on in this message
+      remember(file, to, done);
       // disconnected, or connected to another bot, while the file was on its way
       if (target()?.to === to.to) {
-        if (done.error) {
-          // an untitled document closed without saving: nothing went wrong, it is just gone
-          if (done.error !== 'missing' || !file.name) file.error = done.error;
-          if (done.error === 'big') failed('big', nameOf(file));
-        } else {
-          Object.assign(file, { to: to.to, messageId: done.messageId, hash: done.hash, contentHash: done.contentHash, ...done.pictures, error: null });
-          if (done.size !== undefined) Object.assign(file, { fileId: done.fileId, size: done.size });
-          if (done.sent) { file.sentAt = Date.now(); state.lastSentAt = file.sentAt; }
-        }
+        // an untitled document closed without saving: nothing went wrong, it is just gone
+        if (done.error && (done.error !== 'missing' || !file.name)) file.error = done.error;
+        if (done.error === 'big') failed('big', nameOf(file));
         // saved again meanwhile: that save still has to go
         if (file.pending === saves) { file.pending = 0; due.delete(id); }
         tries.delete(id);

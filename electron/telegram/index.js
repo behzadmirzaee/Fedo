@@ -269,7 +269,8 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     await fsp.writeFile(file + '.tmp', md, 'utf8');
     await fsp.rename(file + '.tmp', file);
     const version = versionOf(md);
-    state.files[id] = { ...state.files[id], path: file, name, version, on: true };
+    // the same object: an upload on its way writes its message into it
+    state.files[id] = Object.assign(state.files[id] ?? {}, { path: file, name, version, on: true });
     const calm = state.files[id].images?.length ? DRAFT_ZIP_DELAY : undefined;
     enqueue(id, soon ? calm : 0);
     return { id, version, state: publicState() };

@@ -2,10 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTLE, until, wait } from '../helpers/app.mjs';
-import { tokenOf, withTelegramDoc } from '../helpers/telegram.mjs';
+import { connect, disconnect, telegramState, withTelegramDoc } from '../helpers/telegram.mjs';
 
-const state = (page) => page.evaluate(() => window.api.tgState());
-const disconnect = async (page) => { await page.evaluate(() => window.api.tgDisconnect()); await until(async () => (await state(page)).bot === null); };
 const menuRow = (page) => page.locator('.menu .mi', { hasText: 'Open from Telegram' });
 
 async function openList(page) {
@@ -18,12 +16,6 @@ async function openDoc(fedo, text) {
   await openList(fedo.page);
   await fedo.page.keyboard.press('Enter');
   assert.equal(await until(() => fedo.text(), (shown) => shown === text), text);
-}
-async function connect(page, telegram, bot) {
-  assert.deepEqual(await page.evaluate((token) => window.api.tgToken(token), tokenOf(bot)), { ok: true });
-  await page.evaluate(() => window.api.tgPair('hello'));
-  telegram.code = new URL((await state(page)).pairing.link).searchParams.get('start');
-  assert.ok(await until(async () => (await state(page)).owner !== null), 'connected again');
 }
 
 for (const [how, cut] of [['disconnected', disconnect], ['switched off', (page) => page.evaluate(() => window.api.tgEnable(false))]]) {
@@ -52,7 +44,7 @@ test('disconnecting says how many documents are in Telegram alone, and where the
   assert.match(said, /only in Telegram: 1\./);
   assert.match(said, /“Open from Telegram…” in the main menu/);
   await page.locator('.dialog button', { hasText: 'Disconnect' }).click();
-  assert.ok(await until(async () => (await state(page)).bot === null));
+  assert.ok(await until(async () => (await telegramState(page)).bot === null));
 }));
 
 test('without such a document the menu offers nothing once disconnected (#191)', withTelegramDoc('one\n', async (fedo, { id }) => {
