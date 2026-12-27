@@ -60,7 +60,7 @@ test('Quick open finds it (#189)', withTelegramDoc('one\n', async (fedo) => {
   assert.equal(await row.count(), 1);
   assert.match(await row.innerText(), /Only in Telegram/);
   await fedo.type('doc');
-  await fedo.key('Enter');
+  await row.click(); // not Enter: letters of the test folder's random name can match too, and open tabs come first
   assert.equal(await until(() => fedo.text(), (text) => text === 'one'), 'one');
   await fedo.key('Control+p');
   await row.first().waitFor();
