@@ -35,8 +35,10 @@ import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples
 import { quickFixMenu } from './quick-fixes.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
 import { EditorState as CMState } from '@codemirror/state';
-import { drawRecent, installRecentKeys, markRecentCurrent } from './recent-list.js';
-import type { RecentActions, RecentRow, ShownRow } from './recent-list.js';
+import { placeOf, recentAddress, recentRowsOf, withRecent } from './recent-documents.js';
+import type { RecentRow } from './recent-documents.js';
+import { drawRecent, installRecentKeys, markRecentCurrent, nameOf } from './recent-list.js';
+import type { RecentActions, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
 import { t as tr, setLang, langDir, langLocale } from './i18n.js';
 import { closestFrom, isInside, whileOnPage } from './dom.js';
@@ -54,7 +56,7 @@ import { placePair } from './split-pair.js';
 import { docSwitcher } from './doc-switcher.js';
 import { watchScrollSync } from './scroll-sync.js';
 import type { SyncedDoc } from './scroll-sync.js';
-import type { NewTabOptions, OutlineState, SplitState, Tab, TabGroup, UpdateState } from './types.js';
+import type { NewTabOptions, OutlineState, RecentFile, Shelved, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, standBeside, closeMenu, kbd, fa, mb, basename, dirname, nameOnly, plusValMinus, rtlFirst } from './ui.js';
 import { retryAction, toast, undoAction } from './toast.js';
 import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askPreset, askReplaceAll, askVersionName, matchCount } from './questions.js';
@@ -90,12 +92,13 @@ import type { SettingsPageId } from './settings.js';
 import { updateWaits, updatesPageShown, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
+import { telegramIdIn } from './telegram-address.js';
+import { createTelegramDocuments } from './telegram-documents.js';
 import { fetchedNote, openTelegramList } from './telegram-open.js';
 import type { FetchedText, TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, needsDraft } from './drafts.js';
 import { reopenMenuItem, setClosedState } from './closed-tabs.js';
 import { dropButton, dropLabel, shelvedDocs, unsavedChip } from './shelf.js';
-import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
 import { inkOf } from './label-ink.js';
 import { bottomBarShown, editCommand, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
@@ -1175,7 +1178,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   updateStatus();
   renderOutline();
   highlightTreeCurrent();
-  markRecentCurrent($('#side-body'), isActivePath);
+  markRecentCurrent($('#side-body'), isActiveAddress);
   if (historyPanel.visible()) historyPanel.refresh();
   showSelectionCount('');
   if (findOpen()) findFollowTab();
@@ -2168,7 +2171,8 @@ const { tookFromCopy, followCopies } = createKeptCopies(documentHost, fileNameOf
 const { openPath, openDialog } = createOpening(documentHost);
 const { openDraft, applyDraft, askChangedOutside } = createDraftOpening(documentHost, { openPath, askMineOrDisk, followCopies });
 const { sessionState, saveSession, saveSessionSoon, restoreWindow, isRestoring } = createSession(documentHost, { openPath, openDraft });
-const { shelve, announceShelved, unshelve, bringChangesBack, dropShelved, closedTabOf, reopenTab } = createClosedDocuments(documentHost, { openPath, openDraft, applyDraft, askChangedOutside });
+const { openKept, openFromChat } = createTelegramDocuments(documentHost, { openPath });
+const { shelve, announceShelved, unshelve, bringChangesBack, dropShelved, closedTabOf, reopenTab } = createClosedDocuments(documentHost, { openPath, openDraft, applyDraft, askChangedOutside, openKept });
 const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk, tookFromCopy });
 let appInfo: FedoAppInfo | null = null;
 
@@ -2192,44 +2196,47 @@ async function restoreVersion(text) {
   t.lastSnap = t.md;
 }
 
-function addRecent(p) {
-  settings.recent = [{ path: p, time: Date.now() }, ...settings.recent.filter((x) => !samePath(x.path, p))].slice(0, RECENT_MAX);
+function addRecent(t: Tab, former?: string): void {
+  settings.recent = withRecent(settings.recent, { path: docKey(t), time: Date.now(), ...(t.path ? {} : { name: fileNameOf(t) }) }, former);
   persistSettings();
   if (filesShown() && settings.sideView === 'recent') renderRecent();
 }
-/** the files opened lately and the documents closed before they were saved, the latest first */
-async function recentRows(): Promise<RecentRow[]> {
-  const shelved = await shelvedDocs();
-  const files = settings.recent.map((r) => ({ ...r, left: shelved.find((x) => samePath(x.path, r.path)) }));
-  const others = shelved.filter((x) => !files.some((r) => r.left === x)).map((left) => ({ path: left.path, time: left.closedAt, left }));
-  return [...files, ...others].sort((a, b) => b.time - a.time);
-}
+const recentRows = async (): Promise<RecentRow[]> => recentRowsOf(settings.recent, await shelvedDocs(), telegramState().files);
 /** where a document without a file is, in the lists */
-const whereKept = (doc: Shelved): string => tr(telegramState().files.some((file) => file.id === doc.telegramId && file.sent) ? 'recent.inBoth' : 'recent.onlyInFedo');
-const openRecent = (r: RecentRow) => (r.path ? openPath(r.path) : unshelve(r.left.id));
-const isActivePath = (path: string): boolean => !!samePath(active()?.path, path);
+const whereKept = (r: RecentRow): string => tr(placeOf(r, telegramState().files));
+function openRecent(r: RecentRow): void {
+  if (r.path) void openPath(r.path);
+  else if (r.left) void unshelve(r.left.id);
+  else if (r.telegram) void openFromChat(r.telegram);
+}
+function isActiveAddress(address: string): boolean {
+  const t = active();
+  return !!t && samePath(docKey(t), address);
+}
 function openShown(r: ShownRow): void {
-  if (r.exists) void openRecent(r);
+  if (r.exists) openRecent(r);
   // the changes of a file that is gone open as a document of their own
   else if (r.left) void unshelve(r.left.id);
   else toast(tr('toast.fileMovedOrDeleted'), 'warn');
 }
-function setRecent(recent: { path: string; time: number }[]): void {
+function setRecent(recent: RecentFile[]): void {
   settings.recent = recent;
   persistSettings();
   void renderRecent();
 }
 /** puts back what was taken off the list, next to what was opened since */
-function restoreRecent(before: { path: string; time: number }[]): void {
+function restoreRecent(before: RecentFile[]): void {
   const added = settings.recent.filter((x) => !before.some((y) => samePath(x.path, y.path)));
   setRecent([...added, ...before].sort((a, b) => b.time - a.time).slice(0, RECENT_MAX));
 }
-function removeRecent(path: string): void {
+/** only the row goes: the file, or the document in Telegram, stays */
+function removeRecent(row: RecentRow): void {
   const before = settings.recent;
-  setRecent(before.filter((x) => !samePath(x.path, path)));
-  toast(tr('toast.recentRemoved', { name: basename(path) }), 'neutral', { icon: ICON.check, actions: [undoAction(() => restoreRecent(before))] });
+  const address = recentAddress(row);
+  setRecent(before.filter((x) => !samePath(x.path, address)));
+  toast(tr('toast.recentRemoved', { name: nameOf(row) }), 'neutral', { icon: ICON.check, actions: [undoAction(() => restoreRecent(before))] });
 }
-/** empties the list of files; unsaved documents are kept apart and stay */
+/** empties the list; unsaved documents are kept apart and stay */
 async function clearRecent(changed: () => void = () => {}): Promise<void> {
   const before = settings.recent;
   setRecent([]);
@@ -2248,14 +2255,14 @@ function recentOptions(btn: HTMLElement): void {
 }
 const recentActions: RecentActions = {
   open: openShown,
-  remove: (r) => removeRecent(r.path),
+  remove: removeRecent,
   drop: (left) => { void dropShelved(left); },
   whereKept,
   menu: (r, e) => showMenu([
     { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => openShown(r) },
     r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
     r.left ? { label: dropLabel(r.left), run: () => dropShelved(r.left) } : null,
-    r.path ? { label: tr('sidebar.removeFromList'), run: () => removeRecent(r.path) } : null,
+    recentAddress(r) ? { label: tr('sidebar.removeFromList'), run: () => removeRecent(r) } : null,
   ], e.clientX, e.clientY),
 };
 async function renderRecent() {
@@ -2263,7 +2270,7 @@ async function renderRecent() {
   const rows = await Promise.all((await recentRows()).map(async (r) => ({ ...r, exists: !r.path || (await api.stat(r.path)).exists })));
   if (settings.sideView !== 'recent') return;
   drawRecent($('#side-body'), rows, recentActions);
-  markRecentCurrent($('#side-body'), isActivePath);
+  markRecentCurrent($('#side-body'), isActiveAddress);
 }
 
 // auto snapshots while writing
@@ -3450,6 +3457,7 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
   if (settings.locked.includes(memoryKey(t))) setLocked(t, true, true);
   restorePos(t);
+  if (fetched) addRecent(t);
   renderTabs();
 }
 const paintTabMarks = () => paintSyncMarks((id) => { const t = tabById(id); return t ? syncMark(t, id === activeId, openTabSyncCard) : null; });
@@ -3478,6 +3486,8 @@ function onTelegramState() {
   paintTabMarks();
   markCrowding();
   repaintSyncCard?.();
+  // where these documents are, and what they are called
+  if (settings.recent.some((x) => telegramIdIn(x.path) !== undefined)) void renderRecent();
   if (booted) void followCopies();
 }
 
@@ -3501,7 +3511,7 @@ function markMatch(name, q) {
 }
 async function openQuickOpen() {
   if (document.querySelector('.qo-overlay')) return;
-  interface QuickItem { name: string; sub: string; group: number; path?: string; tabId?: TabId; left?: Shelved }
+  interface QuickItem { name: string; sub: string; group: number; path?: string; tabId?: TabId; left?: Shelved; row?: RecentRow }
   const items = new Map<string, QuickItem>();
   const add = (p: string, group: number, extra: Partial<QuickItem> = {}) => { if (p && !items.has(posKey(p))) items.set(posKey(p), { name: basename(p), sub: dirname(p), path: p, group, ...extra }); };
   for (const t of tabs) {
@@ -3510,7 +3520,7 @@ async function openQuickOpen() {
   }
   for (const r of await recentRows()) {
     if (r.path) add(r.path, 1, { left: r.left });
-    else items.set(r.left.id, { name: r.left.name, sub: whereKept(r.left), group: 1, left: r.left });
+    else if (!r.telegram || !tabOfTelegram(tabs, r.telegram.id)?.md.trim()) items.set(recentAddress(r) ?? r.left.id, { name: nameOf(r), sub: whereKept(r), group: 1, left: r.left, row: r });
   }
   if (settings.folder) {
     if (!treeCache) treeCache = await api.tree(settings.folder);
@@ -3532,8 +3542,12 @@ async function openQuickOpen() {
   // Escape closes it even if the focus has slipped back to the editor
   const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const close = () => { ov.remove(); document.removeEventListener('keydown', onEsc, true); const t = active(); if (t) focusEditor(t); };
-  const pick = (i) => { const it = shown[i]; close(); if (!it) return; if (it.tabId && tabs.some((t) => t.id === it.tabId)) activateTab(it.tabId); else if (it.path) openPath(it.path); else unshelve(it.left.id); };
-  const drop = (it: QuickItem) => { void dropShelved(it.left); if (it.path) delete it.left; else all = all.filter((x) => x !== it); render(); };
+  const pick = (i) => { const it = shown[i]; close(); if (!it) return; if (it.tabId && tabs.some((t) => t.id === it.tabId)) activateTab(it.tabId); else if (it.path) openPath(it.path); else openRecent(it.row); };
+  const drop = (it: QuickItem) => {
+    void dropShelved(it.left);
+    if (it.row?.telegram) { delete it.left; delete it.row.left; it.sub = whereKept(it.row); } else if (it.path) delete it.left; else all = all.filter((x) => x !== it);
+    render();
+  };
   const render = () => {
     const q = input.value.trim().toLowerCase();
     shown = all.map((it) => ({ it, s: fuzzyScore(q, it.name) || (it.path ? fuzzyScore(q, it.path) * 0.5 : 0) }))

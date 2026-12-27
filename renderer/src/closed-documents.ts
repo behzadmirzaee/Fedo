@@ -12,11 +12,9 @@ import type { Opening } from './open-document.js';
 import type { DraftOpening } from './open-drafts.js';
 import { fileNameOf } from './save-document.js';
 import { backNote, hasSavedText, shelvedDocs } from './shelf.js';
-import type { Shelved } from './shelf.js';
-import { tabOfTelegram, telegramState } from './telegram.js';
-import { readFromTelegram } from './telegram-open.js';
+import type { TelegramDocuments } from './telegram-documents.js';
 import { toast, undoAction } from './toast.js';
-import type { Tab } from './types.js';
+import type { Shelved, Tab } from './types.js';
 import { ICON, basename, fa, nameOnly } from './ui.js';
 
 const api = window.api;
@@ -34,7 +32,7 @@ export interface ClosedDocuments {
   reopenTab(raw: unknown): Promise<void>;
 }
 
-export function createClosedDocuments(host: DocumentHost, { openPath, openDraft, applyDraft, askChangedOutside }: Pick<Opening, 'openPath'> & DraftOpening): ClosedDocuments {
+export function createClosedDocuments(host: DocumentHost, { openPath, openDraft, applyDraft, askChangedOutside, openKept }: Pick<Opening, 'openPath'> & DraftOpening & Pick<TelegramDocuments, 'openKept'>): ClosedDocuments {
   async function shelve(t: Tab): Promise<boolean> {
     try {
       await host.writeDraft(t);
@@ -122,16 +120,6 @@ export function createClosedDocuments(host: DocumentHost, { openPath, openDraft,
     host.contentChanged(t, t.md);
     void loadMarks(t);
     return t;
-  }
-  /** The document as it was saved last, whichever tab or window did that; null when Fedo has no copy of it. */
-  async function openKept(id: string): Promise<Tab | null> {
-    const open = tabOfTelegram(host.tabs(), id);
-    if (open) { host.activateTab(open.id); return open; }
-    const file = telegramState().files.find((x) => x.id === id);
-    if (!file) return null;
-    if (!file.draft && (await api.stat(file.path)).exists) return openPath(file.path);
-    const text = file.kept ? await readFromTelegram(id) : null;
-    return text && !('error' in text) ? host.openFetched(file, text) : null;
   }
   /** a closed tab comes back where it was: its place, its group and its view */
   async function reopenTab(raw: unknown): Promise<void> {

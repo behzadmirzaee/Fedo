@@ -124,7 +124,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     t.aiNames = null;
     if (!oldPath && markCount(t)) persistMarks(t);
     if (!silent || !oldPath || timeForVersion(t, host.settings().snapshotMinutes)) await addSavedVersion(t, p, content, silent);
-    host.addRecent(p);
+    host.addRecent(t, oldPath ? undefined : oldKey);
     host.renderTabs();
     host.updateTitle();
     host.updateStatus(silent ? tr('settings.files.autosave') : tr('toast.saved'), silent);
@@ -177,6 +177,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     if (key !== oldKey) { await api.historyMove(oldKey, key).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); persistMarks(t); }
     if (how !== 'automatically' || key !== oldKey || timeForVersion(t, host.settings().snapshotMinutes)) await addSavedVersion(t, key, content, how === 'automatically').catch(() => {});
     await host.writeDraft(t);
+    host.addRecent(t);
     host.saveTabMeta(t);
     host.renderTabs();
     host.updateTitle();
