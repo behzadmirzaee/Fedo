@@ -50,6 +50,9 @@ import { headingFor } from './heading-anchor.js';
 import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
+import { keepImagesFitted } from './image-fit.js';
+import { pageWidthNow } from './smart-width.js';
+import { watchPaneWidth } from './wide-blocks.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
 import type { NewTabOptions, OutlineState, RecentFile, Shelved, Tab, UpdateState } from './types.js';
@@ -95,7 +98,7 @@ import { setSteadyText } from './steady-width.js';
 import { CLOUD_ICON, SEND_ICON, keptInTelegram, livesInTelegram, onTelegramChange, setTabSync, startTelegram, tabOfTelegram, tabSynced, telegramConnected, telegramOpenable, telegramState } from './telegram.js';
 import { createSettingsApplier } from './apply-settings.js';
 import { createPageLook } from './page-look.js';
-import { createSharedSettings } from './shared-settings.js';
+import { createSharedSettings, isNewInstall } from './shared-settings.js';
 import { createSettings } from './settings.js';
 import type { SettingsPageId } from './settings.js';
 import { updateWaits, updatesPageShown, versionText } from './settings-about.js';
@@ -310,6 +313,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   const src = el('div', { class: 'source' });
   const pane = el('div', { class: 'pane' }, wys, src);
   $('#editors').append(pane);
+  watchPaneWidth(wys);
   const t: Tab = {
     id, path, pane, wys, src, mode: 'wysiwyg', md: content, baseline: content, diskContent: content,
     dirty: false, crepe: null, cm: null, mtime, untitledN: path ? 0 : untitledName(), align: DIR_MODES.includes(align) ? align : null, title: path ? null : title || null, textName: null,
@@ -1689,7 +1693,7 @@ const NARROW_EDITOR_W = 760;
 function pageTooNarrow(editorWidth: number): boolean {
   if (editorWidth < NARROW_EDITOR_W) return true;
   const zoom = settings.zoom || 1;
-  const page = Math.min(editorWidth, settings.pageWidth * zoom);
+  const page = Math.min(editorWidth, pageWidthNow(settings) * zoom);
   return (editorWidth - page) / 2 < BLOCK_HANDLE_OVERHANG * zoom;
 }
 function checkNarrow() {
@@ -2728,13 +2732,32 @@ const stepper = (label, get, change, fmt) => {
 };
 const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
 
+/** the page width; «smart» sets the number itself, and a number set by hand turns it off */
+function pageWidthRow(panel: HTMLElement): HTMLElement {
+  const step = 40, min = 560, max = 1600;
+  const by = (d: number) => updateSettings({ pageWidth: Math.min(max, Math.max(min, pageWidthNow(settings) + d * step)), smartWidth: false });
+  const row = stepper(tr('settings.font.pageWidth'), () => pageWidthNow(settings), by, (v: number) => fa(v));
+  const smart = el('button', { class: 'sp-smart', title: tr('settings.font.smartHint'), onclick: () => { updateSettings({ smartWidth: !settings.smartWidth }); } }, tr('settings.font.smart'));
+  const value = row.querySelector('.sp-val');
+  function paint(): void {
+    smart.setAttribute('aria-pressed', String(settings.smartWidth));
+    if (value) value.textContent = fa(pageWidthNow(settings));
+    row.classList.toggle('smart', settings.smartWidth);
+  }
+  row.querySelector('.sp-step')?.before(smart);
+  // also after a click on the text size, which the smart width follows
+  panel.addEventListener('click', paint);
+  paint();
+  return row;
+}
+
 function openSizePanel(anchor) {
   openPopover('size', anchor, (node) => {
     const num = (key, step, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * step)) * 100) / 100 });
     node.append(
       stepper(tr('settings.font.textSize'), () => settings.fontSize, num('fontSize', 1, 12, 32), (v) => fa(v)),
       stepper(tr('settings.font.lineHeight'), () => settings.lineHeight, num('lineHeight', 0.05, 1.2, 3), (v) => fa2(v)),
-      stepper(tr('settings.font.pageWidth'), () => settings.pageWidth, num('pageWidth', 40, 560, 1600), (v) => fa(v)),
+      pageWidthRow(node),
       el('div', { class: 'sp-foot' },
         el('button', { class: 'btn sp-reset', title: tr('popover.saveAsDefaultTip'), onclick: () => {
           updateSettings({ userDefaults: Object.fromEntries(DOC_KEYS.map((k) => [k, settings[k]])) });
@@ -3473,40 +3496,6 @@ function linkedPaths(dt) {
   return out;
 }
 
-/**
- * Image blocks: the editor fixes an image's height once, when it loads, from the page width at that
- * moment. When the page gets narrower later (window, sidebar, split view, a tab opened in the
- * background) the picture was cropped. Keep the height in step with the real width instead.
- */
-function setupImageFit() {
-  const fit = (host) => {
-    const img = host.querySelector(':scope > .image-wrapper img');
-    if (!img || !img.naturalWidth || !img.isConnected) return;
-    const cs = getComputedStyle(host);
-    const hostW = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-    if (hostW <= 0) return; // hidden tab: done when it shows
-    const w = Math.min(img.naturalWidth, hostW);
-    const origin = w * (img.naturalHeight / img.naturalWidth);
-    const o = Number(img.dataset.origin);
-    const h = Number(img.dataset.height);
-    const ratio = o > 0 && h > 0 ? h / o : 1; // a height the user dragged by hand is kept as a ratio
-    const next = origin * ratio;
-    if (Math.abs((parseFloat(img.style.height) || 0) - next) < 0.5) return;
-    img.dataset.origin = origin.toFixed(2);
-    img.dataset.height = next.toFixed(2);
-    img.style.height = `${next.toFixed(2)}px`;
-  };
-  const ro = new ResizeObserver((entries) => { for (const en of entries) fit(en.target); });
-  document.addEventListener('load', (e) => {
-    const img = e.target;
-    if (!(img instanceof HTMLImageElement)) return;
-    const host = img.closest('.milkdown-image-block');
-    if (!host || !img.closest('.image-wrapper')) return;
-    ro.observe(host);
-    requestAnimationFrame(() => fit(host)); // after the editor's own sizing on load
-  }, true);
-}
-
 function setupPaste() {
   document.addEventListener('paste', async (e) => {
     const t = active();
@@ -3589,7 +3578,7 @@ async function persistNow() { await sendSettings(); await saveSession(); }
 export async function start() {
   const disk = await loadSettings();
   // a brand-new install starts in English; the first-run window lets the person switch to Persian
-  if (!disk.langChosen && !disk.logoChosen && !disk.welcomed) settings.uiLang = 'en';
+  if (isNewInstall(disk)) settings.uiLang = 'en';
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
   setLang(settings.uiLang);
   buildLayout();
@@ -3604,7 +3593,7 @@ export async function start() {
   installFieldDirection();
   setupFindInputs();
   setupDnD();
-  setupImageFit();
+  keepImagesFitted();
   setupPaste();
 
   const rd = await api.ready();

@@ -20,7 +20,9 @@ import { languageMenuOpen, openLanguageMenu } from './language-menu.js';
 import { orderFormulas } from './ltr-isolate.js';
 import { renderMermaid } from './mermaid-render.js';
 import { sideFade } from './side-fade.js';
+import { codeNeed } from './smart-width.js';
 import { el, ICON } from './ui.js';
+import { smartTextSize, widen } from './wide-blocks.js';
 
 const LATEX_HELP = 'https://katex.org/docs/supported.html';
 const COPIED_MS = 2000;
@@ -34,6 +36,12 @@ const drawn = new Set<FedoCodeBlock>();
 export const codeBlockAt = (dom: Element): FedoCodeBlock | undefined => blocks.get(dom);
 /** the theme or the document font changed: diagrams carry their colours and sizes inside, so draw them again */
 export function redrawDiagrams(): void { for (const b of drawn) b.redraw(); }
+/** the text size or the page width changed: every block takes the room it needs now, also far from the screen */
+export function fitCodeBlocks(): void {
+  for (const dom of document.querySelectorAll('.milkdown-code-block')) codeBlockAt(dom)?.refit();
+}
+const DIAGRAM_FRAME = 32;
+const FORMULA_FRAME = 28;
 
 const holdFocus = (e: Event): void => { e.preventDefault(); };
 function button(cls: string, icon: string | null, label: string, run: () => void): HTMLButtonElement {
@@ -68,12 +76,15 @@ export class FedoCodeBlock extends CodeMirrorBlock {
   private kind: BlockKind | null = null;
   private drawnFor: string | null = null;
   private lastPicture = '';
+  /** how wide the picture is when nothing limits it */
+  private pictureWidth = 0;
   private drawTimer = 0;
   private drawSeq = 0;
 
   constructor(...args: ConstructorParameters<typeof CodeMirrorBlock>) {
     super(...args);
     blocks.set(this.dom, this);
+    this.fitWidth();
     const base = this.codeMirrorKeymap;
     this.codeMirrorKeymap = () => [...this.ownKeys(), ...base()];
     this.createApp = () => ({
@@ -151,6 +162,7 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     this.dom.classList.toggle('cb-empty', this.empty);
     p.lang.replaceChildren(el('span', { dir: 'ltr' }, this.fullName()), el('span', { class: 'cb-i', html: ICON.chevDown }));
     if (this.drawnKind) this.draw();
+    this.fitWidth();
   }
 
   private changeKind(p: Parts, kind: BlockKind): void {
@@ -159,6 +171,7 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     this.kind = kind;
     this.drawnFor = null;
     this.lastPicture = '';
+    this.pictureWidth = 0;
     p.picture.replaceChildren();
     this.showError(null);
     this.dom.dataset.kind = kind;
@@ -192,6 +205,26 @@ export class FedoCodeBlock extends CodeMirrorBlock {
   }
 
   // ---------- picture ----------
+
+  fitWidth(): void {
+    const size = smartTextSize();
+    if (size === null) { widen(this.dom, 0); return; }
+    const kind = this.kindNow;
+    widen(this.dom, kind === 'code' ? codeNeed(this.source, size) : kind === 'text' ? 0 : this.pictureWidth);
+  }
+
+  refit(): void { this.measurePicture(); this.fitWidth(); }
+
+  private measurePicture(): void {
+    const picture = this.parts?.picture;
+    if (!picture) return;
+    const diagram = picture.querySelector<SVGElement>('svg[id^="nv-mmd-"]');
+    if (diagram) this.pictureWidth = (parseFloat(diagram.style.maxWidth) || 0) + DIAGRAM_FRAME;
+    else if (smartTextSize() !== null) {
+      const parts = [...picture.querySelectorAll<HTMLElement>('.katex-html > .katex-base')];
+      this.pictureWidth = parts.reduce((sum, part) => sum + part.offsetWidth, 0) + FORMULA_FRAME;
+    }
+  }
 
   redraw(): void {
     if (this.kindNow !== 'mermaid') return;
@@ -230,6 +263,7 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     if (this.parts) {
       this.parts.picture.innerHTML = markup;
       orderFormulas(this.parts.picture);
+      this.refit();
     }
     this.dom.classList.remove('cb-stale');
     this.showError(null);
@@ -388,7 +422,7 @@ export class FedoCodeBlock extends CodeMirrorBlock {
 
   override update(node: ProseNode): boolean {
     const known = super.update(node);
-    if (known) this.refresh();
+    if (known) { this.refresh(); this.fitWidth(); }
     return known;
   }
 

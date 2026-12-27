@@ -39,7 +39,7 @@ export type Settings = Omit<typeof DEFAULTS, 'recent' | 'hiddenItems' | 'locked'
   positions: Record<string, { sel: number; scroll: number; source: boolean }>;
   saveMemory: Record<string, SaveMemory>;
   updateBeta: boolean | null;
-  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth'>> | null;
+  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth' | 'smartWidth'>> | null;
   folder: string | null;
   lastColor: { color: string | null; bg: string | null };
   trRecent: string[];

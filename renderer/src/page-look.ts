@@ -1,15 +1,17 @@
 // How the page looks: the theme, the fonts and sizes, and the colours of the native title bar.
-import { redrawDiagrams } from './code-block.js';
+import { fitCodeBlocks, redrawDiagrams } from './code-block.js';
 import { DEFAULT_EN_FONT, docFontStack, fontStack } from './fonts.js';
 import { getLang } from './i18n.js';
 import { fitLatinLabels } from './label-ink.js';
 import { fitMessageInk } from './message-ink.js';
 import type { FontChoice, SettingsHost } from './settings-host.js';
 import { remeasureTables } from './table-columns.js';
+import { pageWidthNow, textSize } from './smart-width.js';
 import { fitTelegramInk } from './telegram-ink.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import type { Settings, Tab } from './types.js';
 import { el } from './ui.js';
+import { setSmartTextSize } from './wide-blocks.js';
 
 const api = window.api;
 
@@ -76,8 +78,9 @@ export function createPageLook(host: PageLookHost): PageLook {
     fitTelegramInk();
     fitMessageInk();
     const root = document.documentElement.style;
-    root.setProperty('--text-size', settings.fontSize + 'px');
-    root.setProperty('--page-width', settings.pageWidth + 'px');
+    root.setProperty('--text-size', textSize(settings) + 'px');
+    root.setProperty('--page-width', pageWidthNow(settings) + 'px');
+    setSmartTextSize(settings.smartWidth ? textSize(settings) : null);
     root.setProperty('--line-height', String(settings.lineHeight));
     root.setProperty('--zoom', String(settings.zoom || 1));
     host.checkNarrow();
@@ -94,9 +97,9 @@ export function createPageLook(host: PageLookHost): PageLook {
     if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
     else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
     void fitLatinLabels();
-    if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
     syncTitleBar();
     host.fitSettingsColors();
+    fitCodeBlocks();
     redrawDiagrams();
     remeasureTables();
   }
