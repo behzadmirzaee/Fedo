@@ -8,7 +8,7 @@ import type { ExportTo } from './export-files.js';
 import { exportLook } from './export-options.js';
 import { markCount, persistMarks } from './fedora.js';
 import { reasonOf } from './file-error.js';
-import { cleanName, memoryKey, othersWith, samePath, suggestedName } from './file-names.js';
+import { memoryKey, othersWith, samePath, suggestedName } from './file-names.js';
 import { t as tr } from './i18n.js';
 import { pictureAddresses, plainAddress } from './local-address.js';
 import { beingWritten } from './outside-changes.js';
@@ -40,7 +40,7 @@ export async function addLastVersion(t: Tab): Promise<void> {
   if (t.dirty || t.md !== t.lastSnap) await api.historyAdd(docKey(t), t.md, 'auto').catch(() => {});
 }
 /** the name the document has, or would have, as a file */
-export const fileNameOf = (t: Tab): string => (!t.path && t.title ? `${cleanName(t.title)}.md` : basename(suggestedName(t)));
+export const fileNameOf = (t: Tab): string => basename(suggestedName(t));
 
 interface SavingParts {
   askSavePath: AskSavePath;
