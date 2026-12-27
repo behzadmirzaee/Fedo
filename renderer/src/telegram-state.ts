@@ -64,6 +64,13 @@ export function fileOf(state: TelegramState, doc: Doc): SyncedFile | undefined {
   return state.files.find((file) => pathKey(file.path) === key);
 }
 
+/** Fedo's copy or its message holds a saved text: without its unsaved changes the document is still there */
+export function savedInTelegram(state: TelegramState, { telegramId, fromTelegram }: Pick<Tab, 'telegramId' | 'fromTelegram'>): boolean {
+  if (telegramId === undefined || !fromTelegram) return false;
+  const file = state.files.find(({ id }) => id === telegramId);
+  return !!file && (file.kept || file.sent);
+}
+
 /** whether saving the document also sends it to Telegram */
 export function isSynced(state: TelegramState, doc: Doc): boolean {
   return fileOf(state, doc)?.on ?? doc.syncOnSave ?? state.scope === 'all';

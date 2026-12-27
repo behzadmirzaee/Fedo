@@ -33,6 +33,12 @@ async function addSavedVersion(t: Tab, key: string, content: string, byItself: b
   t.lastSnap = content;
   t.lastSnapTime = Date.now();
 }
+/** the last version of a document that is about to close; for one that was never saved, its draft is enough */
+export async function addLastVersion(t: Tab): Promise<void> {
+  if (!t.path && !(t.fromTelegram && t.md.trim())) return;
+  // `lastSnap` starts as the text a tab opened with, and a draft may bring one that never became a version
+  if (t.dirty || t.md !== t.lastSnap) await api.historyAdd(docKey(t), t.md, 'auto').catch(() => {});
+}
 /** the name the document has, or would have, as a file */
 export const fileNameOf = (t: Tab): string => (!t.path && t.title ? `${cleanName(t.title)}.md` : basename(suggestedName(t)));
 
