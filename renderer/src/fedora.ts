@@ -31,6 +31,7 @@ import { isInCell } from './line-breaks.js';
 import { docKey } from './drafts.js';
 import { askForMore, wholeWords, withMore } from './cut-answer.js';
 import type { AiMessage, AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
+import type { Tab } from './types.js';
 import { MAX_BAR, descOf, isSkill, promptIcon } from './fedora-prompts.js';
 import { t as tr, getLang, langDir } from './i18n.js';
 import FEDORA_FACE from './chars/fedora-face.webp?url';
@@ -529,8 +530,9 @@ const editedSince = (t, m) => currentText(t, m) !== String(m.afterText || '').tr
 
 /** what is stored for a file (positions are found again by text when it opens) */
 const storable = (m) => ({ id: m.id, time: m.time, cmd: m.cmd, scope: m.scope, inline: m.inline, beforeMd: m.beforeMd, afterMd: m.afterMd, beforeText: m.beforeText, afterText: m.afterText, hist: m.hist || null });
-export function persistMarks(t) {
+export function persistMarks(t: Tab) {
   if (!t) return;
+  t.marksStored = markCount(t);
   C.api.aiMarksSave(docKey(t), marksOf(t).map(storable)).catch(() => {});
 }
 /** a version of the document as it stands, unless there is nothing in it yet */
@@ -551,7 +553,7 @@ export async function loadMarks(t) {
     if (r) found.push({ ...m, ...r });
   }
   view.dispatch(view.state.tr.setMeta(markKey, { set: found }).setMeta('addToHistory', false));
-  if (found.length !== list.length) persistMarks(t);
+  if (found.length !== list.length) persistMarks(t); else t.marksStored = found.length;
   C.marksChanged(t);
 }
 function locate(doc, m) {
@@ -1395,10 +1397,10 @@ function clearMarks(t) {
 }
 export const markCount = (t) => marksOf(t).length;
 /** a mark whose text was deleted disappears; keep the stored list and the status chip in step */
-export function noteDocChange(t) {
+export function noteDocChange(t: Tab) {
   if (!t || !t.crepe) return;
-  const n = marksOf(t).length;
-  if (n !== t._fdCount) { t._fdCount = n; persistMarks(t); C.marksChanged(t); }
+  // without a count they were not read yet, and an empty list would erase them
+  if (markCount(t) !== (t.marksStored ?? 0)) { persistMarks(t); C.marksChanged(t); }
 }
 
 // ---------- tab name suggestions: only when asked, from the rename field ----------
