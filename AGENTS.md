@@ -86,3 +86,5 @@ becomes clean, add it; never remove one.
 
 Conventional Commits (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`). Commit `package-lock.json` with
 dependency changes. A new `version` in `package.json` pushed to `main` publishes a release.
+Work is tried out in betas first: `3.8.0-beta.1`, `3.8.0-beta.2`, … are published as pre-releases, for those who
+turned beta versions on. `3.8.0` follows once they are fine, and goes to everyone.

@@ -12,6 +12,8 @@ import type { DraftOpening } from './open-drafts.js';
 import { fileNameOf } from './save-document.js';
 import { backNote, shelvedDocs } from './shelf.js';
 import type { Shelved } from './shelf.js';
+import { tabOfTelegram, telegramState } from './telegram.js';
+import { readFromTelegram } from './telegram-open.js';
 import { toast, undoAction } from './toast.js';
 import type { Tab } from './types.js';
 import { ICON, basename, fa, nameOnly } from './ui.js';
@@ -111,11 +113,23 @@ export function createClosedDocuments(host: DocumentHost, { openPath, openDraft,
   async function openClosedTab(c: ClosedTab): Promise<Tab | null> {
     if (c.draft) return unshelve(c.draft);
     if (c.path) return openPath(c.path);
+    const kept = c.telegramId && c.fromTelegram ? await openKept(c.telegramId) : null;
+    if (kept) return kept;
     const t = await host.newTab({ content: c.content ?? '', title: c.title ?? null });
     if (c.telegramId) host.linkToTelegram(t, c.telegramId, !!c.fromTelegram, !!c.lightImages);
     if (!c.fromTelegram) t.baseline = '';
     host.contentChanged(t, t.md);
     return t;
+  }
+  /** The document as it was saved last, whichever tab or window did that; null when Fedo has no copy of it. */
+  async function openKept(id: string): Promise<Tab | null> {
+    const open = tabOfTelegram(host.tabs(), id);
+    if (open) { host.activateTab(open.id); return open; }
+    const file = telegramState().files.find((x) => x.id === id);
+    if (!file) return null;
+    if (!file.draft && (await api.stat(file.path)).exists) return openPath(file.path);
+    const text = file.kept ? await readFromTelegram(id) : null;
+    return text && !('error' in text) ? host.openFetched(file, text) : null;
   }
   /** a closed tab comes back where it was: its place, its group and its view */
   async function reopenTab(raw: unknown): Promise<void> {

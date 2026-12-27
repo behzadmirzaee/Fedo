@@ -2,6 +2,7 @@
 #  - push to main with a new "version" in package.json: if no release with that
 #    version exists yet, one is built and published (the tag vX.Y.Z is created too);
 #  - push a tag such as v2.4.0.
+# A version such as 3.8.0-beta.1 becomes a pre-release: only those who turned beta versions on get it.
 # The Windows installer and latest.yml (read by the app's updater) are attached.
 # Nothing is published before the checks and tests of check.yml have passed.
 name: Release
@@ -19,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       new: ${{ steps.ver.outputs.new }}
+      beta: ${{ steps.ver.outputs.beta }}
     steps:
       - uses: actions/checkout@v4
       - name: Is this version new?
@@ -29,6 +31,7 @@ jobs:
         run: |
           v=$(node -p "require('./package.json').version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" == *-* ]]; then echo "beta=true" >> "$GITHUB_OUTPUT"; else echo "beta=false" >> "$GITHUB_OUTPUT"; fi
           if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release v$v already exists, nothing to do."; echo "new=false" >> "$GITHUB_OUTPUT"
           else
@@ -41,7 +44,7 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   windows:
-    needs: check
+    needs: [version, check]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,4 +56,5 @@ jobs:
       - run: npm run release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_PRE_RELEASE: ${{ needs.version.outputs.beta }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

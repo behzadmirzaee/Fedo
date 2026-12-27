@@ -16,6 +16,7 @@ const MAX_BYTES = 50 * 1024 * 1024;
  * @typedef {{
  *   path: string,
  *   name?: string,
+ *   version?: string,
  *   on?: boolean,
  *   pending?: number,
  *   to?: string,
@@ -29,7 +30,8 @@ const MAX_BYTES = 50 * 1024 * 1024;
  *   skipped?: import('./bundle').SkippedImage[],
  *   error?: 'big' | 'missing' | 'bad' | null,
  * }} SyncedFile  `to` is the bot and chat the message was sent to; `pending` counts the saves not sent yet;
- *   `name` is there only while the document has no file of its own: `path` is then its draft, or Fedo's copy of it
+ *   `name` is there only while the document has no file of its own: `path` is then its draft, or Fedo's copy of it;
+ *   `version` stands for the text of that copy
  *
  * @typedef {{
  *   files: Record<string, SyncedFile>,

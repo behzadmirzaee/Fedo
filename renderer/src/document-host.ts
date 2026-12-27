@@ -1,5 +1,6 @@
 // What opening, saving and exporting need from the rest of the app.
 import type { GroupId } from './ids.js';
+import type { FetchedText, TelegramDoc } from './telegram-open.js';
 import type { NewTabOptions, Settings, SplitState, Tab, TabGroup } from './types.js';
 
 export interface DocumentHost {
@@ -45,8 +46,10 @@ export interface DocumentHost {
   bringChangesBack: (t: Tab) => Promise<void>;
   /** keeps the title and the direction of a document without a file */
   saveTabMeta: (t: Tab) => void;
-  /** the document is in Telegram under this id; `fetched`: it was opened from there */
-  linkToTelegram: (t: Tab, id: string, fetched: boolean, light?: boolean) => void;
+  /** the document is in Telegram under this id; `fetched`: it was opened from there; `version`: of Fedo's copy, when read from it */
+  linkToTelegram: (t: Tab, id: string, fetched: boolean, light?: boolean, version?: string) => void;
+  /** opens a document whose only copy is in Telegram, with its text */
+  openFetched: (doc: Pick<TelegramDoc, 'id' | 'name'>, text: FetchedText) => Promise<Tab | null>;
   saveSession: () => void;
   saveSessionSoon: () => void;
   addRecent: (path: string) => void;
