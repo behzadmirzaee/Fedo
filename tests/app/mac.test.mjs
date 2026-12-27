@@ -12,7 +12,7 @@ const choose = (fedo, label) => fedo.app.evaluate(({ Menu }, name) => {
 
 const copied = async (fedo) => (await fedo.app.evaluate(({ clipboard }) => clipboard.readText())).trim();
 
-const onMac = (name, options, run) => test(name, only, async () => {
+const onMac = (name, { skip, ...options }, run) => test(name, { skip: only.skip || skip }, async () => {
   const fedo = await Fedo.start(options);
   try {
     await run(fedo);
@@ -106,7 +106,8 @@ onMac('Persian is typed with the Persian keyboard, and the shortcuts work with i
   } finally { selectKeyboard('com.apple.keylayout.US'); }
 });
 
-onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'] }, async (fedo) => {
+const NO_PANEL = process.arch !== 'arm64' && 'the Intel Macs of GitHub show this window in no app, TextEdit neither';
+onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'], skip: NO_PANEL }, async (fedo) => {
   const panel = fedo.app.evaluate(({ BrowserWindow }) => new Promise((shown) => {
     BrowserWindow.getAllWindows()[0].once('sheet-begin', () => { shown(true); });
   }));
