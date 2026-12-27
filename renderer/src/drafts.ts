@@ -5,7 +5,7 @@ import type { Tab } from './types.js';
 const DraftAbout = z.object({
   /** the file these changes belong to; none for a document that has no file yet */
   path: z.optional(z.string()),
-  /** `fingerprint` of that file as it was when the changes were made */
+  /** `fingerprint` of that file as it was when the changes were made; in Telegram alone, the version of Fedo's copy */
   base: z.optional(z.string()),
   /** in Telegram: its id in the main process's list */
   telegram: z.optional(z.string()),
@@ -50,7 +50,7 @@ export function docKey(tab: Pick<Tab, 'path' | 'draftId' | 'telegramId' | 'fromT
   return tab.fromTelegram && tab.telegramId !== undefined ? `telegram:${tab.telegramId}` : `draft:${tab.draftId ?? 'none'}`;
 }
 
-type Unsaved = Pick<Tab, 'path' | 'dirty' | 'diskContent' | 'telegramId' | 'fromTelegram' | 'lightImages'>;
+type Unsaved = Pick<Tab, 'path' | 'dirty' | 'diskContent' | 'telegramId' | 'fromTelegram' | 'lightImages' | 'keptVersion'>;
 
 /** whether closing Fedo now would lose `text` */
 export function needsDraft(tab: Unsaved, text: string): boolean {
@@ -60,5 +60,5 @@ export function needsDraft(tab: Unsaved, text: string): boolean {
 
 export function draftAbout(tab: Unsaved): DraftAbout {
   if (tab.path) return { path: tab.path, base: fingerprint(tab.diskContent) };
-  return tab.telegramId === undefined ? {} : { telegram: tab.telegramId, fetched: !!tab.fromTelegram, light: !!tab.lightImages, clean: !tab.dirty };
+  return tab.telegramId === undefined ? {} : { telegram: tab.telegramId, fetched: !!tab.fromTelegram, light: !!tab.lightImages, base: tab.keptVersion, clean: !tab.dirty };
 }

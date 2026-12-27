@@ -85,16 +85,26 @@ export const livesInTelegram = (tab: Tab): boolean => tab.path === null && !!tab
 /** the person put it there without a file here, so there is nothing to remind them of */
 export const keptInTelegram = (tab: Tab): boolean => !!fileOf(state, tab)?.kept;
 
+/** the version of Fedo's copy of a document saved in Telegram alone: null when not known, undefined when there is no copy */
+export function copyVersion(tab: Tab): string | null | undefined {
+  const file = tab.path === null && tab.fromTelegram ? fileOf(state, tab) : undefined;
+  return file?.kept ? file.version : undefined;
+}
+
 /**
  * Hands the document's text to main, which keeps a copy of its own and sends it.
+ * @returns false when nothing was written: another tab or window saved a text this one has not seen
  * @param soon part of a run of automatic saves: they may be gathered into one upload
  */
-export async function keepInTelegram(tab: Tab, name: string, content: string, soon: boolean): Promise<void> {
-  const answer = await api.tgKeep(name, content, tab.telegramId, soon);
+export async function keepInTelegram(tab: Tab, name: string, content: string, soon: boolean): Promise<boolean> {
+  const answer = await api.tgKeep(name, content, tab.telegramId, soon, tab.keptVersion);
+  if ('changed' in answer) return false;
   tab.telegramId = answer.id;
   tab.fromTelegram = true;
+  tab.keptVersion = answer.version;
   delete tab.syncOnSave;
   receive(answer.state);
+  return true;
 }
 /** where the document stands once it is no longer on its way */
 export function whenSettled(tab: Tab): Promise<SyncMark | null> {
@@ -134,6 +144,7 @@ async function followFile(tab: Tab, path: string, oldPath: string | null, wanted
     delete tab.telegramId;
     delete tab.fromTelegram;
     delete tab.lightImages;
+    delete tab.keptVersion;
     delete tab.syncOnSave;
     await api.tgAdopt(id, path);
     return;

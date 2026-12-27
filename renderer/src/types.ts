@@ -97,6 +97,8 @@ export interface Tab {
   telegramId?: string;
   /** it was opened from there or saved nowhere else: until it gets a file, saving it means updating its message */
   fromTelegram?: boolean;
+  /** the version of Fedo's own copy that this tab last read or wrote */
+  keptVersion?: string;
   /** the save to Telegram in progress, or the last one */
   keeping?: Promise<void>;
   /** some of its pictures are the smaller copies Telegram had */

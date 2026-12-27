@@ -73,6 +73,7 @@ import { createExports } from './export-files.js';
 import { createOpening } from './open-document.js';
 import { maySurelyOpen, openOutside } from './open-outside.js';
 import { createOutsideChanges } from './outside-changes.js';
+import { createKeptCopies } from './kept-copy.js';
 import { createSaving, fileNameOf, timeForVersion } from './save-document.js';
 import { createSaveWindow } from './save-window.js';
 import { fitMessageInk } from './message-ink.js';
@@ -88,8 +89,8 @@ import { updateWaits, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
 import type { FontChoice } from './settings-host.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
-import { fetchedNote, openTelegramList } from './telegram-open.js';
-import type { TelegramDoc } from './telegram-open.js';
+import { fetchedNote, openTelegramList, readFromTelegram } from './telegram-open.js';
+import type { FetchedText, TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, fingerprint, needsDraft, parseDraftAbout } from './drafts.js';
 import { parseClosedTab, reopenMenuItem, setClosedState } from './closed-tabs.js';
 import type { ClosedTab } from './closed-tabs.js';
@@ -1749,11 +1750,23 @@ function closedTabOf(t: Tab, kept: boolean): ClosedTab {
 async function openClosedTab(c: ClosedTab): Promise<Tab | null> {
   if (c.draft) return unshelve(c.draft);
   if (c.path) return openPath(c.path);
+  const kept = c.telegramId && c.fromTelegram ? await openKept(c.telegramId) : null;
+  if (kept) return kept;
   const t = await newTab({ content: c.content ?? '', title: c.title ?? null });
   if (c.telegramId) linkToTelegram(t, c.telegramId, !!c.fromTelegram, !!c.lightImages);
   if (!c.fromTelegram) t.baseline = '';
   contentChanged(t, t.md);
   return t;
+}
+/** The document as it was saved last, whichever tab or window did that; null when Fedo has no copy of it. */
+async function openKept(id: string): Promise<Tab | null> {
+  const open = tabOfTelegram(id);
+  if (open) { activateTab(open.id); return open; }
+  const file = telegramState().files.find((x) => x.id === id);
+  if (!file) return null;
+  if (!file.draft && (await api.stat(file.path)).exists) return openPath(file.path);
+  const text = file.kept ? await readFromTelegram(id) : null;
+  return text && !('error' in text) ? openFetched(file, text) : null;
 }
 /** a closed tab comes back where it was: its place, its group and its view */
 async function reopenTab(raw: unknown): Promise<void> {
@@ -2150,7 +2163,7 @@ function tabPayload(t) {
   catchUp(t);
   const content = textOf(t);
   const g = t.groupId ? groups.get(t.groupId) : null;
-  return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null, telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages, syncOnSave: t.syncOnSave, own: t.path ? null : t.draftId };
+  return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null, telegramId: t.telegramId, fromTelegram: !!t.fromTelegram, lightImages: !!t.lightImages, keptVersion: t.keptVersion, syncOnSave: t.syncOnSave, own: t.path ? null : t.draftId };
 }
 async function detachTabs(list, alwaysOnTop, at?) {
   if (!list.length) return;
@@ -2174,6 +2187,18 @@ async function sendTabsToMain(list) {
   for (const t of list) await closeTab(t, { moved: true });
   if (!tabs.length || (tabs.length === 1 && !tabs[0].path && !tabs[0].md.trim())) api.closeNow();
 }
+/** This window shows the document as well: it goes on in that tab, unless both have changes of their own. */
+function joinOpenTab(p: ReturnType<typeof tabPayload> & { draft?: DraftId }): Tab | undefined {
+  const t = tabOfTelegram(p.telegramId);
+  if (!t) return undefined;
+  catchUp(t);
+  if (t.dirty && p.dirty && textOf(t) !== p.content) return undefined;
+  if (p.dirty && !t.dirty) t.keptVersion = p.keptVersion;
+  const handedOver = p.draft ?? p.own;
+  if (handedOver && handedOver !== t.draftId) void api.draftDelete(handedOver);
+  activateTab(t.id);
+  return t;
+}
 /** tabs handed over by another window; `at` (window coordinates) is where they were dropped on the tab bar */
 async function receiveTabs(payloads, at?) {
   const gmap = new Map();
@@ -2183,14 +2208,15 @@ async function receiveTabs(payloads, at?) {
   for (const p of payloads || []) {
     let t;
     if (p.path) t = await openPath(p.path);
+    else if (p.telegramId) t = joinOpenTab(p);
     if (t && p.draft && t.dirty && p.content !== t.md) t = null; // this window has its own changes to the same file
     if (t) {
       if (p.dirty && p.content !== t.md) setContent(t, p.content);
-      if (p.draft && t.dirty) t.draftId = p.draft;
+      if (p.path && p.draft && t.dirty) t.draftId = p.draft;
     } else {
       t = await newTab({ content: p.content, title: p.title || (p.path ? nameOnly(p.path) : null), align: p.align, draftId: p.draft ?? p.own });
       if (p.syncOnSave != null) t.syncOnSave = p.syncOnSave;
-      if (p.telegramId) linkToTelegram(t, p.telegramId, p.fromTelegram, p.lightImages);
+      if (p.telegramId) linkToTelegram(t, p.telegramId, p.fromTelegram, p.lightImages, p.keptVersion);
       if (!p.telegramId || p.dirty) t.baseline = '';
       t.dirty = t.md !== t.baseline;
       contentChanged(t, t.md);
@@ -2217,6 +2243,7 @@ async function receiveTabs(payloads, at?) {
   }
   renderTabs();
   const left = (payloads || []).filter((p) => p.draft).length;
+  void followCopies();
   if (left) { saveSession(); toast(tr('toast.unsavedMoved', { n: fa(left) }), 'info', { icon: ICON.window }); }
 }
 // ---------- always on top ----------
@@ -2267,8 +2294,9 @@ const documentHost: DocumentHost = {
   refreshHistory: () => { if (historyPanel.visible()) historyPanel.refresh(); },
 };
 const { onExternalChange, tookFromDisk, askMineOrDisk } = createOutsideChanges(documentHost);
+const { tookFromCopy, followCopies } = createKeptCopies(documentHost, fileNameOf);
 const { openPath, openDialog } = createOpening(documentHost);
-const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk });
+const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk, tookFromCopy });
 let appInfo: FedoAppInfo | null = null;
 
 function setContent(t, md, { asSaved = false } = {}) {
@@ -3628,25 +3656,28 @@ function openFromTelegram() {
     tabFor: (doc) => tabs.find((t) => samePath(t.path, doc.path) || t.telegramId === doc.id),
     show: (t) => activateTab(t.id),
     openFile: (p) => { void openPath(p); },
-    openFetched: (doc, content, light) => { void openFetched(doc, content, light); },
+    openFetched: (doc, text) => { void openFetched(doc, text); },
     closed: () => { const t = active(); if (t) focusEditor(t); },
   });
 }
 /** a document whose only copy is in Telegram: it stays linked to its message, and is saved here like a new one */
-async function openFetched(doc: TelegramDoc, content: string, light: boolean) {
+async function openFetched(doc: Pick<TelegramDoc, 'id' | 'name'>, { content, light, version }: FetchedText): Promise<Tab | null> {
   const left = (await shelvedDocs()).find((x) => x.telegramId === doc.id);
-  if (left) { await unshelve(left.id); return; }
+  if (left) return unshelve(left.id);
   const cur = active();
   const reuse = cur && !cur.path && !cur.dirty && !cur.telegramId && !cur.md.trim() ? cur : null;
   const t = await newTab({ content, title: nameOnly(doc.name) });
-  linkToTelegram(t, doc.id, true, light);
+  linkToTelegram(t, doc.id, true, light, version);
   void loadMarks(t);
   saveTabMeta(t);
   scheduleDraft(t);
   if (reuse) await closeTab(reuse);
+  return t;
 }
-function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false) {
+const tabOfTelegram = (id: string): Tab | undefined => tabs.find((t) => t.telegramId === id);
+function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, version?: string) {
   t.telegramId = id;
+  t.keptVersion = version;
   t.fromTelegram = fetched;
   t.lightImages = light;
   if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
@@ -3678,6 +3709,7 @@ function onTelegramState() {
   paintTabMarks();
   markCrowding();
   repaintSyncCard?.();
+  if (booted) void followCopies();
 }
 
 /** file name with the letters that matched the query emphasised */
@@ -4195,15 +4227,26 @@ async function openDraft(draft: FedoDraft, group: GroupId | null = null): Promis
     if (t && !t.dirty) { applyDraft(t, draft); return t; }
   }
   if (!draft.content.trim()) { void api.draftDelete(draft.id); return null; }
+  const shown = about.telegram ? tabOfTelegram(about.telegram) : undefined;
+  if (shown && (about.clean || !shown.dirty)) { bringDraftInto(shown, draft); return shown; }
   const meta = settings.draftMeta?.[draft.id];
   // the file is gone: its text lives on as a new document with the same name
   const t = await newTab({ content: draft.content, draftId: draft.id, activate: false, align: meta?.align ?? about.align, title: meta?.title || about.title || (about.path ? nameOnly(about.path) : null), group });
-  if (about.telegram) linkToTelegram(t, about.telegram, !!about.fetched, !!about.light);
+  if (about.telegram) linkToTelegram(t, about.telegram, !!about.fetched, !!about.light, about.base);
   if (!about.clean) { t.baseline = ''; t.dirty = true; renderTabs(); }
   if (about.path) scheduleDraft(t);
   saveTabMeta(t);
   void loadMarks(t);
   return t;
+}
+/** the same for a document in Telegram alone that is open already */
+function bringDraftInto(t: Tab, draft: FedoDraft): void {
+  const { clean, base } = parseDraftAbout(draft.about);
+  if (clean) { if (draft.id !== t.draftId) void api.draftDelete(draft.id); return; }
+  if (draft.id !== t.draftId) dropDraft(t);
+  t.draftId = draft.id;
+  t.keptVersion = base;
+  setContent(t, draft.content);
 }
 /** puts the changes kept in a draft into the tab of the file they belong to */
 function applyDraft(t: Tab, draft: FedoDraft): void {
@@ -4541,6 +4584,7 @@ async function askChangedOutside() {
     if (tabs.includes(t) && t.dirty) { activateTab(t.id); await askMineOrDisk(t); }
   }
   changedOutside.clear();
+  await followCopies();
 }
 /** the drafts of documents that were still open */
 const openDrafts = async (): Promise<FedoDraft[]> => (await api.draftList()).filter((draft) => !parseDraftAbout(draft.about).closed);

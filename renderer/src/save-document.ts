@@ -15,6 +15,7 @@ import { beingWritten } from './outside-changes.js';
 import type { OutsideChanges } from './outside-changes.js';
 import { announceFiles, announceSave } from './save-notes.js';
 import type { AskSavePath } from './save-window.js';
+import type { KeptCopies } from './kept-copy.js';
 import { SEND_ICON, keepInTelegram, livesInTelegram, reportSaved, tabSynced, telegramConnected, telegramState, whenSettled } from './telegram.js';
 import { inFormOf } from './text-form.js';
 import { retryAction, toast } from './toast.js';
@@ -38,6 +39,7 @@ interface SavingParts {
   askSavePath: AskSavePath;
   exportTo: ExportTo;
   tookFromDisk: OutsideChanges['tookFromDisk'];
+  tookFromCopy: KeptCopies['tookFromCopy'];
 }
 export interface Saving {
   /** false when the document was not saved */
@@ -46,7 +48,7 @@ export interface Saving {
   saveToTelegram(t: Tab, how: 'first' | 'quietly' | 'automatically'): Promise<boolean>;
 }
 
-export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFromDisk }: SavingParts): Saving {
+export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFromDisk, tookFromCopy }: SavingParts): Saving {
   async function save(t: Tab | undefined = host.active(), as = false, silent = false): Promise<boolean> {
     if (!t) return false;
     let p = t.path;
@@ -67,6 +69,8 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     }
     const oldPath = t.path;
     const oldKey = docKey(t);
+    // its file takes the place of Fedo's copy, so a text saved in another window comes in first
+    if (!oldPath && t.fromTelegram) await tookFromCopy(t);
     host.catchUp(t);
     const docWritten = docOf(t);
     const written = textOf(t);
@@ -130,20 +134,30 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
    * @param how the first time says so in a toast; after that the status bar is enough, as for files
    */
   function saveToTelegram(t: Tab, how: 'first' | 'quietly' | 'automatically'): Promise<boolean> {
-    const run = keepAndSend(t, how);
+    // one after the other: a second save must know the version the first one made
+    const run = (t.keeping ?? Promise.resolve()).then(() => keepAndSend(t, how));
     t.keeping = run.then(() => {}, () => {});
     return run;
   }
   async function keepAndSend(t: Tab, how: 'first' | 'quietly' | 'automatically'): Promise<boolean> {
+    if (how === 'automatically' && !t.dirty) return true;
     host.catchUp(t);
     const content = textOf(t);
     const oldKey = docKey(t);
     if (!content.trim()) { toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON }); return false; }
+    const seen = t.keptVersion;
+    beingWritten.add(t);
     try {
-      await keepInTelegram(t, fileNameOf(t), content, how === 'automatically');
+      if (!await keepInTelegram(t, fileNameOf(t), content, how === 'automatically')) {
+        if (await tookFromCopy(t)) return true;
+        if (t.keptVersion === seen) throw new Error(tr('dialog.external.titleWindow', { name: fileNameOf(t) }));
+        return await keepAndSend(t, how);
+      }
     } catch (e) {
       toast(tr('toast.saveFailed'), 'err', { sub: reasonOf(e), actions: [retryAction(() => save(t))] });
       return false;
+    } finally {
+      beingWritten.delete(t);
     }
     t.baseline = content;
     t.dirty = textOf(t) !== content;

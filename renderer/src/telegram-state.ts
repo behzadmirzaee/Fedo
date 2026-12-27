@@ -10,6 +10,8 @@ const SyncedFile = z.object({
   draft: z.boolean(),
   /** saved in Telegram alone, by choice: `path` is Fedo's own copy */
   kept: z.boolean(),
+  /** stands for the text of that copy; null when it was saved by an older Fedo */
+  version: z.nullable(z.string()),
   /** the person's own choice for this document; null follows the scope */
   on: z.nullable(z.boolean()),
   pending: z.boolean(),
