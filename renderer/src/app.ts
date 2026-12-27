@@ -74,7 +74,7 @@ import { createDraftOpening } from './open-drafts.js';
 import { maySurelyOpen, openOutside } from './open-outside.js';
 import { createOutsideChanges } from './outside-changes.js';
 import { createKeptCopies } from './kept-copy.js';
-import { createSaving, fileNameOf, timeForVersion } from './save-document.js';
+import { addLastVersion, createSaving, fileNameOf, timeForVersion } from './save-document.js';
 import { createSaveWindow } from './save-window.js';
 import { createSession } from './session.js';
 import { undo } from '@milkdown/kit/prose/history';
@@ -94,7 +94,7 @@ import { fetchedNote, openTelegramList } from './telegram-open.js';
 import type { FetchedText, TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, needsDraft } from './drafts.js';
 import { reopenMenuItem, setClosedState } from './closed-tabs.js';
-import { dropButton, shelvedDocs, unsavedChip } from './shelf.js';
+import { dropButton, dropLabel, shelvedDocs, unsavedChip } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { keepScrollAnchors } from './scroll-anchor.js';
 import { inkOf } from './label-ink.js';
@@ -1602,7 +1602,7 @@ async function letGo(t: Tab, { moved = false, keepDraft = false, quiet = false }
   else if (kept) { clearTimeout(t.draftTimer); dropTabMeta(t.draftId); }
   else dropDraft(t);
   // a last snapshot so nothing typed is ever lost
-  if (t.path && t.md !== t.lastSnap) api.historyAdd(t.path, t.md, 'auto').catch(() => {});
+  void addLastVersion(t);
   const closed = !moved && (t.path || t.md.trim()) ? closedTabOf(t, kept) : null;
   const before = sessionState();
   const i = tabs.indexOf(t);
@@ -2247,7 +2247,7 @@ const recentActions: RecentActions = {
   menu: (r, e) => showMenu([
     { label: tr('common.open'), disabled: !r.exists && !r.left, run: () => openShown(r) },
     r.path ? { label: tr('file.showInFolder'), disabled: !r.exists, run: () => api.reveal(r.path) } : null,
-    r.left ? { label: tr(r.path ? 'recent.dropChanges' : 'recent.dropDoc'), run: () => dropShelved(r.left) } : null,
+    r.left ? { label: dropLabel(r.left), run: () => dropShelved(r.left) } : null,
     r.path ? { label: tr('sidebar.removeFromList'), run: () => removeRecent(r.path) } : null,
   ], e.clientX, e.clientY),
 };
@@ -4210,7 +4210,7 @@ async function closeWindow() {
     if (r === 'save') for (const t of dirty) if (!(await save(t))) return;
   }
   for (const t of tabs) rememberPos(t);
-  for (const t of tabs) if (t.path && t.md !== t.lastSnap) await api.historyAdd(t.path, t.md, 'auto').catch(() => {});
+  for (const t of tabs) await addLastVersion(t);
   await persistNow();
   const unsaved = tabs.filter((t) => t.draftId && needsDraft(t, textOf(t)));
   if (unsaved.length) await api.leaveTabs(unsaved.map((t) => ({ ...tabPayload(t), draft: t.draftId })));

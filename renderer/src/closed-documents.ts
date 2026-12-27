@@ -10,7 +10,7 @@ import type { DraftId } from './ids.js';
 import type { Opening } from './open-document.js';
 import type { DraftOpening } from './open-drafts.js';
 import { fileNameOf } from './save-document.js';
-import { backNote, shelvedDocs } from './shelf.js';
+import { backNote, hasSavedText, shelvedDocs } from './shelf.js';
 import type { Shelved } from './shelf.js';
 import { tabOfTelegram, telegramState } from './telegram.js';
 import { readFromTelegram } from './telegram-open.js';
@@ -48,7 +48,7 @@ export function createClosedDocuments(host: DocumentHost, { openPath, openDraft,
     const days = fa(30);
     const ids = list.map((t) => t.draftId);
     const text = list.length > 1 ? tr('toast.closedMany', { n: fa(list.length) }) : tr('toast.closed', { name: first.path ? basename(first.path) : nameOnly(fileNameOf(first)) });
-    const sub = tr(list.length > 1 ? 'toast.keptMany' : first.path ? 'toast.keptChanges' : 'toast.keptRecent', { days });
+    const sub = tr(list.length > 1 ? 'toast.keptMany' : hasSavedText(first) ? 'toast.keptChanges' : 'toast.keptRecent', { days });
     const bringBack = async (): Promise<void> => { for (const id of ids) await unshelve(id); };
     closedToast = toast(text, 'neutral', { sub, icon: ICON.history, actions: [undoAction(bringBack, ['Ctrl', 'Shift', 'T'])] });
   }
@@ -97,7 +97,7 @@ export function createClosedDocuments(host: DocumentHost, { openPath, openDraft,
     await api.draftDelete(doc.id);
     void host.renderRecent();
     if (!draft) return;
-    toast(tr(doc.path ? 'toast.changesDropped' : 'toast.docDropped', { name: doc.name }), 'neutral', { icon: ICON.trash, actions: [undoAction(async () => {
+    toast(tr(hasSavedText(doc) ? 'toast.changesDropped' : 'toast.docDropped', { name: doc.name }), 'neutral', { icon: ICON.trash, actions: [undoAction(async () => {
       await api.draftSave(doc.id, draft.content, draft.about);
       void host.renderRecent();
     })] });
