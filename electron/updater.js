@@ -62,8 +62,9 @@ function retryLater() {
   failures += 1;
 }
 
+// an update that is ready stays ready until it is installed; a version that came out since is found after the restart
 async function check() {
-  if (['checking', 'downloading'].includes(state.status)) return state;
+  if (['checking', 'downloading', 'downloaded'].includes(state.status)) return state;
   clearTimeout(retryTimer);
   set({ status: 'checking', error: null, manual: !installed() });
   try {

@@ -1,21 +1,32 @@
 // When Fedo looks for a new version. Electron and GitHub are stand-ins; the portable way of checking needs no installer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const MINUTE = 60_000;
 const calls = {};
 const states = [];
 const electron = {
   app: { getVersion: () => '3.8.0-beta.1', isPackaged: true },
-  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (_channel, state) => states.push(state) } }] },
+  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, removeAllListeners() {}, webContents: { send: (_channel, state) => states.push(state) } }] },
   ipcMain: { handle: (name, run) => { calls[name] = run; } },
   shell: {},
 };
+/** electron-updater, which Fedo loads at the first check of an installed app */
+const autoUpdater = Object.assign(new EventEmitter(), {
+  checks: 0,
+  async checkForUpdates() { this.checks += 1; this.emit('checking-for-update'); this.emit('update-available', { version: '3.9.0' }); },
+  async downloadUpdate() { this.emit('update-downloaded', { version: '3.9.0' }); },
+  quitAndInstall() {},
+});
+const standIns = { electron, 'electron-updater': { autoUpdater } };
 const load = Module._load;
-Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
+Module._load = (name, ...rest) => standIns[name] ?? load(name, ...rest);
 createRequire(import.meta.url)('../../electron/updater.js');
-Module._load = load;
 
 const settled = () => new Promise((done) => { setImmediate(done); });
 
@@ -39,4 +50,34 @@ test('a check that failed at the start is tried again soon, not hours later', as
   assert.equal(states.at(-1).version, '3.8.0-beta.2');
   await pass(60 * MINUTE);
   assert.equal(fetched.mock.callCount(), 3);
+});
+
+/** Fedo as its Windows installer leaves it: the uninstaller stands next to the app */
+function asInstalled(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'fedo-installed-'));
+  writeFileSync(join(dir, 'Uninstall Fedo.exe'), '');
+  const { platform, execPath } = process;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  process.execPath = join(dir, 'Fedo.exe');
+  t.after(() => {
+    Object.defineProperty(process, 'platform', { value: platform });
+    process.execPath = execPath;
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
+
+test('an update that is ready to install stays ready when the next check comes (#208)', async (t) => {
+  asInstalled(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  calls['update:config'](null, { auto: true });
+  await calls['update:check']();
+  await calls['update:download']();
+  assert.equal(states.at(-1).status, 'downloaded');
+
+  const checks = autoUpdater.checks;
+  t.mock.timers.tick(6 * 60 * MINUTE);
+  await settled();
+  assert.equal(states.at(-1).status, 'downloaded');
+  assert.equal(autoUpdater.checks, checks);
+  assert.equal(calls['update:install'](), true);
 });
