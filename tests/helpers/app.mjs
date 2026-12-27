@@ -1,6 +1,6 @@
 // Runs the built app (`npm run build` first) with its own empty profile and folder. With FEDO_APP, the path of an
 // installed Fedo's own program, that one is run instead.
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,9 @@ const PROGRAM = INSTALLED ?? createRequire(import.meta.url)('electron');
 export const SETTLED = { langChosen: true, logoChosen: true, welcomed: true, memeLogosOffered: true, uiLang: 'en' };
 /** the editor reports typing about 200 ms later */
 export const SETTLE = 350;
+
+/** a new folder by its real name: on a Mac the one for temporary files goes by another, which Electron does not use */
+export const newFolder = (start) => realpathSync(mkdtempSync(join(tmpdir(), start)));
 
 export const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
@@ -43,7 +46,7 @@ function pressAsHere(page) {
 export class Fedo {
   /** @param files name → text or bytes, written to the test's folder before the app starts */
   static async start({ files = {}, open = Object.keys(files), settings = {}, profile, folder } = {}) {
-    const dir = folder ?? mkdtempSync(join(tmpdir(), 'fedo-test-'));
+    const dir = folder ?? newFolder('fedo-test-');
     const fedo = new Fedo(dir, profile ?? join(dir, 'profile'));
     for (const [name, content] of Object.entries(files)) fedo.write(name, content);
     mkdirSync(fedo.profile, { recursive: true });

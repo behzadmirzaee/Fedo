@@ -36,4 +36,5 @@ mkdir -p /tmp/keydir; export FEDO_APP=/Applications/Fedo.app/Contents/MacOS/Fedo
 node /tmp/keys.mjs write /tmp/keydir; node /tmp/keys.mjs read /tmp/keydir
 echo "now a changed app, signed again"; echo changed > /Applications/Fedo.app/Contents/Resources/changed.txt
 codesign --force --deep --sign - /Applications/Fedo.app 2>&1; timeout 60 node /tmp/keys.mjs read /tmp/keydir
+echo '== caret'; node tests/mac-lines-probe.mjs
 exit 0

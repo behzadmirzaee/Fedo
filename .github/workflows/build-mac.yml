@@ -21,10 +21,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # the app is built, installed from its .dmg, and used from there
+  # The app is built, installed from its .dmg, and used from there. Macs with Apple's chips are often all taken at GitHub,
+  # and a job that waits too long for one is cancelled: the Intel one has its own queue.
   installed:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: macos-latest, arch: arm64 }
+          - { machine: macos-26-intel, arch: x64 }
     env:
       FEDO_SHOTS: ${{ github.workspace }}/shots
     steps:
@@ -35,13 +42,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:unit
-      - run: npm run dist:mac
+      - run: npm run dist:mac -- -c.mac.target=dmg --${{ matrix.arch }}
         env:
           # without it electron-builder leaves out even the signature the Mac makes itself, and Apple's chips run nothing without one
           CSC_FOR_PULL_REQUEST: 'true'
       - uses: actions/upload-artifact@v4
         with:
-          name: Fedo-mac
+          name: Fedo-mac-${{ matrix.arch }}
           path: release/*.dmg
           retention-days: 14
       - name: Install it from the .dmg
@@ -57,12 +64,12 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: shots-${{ matrix.arch }}
           path: shots
           if-no-files-found: ignore
           retention-days: 14
 
-  # Macs with Apple's chips are often all taken at GitHub, so the tests every system shares run on the Intel ones
+  # the tests every system shares
   tests:
     runs-on: macos-26-intel
     timeout-minutes: 40

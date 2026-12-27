@@ -9,6 +9,7 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 import type { NodeSchema } from '@milkdown/kit/transformer';
 import type { Root } from 'mdast';
 import { readLineTags } from './line-tags.js';
+import { IS_MAC } from './mac-keys.js';
 
 const lineTagsRemark = $remark('nvLineTags', () => () => (tree: Root) => { readLineTags(tree); });
 
@@ -84,6 +85,14 @@ function movesOverBreak({ selection }: EditorState, { key, shiftKey }: KeyboardE
   return (key === 'ArrowDown' && endsLine(nodeAfter)) || (key === 'ArrowUp' && endsLine(nodeBefore));
 }
 
+/** ⌘← and ⌘→ go to an end of the line; right at a break ProseMirror would step over it first, into another line */
+function goesToLineEnd({ selection }: EditorState, { key, metaKey, ctrlKey, altKey }: KeyboardEvent): boolean {
+  if (!IS_MAC || !metaKey || ctrlKey || altKey || (key !== 'ArrowLeft' && key !== 'ArrowRight')) return false;
+  if (!(selection instanceof TextSelection)) return false;
+  const { nodeBefore, nodeAfter } = selection.$head;
+  return endsLine(nodeBefore) || endsLine(nodeAfter);
+}
+
 /** Shift moves the end of a selection to another line of the same cell; prosemirror-tables looks at the other end and takes whole cells */
 function selectsInCell(view: EditorView, { key, shiftKey }: KeyboardEvent): boolean {
   const { selection } = view.state;
@@ -103,6 +112,7 @@ const lineKeys = $prose(() => new Plugin({
       keydown: (view, e) => {
         // The browser alone moves the caret right here. ProseMirror first steps over the invisible element it keeps on an
         // empty line, which skips a line on the way down and stays put on the way up; in a table it goes to the next cell (#184).
+        if (goesToLineEnd(view.state, e)) return true;
         const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing;
         if (plain && (movesOverBreak(view.state, e) || selectsInCell(view, e))) return true;
         // Milkdown refuses a break in a table, and its own command would put a new paragraph there

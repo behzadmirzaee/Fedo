@@ -1,10 +1,9 @@
 // A stand-in for Telegram, and an app that is connected to it with one document saved there alone.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Fedo, until } from './app.mjs';
+import { Fedo, newFolder, until } from './app.mjs';
 
 const ID = 'doc-1';
 const NAME = 'Doc.md';
@@ -49,7 +48,7 @@ export async function startServer() {
 /** one test with its own app and its own Telegram; `text` is what the document was saved with */
 export const withTelegramDoc = (text, run) => async () => {
   const telegram = await startServer();
-  const folder = mkdtempSync(join(tmpdir(), 'fedo-telegram-'));
+  const folder = newFolder('fedo-telegram-');
   const copy = join(folder, 'profile', 'telegram-docs', `${ID}.md`);
   const state = {
     enabled: true, scope: 'mine', token: { enc: false, v: Buffer.from(tokenOf(7)).toString('base64') },
