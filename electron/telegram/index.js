@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createSecrets } = require('../secrets');
 const { createClient, TelegramError, MAX_DOWNLOAD } = require('./client');
 const { createQueue, nameOf } = require('./queue');
 const { startPairing } = require('./pairing');
@@ -23,7 +24,7 @@ const DRAFT_ZIP_DELAY = 30000;
  * @typedef {{
  *   enabled: boolean,
  *   scope: 'mine' | 'all',
- *   token?: { enc: boolean, v: string } | null,
+ *   token?: import('../secrets').Locked | null,
  *   bot?: { id: number, username: string } | null,
  *   owner?: import('./pairing').Owner | null,
  *   files: Record<string, SyncedFile>,
@@ -47,6 +48,7 @@ const emptyState = () => ({ enabled: false, scope: 'mine', token: null, bot: nul
 function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard, autoUpdater, broadcast, notify, draftPath, apiBase }) {
   const stateFile = () => path.join(app.getPath('userData'), 'telegram.json');
   const state = load();
+  const secrets = createSecrets(safeStorage);
   /** @type {ReturnType<typeof createClient> | null} */
   let client = null;
   /** @type {ReturnType<typeof startPairing> | null} */
@@ -71,29 +73,28 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     }).catch(() => {});
   }
 
-  /** @param {string} token */
-  function lockToken(token) {
-    const enc = safeStorage.isEncryptionAvailable();
-    return { enc, v: (enc ? safeStorage.encryptString(token) : Buffer.from(token, 'utf8')).toString('base64') };
-  }
-  function openToken() {
-    const saved = state.token;
-    if (!saved) return '';
-    try {
-      const bytes = Buffer.from(saved.v, 'base64');
-      return saved.enc ? safeStorage.decryptString(bytes) : bytes.toString('utf8');
-    } catch { return ''; }
-  }
-
   // ---------- talking to Telegram ----------
   /** @param {string} token */
   const clientFor = (token) => createClient({ fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ (net.fetch.bind(net))), token, base: apiBase });
-  function currentClient() {
-    if (!client) { const token = openToken(); if (token) client = clientFor(token); }
-    return client;
+  /** @type {Promise<void> | null} */
+  let opening = null;
+  /** Opens the kept token once; one that did not open is tried again with the next call. */
+  function ready() {
+    if (client || !state.token) return Promise.resolve();
+    opening ??= openToken(state.token).finally(() => { opening = null; });
+    return opening;
+  }
+  /** @param {import('../secrets').Locked} saved */
+  async function openToken(saved) {
+    const opened = await secrets.open(saved);
+    // disconnected, or connected with another token, meanwhile
+    if (!opened?.text || client || state.token !== saved) return;
+    client = clientFor(opened.text);
+    if (opened.renewed) { state.token = opened.renewed; persist(); }
+    queue.retryNow();
   }
   function target() {
-    const api = state.enabled && state.bot && state.owner ? currentClient() : null;
+    const api = state.enabled ? client : null;
     if (!api || !state.bot || !state.owner) return null;
     return { api, chatId: state.owner.chatId, to: `${state.bot.id}:${state.owner.chatId}` };
   }
@@ -306,13 +307,17 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     if (!token) return { ok: false, error: 'token' };
     const next = clientFor(token);
     let me;
-    try { me = await next.getMe(); } catch (e) { return { ok: false, error: kindOf(e) }; }
+    let locked;
+    try {
+      me = await next.getMe();
+      locked = await secrets.lock(token);
+    } catch (e) { return { ok: false, error: kindOf(e) }; }
     // a fresh token for the same bot keeps the chat and everything waiting; another bot starts over
     if (state.bot?.id !== me.id) state.owner = null;
     pairing?.stop();
     pairing = null;
     client = next;
-    state.token = lockToken(token);
+    state.token = locked;
     state.bot = { id: me.id, username: me.username };
     queue.restart();
     changed();
@@ -320,8 +325,9 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   }
 
   /** @param {string} greeting what the bot answers once connected */
-  function pair(greeting) {
-    const api = currentClient();
+  async function pair(greeting) {
+    await ready();
+    const api = client;
     if (!api || !state.bot || state.owner) return;
     if (pairing && (pairing.info.status === 'wait' || pairing.info.status === 'offline')) return;
     pairing = startPairing({
@@ -365,8 +371,9 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
 
   // ---------- IPC ----------
   // a choice answers with the state it led to: the answer can overtake the broadcast
-  ipcMain.handle('tg:state', () => publicState());
-  ipcMain.handle('tg:enable', (_e, on) => {
+  ipcMain.handle('tg:state', async () => { await ready(); return publicState(); });
+  ipcMain.handle('tg:enable', async (_e, on) => {
+    await ready();
     state.enabled = !!on;
     if (!on) { pairing?.stop(); pairing = null; }
     queue.restart();
@@ -380,6 +387,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   ipcMain.handle('tg:open-botfather', () => openChat('BotFather'));
   ipcMain.handle('tg:disconnect', () => forget());
   ipcMain.handle('tg:test', async (_e, text) => {
+    await ready();
     const to = target();
     if (!to) return { ok: false, error: 'token' };
     try { await to.api.sendMessage(to.chatId, String(text)); return { ok: true }; } catch (e) { return { ok: false, error: kindOf(e) }; }
@@ -425,8 +433,8 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     const id = idOf(from);
     if (id) relink(id, to);
   });
-  ipcMain.handle('tg:docs', () => listDocuments());
-  ipcMain.handle('tg:read', (_e, id) => readDocument(String(id)));
+  ipcMain.handle('tg:docs', async () => { await ready(); return listDocuments(); });
+  ipcMain.handle('tg:read', async (_e, id) => { await ready(); return readDocument(String(id)); });
   // a document opened from Telegram is about to be saved at `file`: its text with addresses that work from there
   ipcMain.handle('tg:settle', (_e, id, file, md) => settle(String(md), { images: state.files[id]?.images || [], store: storeOf(String(id)), folder: path.dirname(file) }));
   // a document opened from Telegram got its file on this computer
@@ -439,7 +447,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     changed();
   });
   ipcMain.handle('tg:opened', (_e, file) => adoptMoved(file));
-  ipcMain.handle('tg:send-now', () => { queue.retryNow(); changed(); });
+  ipcMain.handle('tg:send-now', async () => { await ready(); queue.retryNow(); changed(); });
 
   // ---------- closing Fedo ----------
   // the installer of an update waits for Fedo to close: don't hold it up
@@ -452,7 +460,7 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   });
 
   void shrinker.tidy();
-  queue.retryNow();
+  void ready();
   return { isLeaving: () => leaving, lastWindowClosed: () => shrinker.stop() };
 }
 

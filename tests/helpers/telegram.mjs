@@ -13,7 +13,7 @@ const BOTS = { 123456: 7, 654321: 8 };
 export const tokenOf = (bot) => `${Object.keys(BOTS).find((number) => BOTS[number] === bot)}:${'x'.repeat(35)}`;
 
 /** takes every document and remembers the requests that carried one; `code` is what the person sends the bot with Start */
-async function startServer() {
+export async function startServer() {
   const server = createServer((request, response) => {
     const parts = [];
     request.on('data', (part) => parts.push(part));
