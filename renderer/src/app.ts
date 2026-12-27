@@ -63,14 +63,14 @@ import { askBeforeClosingTab, askBeforeInstalling, askBeforeQuitting, askPreset,
 import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { reasonOf } from './file-error.js';
-import { cleanName, posKey, samePath } from './file-names.js';
-import { lockKey, withLock, withNewName } from './safe-mode-memory.js';
+import { cleanName, memoryKey, posKey, samePath } from './file-names.js';
+import { withLock, withNewName } from './safe-mode-memory.js';
 import { createClosedDocuments } from './closed-documents.js';
 import type { DocumentHost } from './document-host.js';
 import { fileAddress, resolveImage, toFileURL } from './document-pictures.js';
 import { docOf, textOf } from './document-text.js';
 import { createExports } from './export-files.js';
-import { createDrafts, holdsUnsaved, openDrafts } from './keep-drafts.js';
+import { createDrafts, holdsUnsaved, onlyInDraft, openDrafts } from './keep-drafts.js';
 import { createOpening } from './open-document.js';
 import { createDraftOpening } from './open-drafts.js';
 import { maySurelyOpen, openOutside } from './open-outside.js';
@@ -553,6 +553,7 @@ async function openLink(t, href) {
   const site = webAddressOf(href);
   if (site && !(abs && (await api.stat(abs)).exists)) return api.openUrl(site);
   if (abs) await openFromLink(abs, t.path ?? '', anchor);
+  else if (clean && !/^[a-z][a-z\d+.-]*:/i.test(clean)) toast(tr('toast.fileNotOpened', { name: basename(clean) }), 'info', { sub: tr('toast.linkNeedsFolder') });
 }
 /** the page goes to the heading, as with a press in the outline; the caret stays where it was */
 function goToHeading(t, anchor: string) {
@@ -601,6 +602,8 @@ async function uploadImage(t, file) {
   return toFileURL(r.absolute);
 }
 
+/** autosave is on, and the changes have a place to go to without a question */
+const savesByItself = (t: Tab): boolean => settings.autosave && t.dirty && (!!t.path || livesInTelegram(t));
 function contentChanged(t, md) {
   t.md = md;
   if (replaced?.t === t && docOf(t) !== replaced.doc) { replaced.node.remove(); replaced = null; }
@@ -611,7 +614,7 @@ function contentChanged(t, md) {
   if (wasDirty !== t.dirty) { renderTabs(); updateTitle(); }
   if (t.id === activeId) { scheduleStatus(); scheduleOutline(); if (findOpen()) updateFindCount(); }
   scheduleDraft(t);
-  if (settings.autosave && t.dirty && (t.path || livesInTelegram(t))) {
+  if (savesByItself(t)) {
     clearTimeout(t.saveTimer);
     t.saveTimer = setTimeout(() => save(t, false, true), 1500);
   }
@@ -625,18 +628,19 @@ function catchUp(t: Tab): void {
   if (md !== t.md) contentChanged(t, md);
 }
 
-// ---------- caret & scroll memory per file ----------
+// ---------- caret & scroll memory per document ----------
 function rememberPos(t) {
-  if (!t || !t.path) return;
+  const key = t && memoryKey(t);
+  if (!key) return;
   let sel = 0;
   try { sel = t.mode === 'source' && t.cm ? t.cm.state.selection.main.head : getView(t.crepe).state.selection.head; } catch {}
   const shown = t.pane.classList.contains('active') || (t.pane.classList.contains('shown') && paneVisible(t));
   const scroll = shown ? t.pane.scrollTop : t.splitScroll ?? t.pendingScroll ?? 0;
-  settings.positions = withNewest(settings.positions, posKey(t.path), { sel, scroll, source: t.mode === 'source' }, FILE_MEMORY_MAX);
+  settings.positions = withNewest(settings.positions, key, { sel, scroll, source: t.mode === 'source' }, FILE_MEMORY_MAX);
   persistSettings();
 }
 function restorePos(t) {
-  const p = t.path && settings.positions[posKey(t.path)];
+  const p = settings.positions[memoryKey(t)];
   if (!p) return;
   try {
     const v = getView(t.crepe);
@@ -1580,7 +1584,7 @@ function showSplitDrop(z) {
 async function settle(t: Tab): Promise<void> {
   await t.keeping;
   catchUp(t);
-  if (settings.autosave && t.dirty && (t.path || livesInTelegram(t))) await save(t, false, true);
+  if (savesByItself(t)) await save(t, false, true);
 }
 const closingNow = new WeakSet<Tab>();
 interface LetGoOptions { moved?: boolean; keepDraft?: boolean; quiet?: boolean }
@@ -3449,7 +3453,8 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   t.fromTelegram = fetched;
   t.lightImages = light;
   if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
-  if (settings.locked.includes(lockKey(t))) setLocked(t, true, true);
+  if (settings.locked.includes(memoryKey(t))) setLocked(t, true, true);
+  restorePos(t);
   if (fetched) addRecent(t);
   renderTabs();
 }
@@ -3591,7 +3596,7 @@ function setLocked(t, on, silent = false) {
   try { t.crepe.setReadonly(t.locked); } catch {}
   syncLockView(t);
   t.pane.classList.toggle('locked', t.locked);
-  const key = lockKey(t);
+  const key = memoryKey(t);
   if (key !== null) {
     settings.locked = withLock(settings.locked, key, t.locked);
     persistSettings();
@@ -4196,12 +4201,13 @@ api.onUiLangChanged(async () => {
   if (disk && disk.uiLang) settings.uiLang = disk.uiLang;
   await startOver();
 });
-/** Keeps every unsaved document for the next start; with autosave on, files are simply saved. Returns those that could not be kept. */
+/** Keeps every unsaved document for the next start; with autosave on, those that have a place are simply saved. Returns those that could not be kept. */
 async function keepUnsaved(): Promise<Tab[]> {
   const lost: Tab[] = [];
   for (const t of [...tabs]) {
+    await t.keeping;
     catchUp(t);
-    if (settings.autosave && t.path && t.dirty && await save(t, false, true)) continue;
+    if (savesByItself(t) && await save(t, false, true)) continue;
     const kept = await writeDraft(t).then(() => true, () => false);
     if (!kept && t.dirty) lost.push(t);
   }
@@ -4231,7 +4237,7 @@ async function closeWindow() {
   for (const t of tabs) rememberPos(t);
   for (const t of tabs) await addLastVersion(t);
   await persistNow();
-  const unsaved = tabs.filter((t) => t.draftId && needsDraft(t, textOf(t)));
+  const unsaved = tabs.filter((t) => t.draftId && onlyInDraft(t));
   if (unsaved.length) await api.leaveTabs(unsaved.map((t) => ({ ...tabPayload(t), draft: t.draftId })));
   const worthReopening = tabs.some((t) => t.path || textOf(t).trim());
   await api.closeNow(worthReopening ? { session: sessionState() } : undefined);

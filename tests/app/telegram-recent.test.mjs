@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
-import { SETTLE, until, wait } from '../helpers/app.mjs';
+import { SETTLE, secondWindow, until, wait } from '../helpers/app.mjs';
 import { withTelegramDoc } from '../helpers/telegram.mjs';
 
 const ROW = '.recent-row[data-address="telegram:doc-1"]';
@@ -135,4 +135,24 @@ test('a deleted message is told of, and the row stays (#189)', withTelegramDoc('
   await page.locator(`${ROW} .recent-main`).click();
   assert.ok(await toastSays(fedo, /message may have been deleted in Telegram/), (await fedo.toasts()).join());
   assert.equal(await page.locator(ROW).count(), 1);
+}));
+
+test('closed with its window it is in the Recent of the other one, and opens where it was read (#189, #195)', withTelegramDoc(Array.from({ length: 120 }, (_, i) => `one ${i}`).join('\n\n') + '\n', async (fedo) => {
+  const { page } = fedo;
+  await showRecent(page);
+  const other = await secondWindow(fedo);
+  await other.locator('#btn-menu').click();
+  await other.locator('.menu .mi', { hasText: 'Open from Telegram' }).click();
+  await other.locator('.telegram-open .qo-item').first().waitFor();
+  await other.keyboard.press('Enter');
+  await other.locator('.pane.active .ProseMirror > p', { hasText: 'one 119' }).waitFor();
+  await other.evaluate(() => { document.querySelector('.pane.active').scrollTop = 1500; });
+  await wait(1200);
+  const gone = other.waitForEvent('close');
+  await fedo.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].close(); });
+  await gone;
+  await page.locator(`${ROW} .recent-main`).click();
+  await page.locator('.pane.active .ProseMirror > p', { hasText: 'one 119' }).waitFor();
+  const scroll = () => page.evaluate(() => Math.round(document.querySelector('.pane.active').scrollTop));
+  assert.equal(await until(scroll, (top) => top === 1500), 1500);
 }));

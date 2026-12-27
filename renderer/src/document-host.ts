@@ -31,7 +31,7 @@ export interface DocumentHost {
   tabAlign: (t: Tab) => string;
   /** after its `align` changed */
   applyTabDir: (t: Tab) => void;
-  /** the caret and the scroll go back to where they were in this file */
+  /** the caret and the scroll go back to where they were in this document */
   restorePos: (t: Tab) => void;
 
   /** takes in what was typed a moment ago and not reported yet */
