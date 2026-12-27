@@ -46,7 +46,9 @@ onMac('a shortcut pressed on the Mac runs once', { files: { 'a.md': 'text\n' } }
 });
 
 onMac('the shortcuts on the page are the ones of the Mac, and ⇧⌘2 opens the files, as ⇧⌘3 takes a picture of the screen', { files: { 'a.md': 'text\n' }, settings: { sidebar: true, sideFiles: false } }, async (fedo) => {
-  await press(fedo, '2', 'command', 'shift');
+  await fedo.app.evaluate(({ app }) => { app.focus({ steal: true }); });
+  await wait(300);
+  await pressPlace(2, 'command', 'shift');
   assert.ok(await until(() => fedo.page.locator('#side-files').isVisible()));
   await press(fedo, ',', 'command');
   const keys = await until(() => fedo.page.evaluate(() => {

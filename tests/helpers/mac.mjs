@@ -20,7 +20,7 @@ export function shoot(name) {
 
 const holding = (held) => (held.length ? ` using {${held.map((name) => `${name} down`).join(', ')}}` : '');
 /** the places of keys on the keyboard: what they write depends on the keyboard language */
-const PLACES = { a: 0, s: 1, h: 4, g: 5, z: 6, c: 8, v: 9, l: 37, space: 49 };
+const PLACES = { a: 0, s: 1, h: 4, g: 5, z: 6, c: 8, v: 9, 2: 19, l: 37, space: 49 };
 
 /** a key pressed on the Mac itself: the ones of playwright go to the page and never reach the menu bar */
 export async function press(fedo, key, ...held) {
