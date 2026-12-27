@@ -1526,6 +1526,7 @@ export default {
   'toast.damagedText': 'Some letters of this file can’t be read',
   'toast.damagedTextHint': 'After saving, � stays in their place',
   'toast.fileNotOpened': '“{name}” did not open',
+  'toast.linkNeedsFolder': 'This document is not saved on this computer, so Fedo cannot tell which folder the link means',
   'toast.oldEncoding': 'This file was in {name}',
   'toast.oldEncodingHint': 'Saving converts it to UTF-8',
   'unsaved.back': 'Your unsaved changes are back too.',
