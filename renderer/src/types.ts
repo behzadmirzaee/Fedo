@@ -91,6 +91,8 @@ export interface Tab {
   splitScroll?: number;
   lastKeyAt?: number;
   aiNames?: unknown;
+  /** how many marks of Fedora's changes were last read or stored; not set before that */
+  marksStored?: number;
   /** «sync with Telegram» chosen while the document has no file */
   syncOnSave?: boolean;
   /** in Telegram but without a file on this computer: its id in the main process's list */

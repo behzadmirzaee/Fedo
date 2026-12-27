@@ -4,6 +4,7 @@ import type { ClosedTab } from './closed-tabs.js';
 import type { DocumentHost } from './document-host.js';
 import { textOf } from './document-text.js';
 import { draftAbout, parseDraftAbout } from './drafts.js';
+import { loadMarks } from './fedora.js';
 import { samePath } from './file-names.js';
 import { t as tr } from './i18n.js';
 import type { DraftId } from './ids.js';
@@ -119,6 +120,7 @@ export function createClosedDocuments(host: DocumentHost, { openPath, openDraft,
     if (c.telegramId) host.linkToTelegram(t, c.telegramId, !!c.fromTelegram, !!c.lightImages);
     if (!c.fromTelegram) t.baseline = '';
     host.contentChanged(t, t.md);
+    void loadMarks(t);
     return t;
   }
   /** The document as it was saved last, whichever tab or window did that; null when Fedo has no copy of it. */
