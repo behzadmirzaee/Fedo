@@ -20,9 +20,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Macs with Apple's chips are often all taken at GitHub, and a job that waits too long for one is cancelled. The Intel
+  # ones have their own queue and make the same .dmg, so a build is there even then.
   mac:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-latest, macos-26-intel]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,7 +45,7 @@ jobs:
       - run: codesign --verify --deep --strict --verbose=2 release/mac-arm64/Fedo.app
       - uses: actions/upload-artifact@v4
         with:
-          name: Fedo-mac
+          name: Fedo-mac-from-${{ matrix.machine }}
           path: release/*.dmg
           retention-days: 14
       - run: node --test tests/app/mac.test.mjs
@@ -48,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.machine }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 14
