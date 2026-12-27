@@ -4,8 +4,11 @@ import { t as tr } from './i18n.js';
 import { CLOUD_ICON, SEND_ICON } from './telegram.js';
 import { ICON } from './ui.js';
 
-/** what has to be switched on before a button exists at all */
-export type BarNeed = 'ai' | 'telegram';
+/**
+ * What has to be there before a button exists at all.
+ * `telegramDocs`: a connection, or documents of an earlier one that are still on this computer.
+ */
+export type BarNeed = 'ai' | 'telegram' | 'telegramDocs';
 export interface BarItem {
   id: string;
   name: () => string;
@@ -69,7 +72,7 @@ export const BARS = {
       ] },
       { name: 'bars.menu.file', items: [
         item('menu-quick', 'menu.file.quickOpen', ICON.search, { key: 'Ctrl+P' }),
-        item('menu-telegram', 'telegram.open.menu', CLOUD_ICON, { needs: 'telegram' }),
+        item('menu-telegram', 'telegram.open.menu', CLOUD_ICON, { needs: 'telegramDocs' }),
         item('menu-folder', 'menu.file.openFolder', ICON.folder, { key: 'Ctrl+Shift+O' }),
         item('menu-save-as', 'menu.file.saveAsDots', ICON.save, { key: 'Ctrl+Shift+S' }),
         item('menu-save-all', 'common.saveAll', ICON.copy, { key: 'Ctrl+Alt+S' }),

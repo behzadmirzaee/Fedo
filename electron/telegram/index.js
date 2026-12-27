@@ -188,15 +188,23 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
   // ---------- opening documents from Telegram ----------
   /** @param {string} file */
   const onDisk = (file) => fsp.access(file).then(() => true, () => false);
-  /** documents with a message in the connected chat, the latest first */
+  /** @param {string} file */
+  const savedAt = (file) => fsp.stat(file).then(({ mtimeMs }) => mtimeMs, () => 0);
+  /** documents with a message in the connected chat, the latest first; without a connection, those Fedo has a copy of */
   async function listDocuments() {
     const chat = target()?.to;
+    if (!chat) return listCopies();
     const list = await Promise.all(Object.entries(state.files).map(async ([id, x]) => {
       const sent = !!x.messageId && x.to === chat;
-      if (!chat || (!sent && !hasCopy(id))) return [];
-      return [{ id, path: x.path, name: nameOf(x), sentAt: x.sentAt || 0, here: !x.name && await onDisk(x.path), waiting: hasCopy(id) && (!sent || !!x.pending) }];
+      if (!sent && !hasCopy(id)) return [];
+      return [{ id, path: x.path, name: nameOf(x), savedAt: x.sentAt || 0, here: !x.name && await onDisk(x.path), waiting: hasCopy(id) && (!sent || !!x.pending) }];
     }));
-    return list.flat().sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.sentAt - a.sentAt);
+    return list.flat().sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.savedAt - a.savedAt);
+  }
+  async function listCopies() {
+    const kept = Object.entries(state.files).filter(([id]) => hasCopy(id));
+    const list = await Promise.all(kept.map(async ([id, x]) => ({ id, path: x.path, name: nameOf(x), savedAt: await savedAt(x.path), here: false, waiting: false })));
+    return list.filter((doc) => doc.savedAt > 0).sort((a, b) => b.savedAt - a.savedAt);
   }
   /**
    * Fedo's own copy is the latest; Telegram is asked only for one without a copy, or when its pictures are gone from here.

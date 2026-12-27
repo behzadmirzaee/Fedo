@@ -4,7 +4,7 @@ import type { BarId, BarItem } from './bar-catalog.js';
 import { closestFrom } from './dom.js';
 import { aiOn } from './fedora.js';
 import { t as tr } from './i18n.js';
-import { onTelegramChange, telegramConnected, telegramState } from './telegram.js';
+import { onTelegramChange, telegramConnected, telegramOpenable, telegramState } from './telegram.js';
 import type { Settings } from './types.js';
 import { toast, undoAction } from './toast.js';
 import { ICON, el, fa, showMenu } from './ui.js';
@@ -22,8 +22,8 @@ let host: BarHost;
 export type Missing = 'aiOff' | 'telegramOff' | 'telegramSetup';
 export function missingFor({ needs }: BarItem): Missing | null {
   if (needs === 'ai') return aiOn() ? null : 'aiOff';
-  if (needs === 'telegram' && !telegramConnected()) return telegramState().enabled ? 'telegramSetup' : 'telegramOff';
-  return null;
+  if (needs === undefined || (needs === 'telegram' ? telegramConnected() : telegramOpenable())) return null;
+  return telegramState().enabled ? 'telegramSetup' : 'telegramOff';
 }
 const chosen = (id: string): boolean => !host.settings().hiddenItems.includes(id);
 export const isShown = (item: BarItem): boolean => chosen(item.id) && !missingFor(item);

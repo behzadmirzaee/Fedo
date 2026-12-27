@@ -80,6 +80,9 @@ export function syncMarkOf(state: TelegramState, doc: Doc): SyncMark | null {
   return file.sent ? 'sent' : null;
 }
 
+/** the documents saved in Telegram alone: Fedo has a copy of each, so they open without a connection too */
+export const keptFiles = (state: TelegramState): SyncedFile[] => state.files.filter((file) => file.kept);
+
 export const failedFiles = (state: TelegramState): SyncedFile[] => state.files.filter((file) => file.error !== null);
 
 /** one word for the whole queue, for the status bar and its card */
