@@ -62,7 +62,7 @@ import type { NamedDoc } from './questions.js';
 import { askFunLogo, askLanguage, askLogo } from './welcome.js';
 import { reasonOf } from './file-error.js';
 import { cleanName, posKey, samePath } from './file-names.js';
-import { lockKey, withLock } from './safe-mode-memory.js';
+import { lockKey, withLock, withNewName } from './safe-mode-memory.js';
 import { createClosedDocuments } from './closed-documents.js';
 import type { DocumentHost } from './document-host.js';
 import { fileAddress, resolveImage, toFileURL } from './document-pictures.js';
@@ -904,6 +904,7 @@ async function commitRename(t, value, ext) {
   api.tgMoved(old, target).catch(() => {});
   settings.positions = withMovedKey(settings.positions, posKey(old), posKey(target));
   settings.saveMemory = withMovedKey(settings.saveMemory, posKey(old), posKey(target));
+  settings.locked = withNewName(settings.locked, posKey(old), t);
   settings.recent = (settings.recent || []).map((x) => (samePath(x.path, old) ? { ...x, path: target } : x));
   persistSettings();
   if (t.draftId) scheduleDraft(t); // the draft follows the file to its new name

@@ -13,7 +13,7 @@ import { t as tr } from './i18n.js';
 import { pictureAddresses, plainAddress } from './local-address.js';
 import { beingWritten } from './outside-changes.js';
 import type { OutsideChanges } from './outside-changes.js';
-import { lockKey, withLock } from './safe-mode-memory.js';
+import { lockKey, withNewName } from './safe-mode-memory.js';
 import { announceFiles, announceSave } from './save-notes.js';
 import type { AskSavePath } from './save-window.js';
 import type { KeptCopies } from './kept-copy.js';
@@ -102,7 +102,7 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     if (!oldPath) { await api.historyMove(oldKey, p).catch(() => {}); api.aiMarksSave(oldKey, []).catch(() => {}); }
     if (!samePath(oldPath, p)) api.watch(p);
     t.path = p;
-    if (!oldPath) carryLock(t, oldLock);
+    if (!samePath(oldPath, p)) carryLock(t, oldPath ? null : oldLock);
     beingWritten.delete(t); // under a new name it had the old path until now
     t.baseline = content;
     // typed while the file was being written: that text is not in it
@@ -186,11 +186,10 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
     else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
   }
-  /** safe mode is remembered under the name the document has from now on */
-  function carryLock(t: Tab, oldLock: string | null): void {
-    if (!t.locked) return;
-    host.settings().locked = withLock(host.settings().locked, oldLock, false);
-    host.setLocked(t, true, true);
+  /** safe mode is remembered under the name the document has from now on; `left`: see `withNewName` */
+  function carryLock(t: Tab, left: string | null): void {
+    host.settings().locked = withNewName(host.settings().locked, left, t);
+    host.persistSettings();
   }
   /** the text got new picture addresses on saving: only those change in the editor, so the caret and undo stay */
   function movePictures(t: Tab, before: string, after: string): void {
