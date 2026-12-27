@@ -1,0 +1,25 @@
+# TEMPORARY, removed before merging
+name: Mac probe
+on: { pull_request: { paths: ['tests/mac-open-probe.sh'] } }
+permissions: { contents: read, actions: read }
+concurrency: { group: 'mac-probe', cancel-in-progress: true }
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: macos-latest, arch: arm64 }
+          - { machine: macos-26-intel, arch: x64 }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: 'Fedo-mac-${{ matrix.arch }}', path: dmg, run-id: 52156109830, github-token: '${{ github.token }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: bash tests/mac-open-probe.sh
+      - run: node --test --test-concurrency=1 --test-name-pattern='shortcuts on the page|Persian is typed|window for opening' tests/app/mac.test.mjs
+        env: { FEDO_APP: /Applications/Fedo.app/Contents/MacOS/Fedo, FEDO_SHOTS: '${{ github.workspace }}/shots' }
