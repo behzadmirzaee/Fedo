@@ -32,15 +32,28 @@ export async function until(ask, isRight = Boolean, timeout = 8000) {
 
 /** keys of the tests that have another place on a Mac, where ⌘ does the rest of what Ctrl does elsewhere */
 const MAC_KEYS = {
-  Home: 'Meta+ArrowLeft', End: 'Meta+ArrowRight', 'Shift+Home': 'Meta+Shift+ArrowLeft', 'Shift+End': 'Meta+Shift+ArrowRight',
   'Control+Home': 'Meta+ArrowUp', 'Control+Shift+ArrowLeft': 'Alt+Shift+ArrowLeft', 'Control+h': 'Alt+Meta+f',
+};
+const isRtl = (page) => page.evaluate(() => {
+  const at = document.activeElement?.closest('input, textarea') ?? getSelection().focusNode;
+  const box = at instanceof Element ? at : at?.parentElement;
+  return !!box && getComputedStyle(box).direction === 'rtl';
+});
+/** the ends of a line are ⌘← and ⌘→ there, and a Persian line starts on the right */
+async function lineEnd(page, name) {
+  const [, shift = '', end] = /^(Shift\+)?(Home|End)$/.exec(name);
+  return `Meta+${shift}${(end === 'End') === (await isRtl(page)) ? 'ArrowLeft' : 'ArrowRight'}`;
+}
+const keyOnMac = async (page, name) => {
+  if (/^(Shift\+)?(Home|End)$/.test(name)) return lineEnd(page, name);
+  return MAC_KEYS[name] ?? (name.endsWith('Tab') ? name : name.replace('Control', 'Meta'));
 };
 const adapted = new WeakSet();
 function pressAsHere(page) {
   if (process.platform !== 'darwin' || adapted.has(page)) return;
   adapted.add(page);
   const press = page.keyboard.press.bind(page.keyboard);
-  page.keyboard.press = (name, options) => press(MAC_KEYS[name] ?? (name.endsWith('Tab') ? name : name.replace('Control', 'Meta')), options);
+  page.keyboard.press = async (name, options) => press(await keyOnMac(page, name), options);
 }
 
 export class Fedo {

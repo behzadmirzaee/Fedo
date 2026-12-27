@@ -92,17 +92,19 @@ onMac('Persian is typed with the Persian keyboard, and the shortcuts work with i
 });
 
 onMac('the window for opening files is the one of macOS', { files: { 'a.md': 'first\n', 'b.md': 'second\n' }, open: ['a.md'] }, async (fedo) => {
+  const panel = fedo.app.evaluate(({ BrowserWindow }) => new Promise((shown) => {
+    BrowserWindow.getAllWindows()[0].once('sheet-begin', () => { shown(true); });
+  }));
   await press(fedo, 'o', 'command');
-  const panel = 'sheet 1 of window 1 of (first process whose frontmost is true)';
-  assert.equal(await until(() => ofSystem(`exists ${panel}`), (there) => there === 'true', 15000), 'true');
-  await wait(1000);
+  assert.equal(await Promise.race([panel, wait(30000)]), true);
+  await wait(3000);
   shoot('open-panel');
   ofSystem('keystroke "g" using {command down, shift down}');
-  await wait(1500);
+  await wait(2000);
   ofSystem(`keystroke "${fedo.path('b.md')}"`);
-  await wait(1500);
+  await wait(2000);
   shoot('open-panel-path');
-  for (let i = 0; i < 2; i++) { ofSystem('key code 36'); await wait(1500); }
+  for (let i = 0; i < 2; i++) { ofSystem('key code 36'); await wait(2000); }
   assert.equal(await until(() => fedo.text(), (text) => text === 'second'), 'second');
 });
 
