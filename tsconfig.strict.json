@@ -126,6 +126,7 @@
     "renderer/src/theme-eye.ts",
     "renderer/src/theme-swatch.ts",
     "renderer/src/fedora-prompts.ts",
-    "renderer/src/creator-photo.ts"
+    "renderer/src/creator-photo.ts",
+    "renderer/src/update-check.ts"
   ]
 }

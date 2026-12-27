@@ -87,7 +87,7 @@ import { createPageLook } from './page-look.js';
 import { createSharedSettings } from './shared-settings.js';
 import { createSettings } from './settings.js';
 import type { SettingsPageId } from './settings.js';
-import { updateWaits, versionText } from './settings-about.js';
+import { updateWaits, updatesPageShown, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
 import { fetchedNote, openTelegramList } from './telegram-open.js';
@@ -2776,6 +2776,7 @@ function onUpdateState(next, initial = false) {
   if (next.beta && settings.updateBeta == null) updateSettings({ updateBeta: true });
   if (initial || prev.status === next.status) return;
   if (next.status === 'available' && prev.status !== 'downloading') {
+    if (updatesPageShown()) return;
     toast(tr('update.versionReady', { v: versionText(next.version) }), 'neutral', { icon: ICON.download, ms: 12000, actions: [
       { label: tr('common.later'), quiet: true, run: () => {} },
       { label: next.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), icon: ICON.download, run: () => api.updateDownload() },
