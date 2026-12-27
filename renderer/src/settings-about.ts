@@ -20,8 +20,8 @@ const api = window.api;
 
 const numbersText = (numbers: string): string => numbers.split('.').map((part) => fa(Number(part) || 0)).join('.');
 /** 3.8.0, or «3.8.0 beta 2» for 3.8.0-beta.2 */
-export function versionText(version = ''): string {
-  const [numbers = '', beta] = version.split('-beta.');
+export function versionText(version: string | null | undefined): string {
+  const [numbers = '', beta] = (version ?? '').split('-beta.');
   return beta ? tr('update.betaVersion', { v: numbersText(numbers), n: numbersText(beta) }) : numbersText(numbers);
 }
 export const updateWaits = ({ status }: UpdateState): boolean => status === 'available' || status === 'downloading' || status === 'downloaded';

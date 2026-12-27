@@ -183,7 +183,8 @@ export interface UpdateState {
   manual?: boolean;
   /** the running version is a beta */
   beta?: boolean;
-  version?: string;
+  /** the newer version; null until one is found */
+  version?: string | null;
   url?: string;
   notes?: string;
   error?: string;

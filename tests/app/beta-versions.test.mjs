@@ -47,3 +47,12 @@ test('a beta has its name in Persian too', async () => {
     if (process.env.SHOT) await fedo.page.screenshot({ path: process.env.SHOT });
   } finally { await fedo.quit(); }
 });
+
+test('the updates page opens before any new version was found', async () => {
+  const fedo = await Fedo.start({ files: { 'a.md': 'text\n' } });
+  try {
+    await openUpdates(fedo);
+    await fedo.page.locator('.pref-state').waitFor({ timeout: 4000 });
+    assert.deepEqual(fedo.errors, []);
+  } finally { await fedo.quit(); }
+});
