@@ -50,6 +50,8 @@ test('a document without a file comes back after a restart with its text', async
   let fedo = await start({ files: { 'a.md': 'first\n' } });
   await fedo.key('Control+t');
   await until(async () => (await names(fedo)).length === 2);
+  // the tab shows a moment before its caret is there, and letters typed in between go nowhere
+  await fedo.page.waitForFunction(() => document.activeElement?.matches('.pane.active .ProseMirror'));
   await fedo.type('never saved');
   await wait(SETTLE);
   fedo = await restart(fedo);
