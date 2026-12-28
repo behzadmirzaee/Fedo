@@ -1,4 +1,4 @@
-import { CLASSIC_LETTERS, LINE_LETTERS } from './smart-width.js';
+import { LINE_LETTERS } from './smart-width.js';
 
 /** how many files the «recent» list keeps */
 export const RECENT_MAX = 10;
@@ -9,7 +9,7 @@ export const FILE_MEMORY_MAX = 100;
 export const FEDO_DOC = { fontSize: 17, lineHeight: 1.95, smartWidth: true, lineLetters: 75, classicLetters: 95 };
 export const DOC_KEYS = Object.keys(FEDO_DOC);
 /** how far each of them can go */
-export const DOC_LIMITS = { fontSize: { min: 12, max: 32, step: 1 }, lineHeight: { min: 1.2, max: 3, step: 0.05 }, lineLetters: LINE_LETTERS, classicLetters: CLASSIC_LETTERS } as const;
+export const DOC_LIMITS = { fontSize: { min: 12, max: 32, step: 1 }, lineHeight: { min: 1.2, max: 3, step: 0.05 }, lineLetters: LINE_LETTERS, classicLetters: LINE_LETTERS } as const;
 
 /** the outline can show 1 line of a heading up to this many */
 export const OUTLINE_MAX_LINES = 8;
