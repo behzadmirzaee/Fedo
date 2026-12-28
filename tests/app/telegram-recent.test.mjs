@@ -137,6 +137,7 @@ test('a deleted message is told of, and the row stays (#189)', withTelegramDoc('
   assert.equal(await page.locator(ROW).count(), 1);
 }));
 
+const scrollOf = (page) => page.evaluate(() => Math.round(document.querySelector('.pane.active').scrollTop));
 test('closed with its window it is in the Recent of the other one, and opens where it was read (#189, #195)', withTelegramDoc(Array.from({ length: 120 }, (_, i) => `one ${i}`).join('\n\n') + '\n', async (fedo) => {
   const { page } = fedo;
   await showRecent(page);
@@ -146,13 +147,16 @@ test('closed with its window it is in the Recent of the other one, and opens whe
   await other.locator('.telegram-open .qo-item').first().waitFor();
   await other.keyboard.press('Enter');
   await other.locator('.pane.active .ProseMirror > p', { hasText: 'one 119' }).waitFor();
+  // the caret goes into the text a moment after it shows, and one frame later the page is put back where it was
+  await other.waitForFunction(() => document.activeElement?.matches('.pane.active .ProseMirror'));
+  await other.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
   await other.evaluate(() => { document.querySelector('.pane.active').scrollTop = 1500; });
   await wait(1200);
+  assert.equal(await scrollOf(other), 1500, 'read up to here');
   const gone = other.waitForEvent('close');
   await fedo.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].close(); });
   await gone;
   await page.locator(`${ROW} .recent-main`).click();
   await page.locator('.pane.active .ProseMirror > p', { hasText: 'one 119' }).waitFor();
-  const scroll = () => page.evaluate(() => Math.round(document.querySelector('.pane.active').scrollTop));
-  assert.equal(await until(scroll, (top) => top === 1500), 1500);
+  assert.equal(await until(() => scrollOf(page), (top) => top === 1500), 1500);
 }));
