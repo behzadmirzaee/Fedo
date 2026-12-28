@@ -12,6 +12,7 @@ const schema = new Schema({ nodes: {
   code_block: { group: 'block', content: 'text*', code: true },
   'image-block': { group: 'block', attrs: { src: {} } },
 } });
+const tables = new Schema({ nodes: { doc: { content: 'table+' }, table: { content: 'row+' }, row: { content: 'cell+' }, cell: { content: 'text*' }, text: {} } });
 const code = (text) => schema.node('code_block', null, text ? [schema.text(text)] : []);
 const picture = (src) => schema.node('image-block', { src });
 const line = (text) => schema.node('paragraph', null, [schema.text(text)]);
@@ -55,4 +56,11 @@ test('an empty block is not taken for another, and broken settings are left out'
   assert.deepEqual(places(placeRooms(doc, savedRooms(doc, withRoom(placeRooms(doc, []), 0, 'wide')))), []);
   assert.deepEqual(readRooms('x'), []);
   assert.deepEqual(readRooms([null, { kind: 'table' }, { kind: 'table', key: 'k', nth: 0, room: 'huge' }]), []);
+});
+
+test('a table keeps its width when a heading begins or ends with a space, which the file does not keep', () => {
+  const cell = (text) => tables.node('cell', null, [tables.text(text)]);
+  const table = (...headings) => tables.node('doc', null, [tables.node('table', null, [tables.node('row', null, headings.map(cell))])]);
+  const saved = savedRooms(table('One ', ' Two'), { at: new Map([[0, 'wide']]), lost: [] });
+  assert.deepEqual(places(placeRooms(table('One', 'Two'), saved)), [[0, 'wide']]);
 });
