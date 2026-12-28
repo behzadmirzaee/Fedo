@@ -36,8 +36,9 @@ function shortHash(text: string): string {
 }
 function beginning(node: Node): string {
   if (node.type.name === 'table') {
+    // the file keeps no space at the ends of a cell
     const cells: string[] = [];
-    node.firstChild?.forEach((cell) => { cells.push(cell.textContent); });
+    node.firstChild?.forEach((cell) => { cells.push(cell.textContent.trim()); });
     return cells.some(Boolean) ? JSON.stringify(cells) : '';
   }
   return node.type.name === 'code_block' ? node.textContent : String(node.attrs.src ?? '');

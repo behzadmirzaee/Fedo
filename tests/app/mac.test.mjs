@@ -61,18 +61,35 @@ onMac('the shortcuts on the page are the ones of the Mac, and ⇧⌘2 opens the 
 });
 
 onMac('cut, copy, paste and undo work with ⌘', { files: { 'a.md': 'first\n' } }, async (fedo) => {
+  const copies = (text) => until(() => copied(fedo), (now) => now === text);
+  const reads = (text) => until(() => fedo.text(), (now) => now === text);
   await fedo.caretInFirst();
   await press(fedo, 'a', 'command');
   await press(fedo, 'c', 'command');
-  assert.equal(await copied(fedo), 'first');
+  assert.equal(await copies('first'), 'first');
   await fedo.key('ArrowRight');
   await press(fedo, 'v', 'command');
-  assert.equal(await fedo.text(), 'firstfirst');
+  assert.equal(await reads('firstfirst'), 'firstfirst');
   await press(fedo, 'z', 'command');
-  assert.equal(await fedo.text(), 'first');
+  assert.equal(await reads('first'), 'first');
   await press(fedo, 'a', 'command');
   await press(fedo, 'x', 'command');
-  assert.equal(await fedo.text(), '');
+  assert.equal(await reads(''), '');
+});
+
+onMac('⌘→ and ⌘← stay in the table cell that was clicked', { files: { 'a.md': 'text\n\n| One | Two |\n| --- | --- |\n| a | b |\n\nend\n' } }, async (fedo) => {
+  const cells = fedo.page.locator('.pane.active th');
+  const clickCell = async (cell) => {
+    await cell.click();
+    await cell.locator('.ProseMirror-selectednode').waitFor();
+  };
+  await clickCell(cells.first());
+  await fedo.key('Meta+ArrowRight');
+  await fedo.type(' more');
+  await clickCell(cells.last());
+  await fedo.key('Meta+ArrowLeft');
+  await fedo.type('Not ');
+  assert.deepEqual((await cells.allInnerTexts()).map((text) => text.trim()), ['One more', 'Not Two']);
 });
 
 onMac('⌘Q ends Fedo and keeps what was not saved', { files: { 'a.md': 'first\n' } }, async (fedo) => {

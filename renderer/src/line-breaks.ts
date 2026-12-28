@@ -1,10 +1,10 @@
 // The editor's side of line-tags.ts: `<br>` is a line break on the page, and Shift+Enter makes one in a table cell too.
 import { hardbreakSchema, headingSchema, remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { $prose, $remark } from '@milkdown/kit/utils';
 import type { Editor } from '@milkdown/kit/core';
 import type { Node as ProseNode, ResolvedPos } from '@milkdown/kit/prose/model';
-import type { Command, EditorState } from '@milkdown/kit/prose/state';
+import type { Command, EditorState, Selection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { NodeSchema } from '@milkdown/kit/transformer';
 import type { Root } from 'mdast';
@@ -85,12 +85,15 @@ function movesOverBreak({ selection }: EditorState, { key, shiftKey }: KeyboardE
   return (key === 'ArrowDown' && endsLine(nodeAfter)) || (key === 'ArrowUp' && endsLine(nodeBefore));
 }
 
+/** the first click in a cell selects its text as one piece (patches/@milkdown+components) */
+const isCellText = (selection: Selection): boolean => selection instanceof NodeSelection && selection.node.isTextblock && /^table_(?:cell|header)$/.test(selection.$from.parent.type.name);
+
 /**
  * ⌘← and ⌘→ go to an end of the line, which the browser does right. ProseMirror takes them for plain arrows: at a break it
- * steps into another line, and at the end of the text above a picture it selects the picture.
+ * steps into another line, at the end of the text above a picture it selects the picture, and from a clicked cell it goes to the next one.
  */
 const goesToLineEnd = ({ selection }: EditorState, { key, metaKey, ctrlKey, altKey }: KeyboardEvent): boolean =>
-  IS_MAC && metaKey && !ctrlKey && !altKey && (key === 'ArrowLeft' || key === 'ArrowRight') && selection instanceof TextSelection;
+  IS_MAC && metaKey && !ctrlKey && !altKey && (key === 'ArrowLeft' || key === 'ArrowRight') && (selection instanceof TextSelection || isCellText(selection));
 
 /** Shift moves the end of a selection to another line of the same cell; prosemirror-tables looks at the other end and takes whole cells */
 function selectsInCell(view: EditorView, { key, shiftKey }: KeyboardEvent): boolean {
