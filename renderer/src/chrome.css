@@ -287,6 +287,9 @@ body.vertical-tabs #tabstrip { display: none; }
 .menu .mi .ic { width: 18px; height: 18px; display: grid; place-items: center; color: var(--muted); flex: none; }
 .menu .mi .ic svg, .menu .mi .tick svg { width: 18px; height: 18px; }
 .menu .mi .lb { flex: 1; min-width: 0; }
+.menu .mi.hinted { height: 48px; }
+.menu .mi.hinted .lb { line-height: 1.6; }
+.menu .mi.hinted small { display: block; font-size: 11.5px; color: var(--muted); }
 .menu .mi .tick { display: grid; color: var(--accent); margin-inline-start: 12px; }
 .menu .mi .arrow { display: grid; place-items: center; color: var(--muted); margin-inline-start: 12px; }
 .menu .mi .arrow svg { width: 14px; height: 14px; }
@@ -361,7 +364,6 @@ body.vertical-tabs #tabstrip { display: none; }
 .sp-smart { margin-inline-start: auto; height: 30px; padding-inline: 10px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .sp-smart:hover { background: var(--ctl); }
 .sp-smart[aria-pressed='true'] { background: var(--sel); color: var(--accent); }
-.sp-row.smart .sp-val { color: var(--muted); font-weight: 500; }
 .sp-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; }
 .sp-hint { color: var(--muted); font-size: 11px; }
 .sp-reset { height: 30px; padding-inline: 12px; font-size: 12px; }
@@ -1864,4 +1866,13 @@ html[dir='ltr'] .milkdown .milkdown-image-block .nv-img-card .nv-ic-url input.li
 .whole-table-bar .wt-align .wt-b.on { background: var(--ctl-2); box-shadow: var(--sh); color: var(--accent); }
 .whole-table-bar .wt-b.danger { color: var(--danger); }
 .whole-table-bar svg { width: 17px; height: 17px; }
+/* the width button of a block (block-room-icons.ts) shows what is chosen */
+.room-i { display: grid; }
+.room-i > svg { grid-area: 1 / 1; visibility: hidden; }
+.room-i > .r-auto { visibility: visible; }
+[data-nv-room='text'] .room-i > .r-text, [data-nv-room='wide'] .room-i > .r-wide { visibility: visible; }
+[data-nv-room] .room-i > .r-auto { visibility: hidden; }
+html:not(.smart-width) :is(.wt-room, .fd-img-room, .cb-room, [data-nv='nv_table_room']) { display: none !important; }
+.whole-table-bar[data-nv-room] .wt-room, .milkdown .milkdown-image-block[data-nv-room] .image-wrapper .operation > .fd-img-room,
+.milkdown-table-block[data-nv-room] .button-group [data-nv='nv_table_room'] { background: var(--sel); color: var(--accent); }
 .whole-table-bar .wt-sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }

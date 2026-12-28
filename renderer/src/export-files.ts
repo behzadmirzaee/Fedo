@@ -2,7 +2,8 @@
 import type { DocumentHost } from './document-host.js';
 import { carryImages, docImages, resolveImage, settlePictures } from './document-pictures.js';
 import { textOf } from './document-text.js';
-import { getEditorHTML } from './editor.js';
+import { pageRooms } from './block-room-plugin.js';
+import { getEditorHTML, getView } from './editor.js';
 import { shownImageWidths } from './export-images.js';
 import type { ExportLook } from './export-options.js';
 import { exportDocument } from './export.js';
@@ -65,7 +66,7 @@ export function createExports(host: Pick<DocumentHost, 'settings' | 'setMode' | 
     for (const { kind, path: p, pdf = false } of list) {
       try {
         if (kind === 'zip') { made.push(await makeZip(t, p, pdf, look)); continue; }
-        const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: host.tabDir(t), align: host.tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: host.settings().imgFrame !== false,
+        const out = await exportDocument({ kind, layout: look.layout, html: getEditorHTML(t.crepe), tables: tableSizings(t.wys), rooms: pageRooms(getView(t.crepe)), imageWidths: shownImageWidths(t.wys), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: host.tabDir(t), align: host.tabAlign(t), docPath: p, directPath: p, theme: look.theme, imgFrame: host.settings().imgFrame !== false,
           pictureAt: (src) => resolveImage(t, src), picturesBeside: async (page) => { if (t.path && !samePath(dirname(t.path), dirname(p))) await carryImages(t.path, p, textOf(t)); return (await settlePictures(p, page)).content; } });
         if (out) made.push(out);
       } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase() }), 'err', { sub: reasonOf(e) }); }

@@ -295,13 +295,24 @@ html[dir='rtl'] .milkdown .milkdown-table-block .button-group { direction: rtl; 
 .milkdown .ProseMirror :is(.milkdown-table-block, .milkdown-image-block) { margin-block: 1.2em; }
 .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-image-block):first-child { margin-top: 0.2em; }
 /* smart width (wide-blocks.ts): a block that needs more room than the text grows to both sides, up to the block handle's place at the pane's edge */
-.smart-width .milkdown .ProseMirror > [data-wide] {
+.smart-width .milkdown :is(.ProseMirror > *, .milkdown-table-block):is([data-wide], [data-nv-room='wide']):not([data-nv-room='text']) {
+  /* a table inside a list or a quote stands this far from the edges of the text (table-columns.ts) */
+  --left: var(--inset-left, 0px);
+  --right: var(--inset-right, 0px);
+  --text: calc(100% + var(--left) + var(--right));
   --most: calc(var(--pane-width, 0px) - 152px);
-  margin-inline: min(0px, calc((100% - min(var(--wide), var(--most))) / 2));
+  --out: min(0px, calc((var(--text) - min(var(--wide), var(--most))) / 2));
+  margin-left: calc(var(--out) - var(--left));
+  margin-right: calc(var(--out) - var(--right));
 }
-.smart-width [data-wide='mid'] { --wide: 150%; }
-.smart-width [data-wide='large'] { --wide: 225%; }
-.smart-width [data-wide='full'] { --wide: var(--most); }
+.smart-width [data-wide='mid'] { --wide: calc(var(--text) * 1.5); }
+.smart-width [data-wide='large'] { --wide: calc(var(--text) * 2.25); }
+.smart-width [data-wide='picture'] { --wide: calc(var(--text-size) * 51); }
+.smart-width [data-wide='full'], .smart-width [data-nv-room='wide'] { --wide: var(--most); }
+/* over the line beside a quote */
+.smart-width .milkdown blockquote .milkdown-table-block[data-wide], .smart-width .milkdown blockquote .milkdown-table-block[data-nv-room='wide'] { position: relative; z-index: 1; background: var(--bg); border-radius: 14px; }
+.smart-width .milkdown .nv-settle { transition: margin 0.25s ease; }
+@media (prefers-reduced-motion: reduce) { .smart-width .milkdown .nv-settle { transition: none; } }
 /* code starts from the left; Persian texts in it are turned one by one (source-isolates.ts) */
 .milkdown .cm-editor .cm-line { direction: ltr; text-align: left; }
 /* plain-text blocks: no line numbers, no sideways scroll, lines follow their own language */

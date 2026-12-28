@@ -96,6 +96,7 @@
 .pref-title .pref-link { margin-inline-start: auto; font-size: 12.5px; }
 .pref-card { margin-bottom: 14px; border-radius: 14px; background: var(--card); }
 .pref-row { position: relative; width: 100%; min-height: 46px; display: flex; align-items: center; gap: 14px; padding: 6px 16px; text-align: start; }
+.pref-row[hidden] { display: none; }
 .pref-row.tall { min-height: 54px; }
 .pref-row:not(:last-child)::after { content: ''; position: absolute; bottom: 0; inset-inline: 16px; height: 1px; background: var(--rule); }
 .pref-row:is(button, :has(.pref-switch)):hover { background: var(--over); }
@@ -184,7 +185,7 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
 .pref-track input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 99px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
 /* the usual value */
 .pref-track i { position: absolute; top: 18px; inset-inline-start: calc(9px + (100% - 18px) * var(--share)); width: 2px; height: 6px; margin-inline-start: -1px; border-radius: 2px; background: var(--ink-ring); pointer-events: none; }
-.pref-slider-value { width: 44px; flex: none; text-align: center; font-size: 14px; font-weight: 700; }
+.pref-slider-value { width: 72px; flex: none; text-align: center; white-space: nowrap; font-size: 14px; font-weight: 700; }
 
 /* ---------- the list that opens under a button ---------- */
 .pref-picker { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; background: var(--card); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.16); overflow: hidden; }

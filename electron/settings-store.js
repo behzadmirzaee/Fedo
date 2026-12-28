@@ -2,7 +2,7 @@
 // changed since, and every other window hears of it.
 
 /** settings that are collections: windows add and remove entries, and each entry stays on its own. `most`: how many are kept */
-const MAPS = { positions: 100, saveMemory: 100, draftMeta: Infinity };
+const MAPS = { positions: 100, blockWidths: 100, saveMemory: 100, draftMeta: Infinity };
 
 /** @typedef {Record<string, unknown>} Settings */
 /** @typedef {{ put: [string, unknown][], drop: string[] }} Entries */

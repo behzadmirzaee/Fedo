@@ -14,13 +14,13 @@ after(async () => { for (const fedo of running) await fedo.quit(); });
 const row = (cells) => `| ${cells.join(' | ')} |\n`;
 const table = (columns) => row(Array.from({ length: columns }, (_, i) => `Heading ${i}`)) + row(Array(columns).fill('---')) + row(Array(columns).fill('some words'));
 const DOCUMENT = [
-  'A paragraph of text. '.repeat(20), table(2), table(8), '![](wide.png)', '![](tall.png)', '![](small.png)',
+  'A paragraph of text. '.repeat(20), table(2), 'between', table(8), '![](wide.png)', '![](tall.png)', '![](small.png)',
   '```js\nconst a = 1;\n```', `\`\`\`js\nconst long = '${'x'.repeat(90)}';\n\`\`\``, `\`\`\`text\n${'words '.repeat(40)}\n\`\`\``,
   `\`\`\`mermaid\nflowchart LR\n${Array.from({ length: 9 }, (_, i) => `  a${i}[Step number ${i}] --> a${i + 1}[Step number ${i + 1}]`).join('\n')}\n\`\`\``,
   '```mermaid\nflowchart LR\n  a --> b\n```',
   `$$\n${Array.from({ length: 24 }, (_, i) => `x_{${i}}^2`).join(' + ')}\n$$`, '$$\na = b\n$$', `- item\n\n  ${table(8).trim().replaceAll('\n', '\n  ')}`, 'end\n',
 ].join('\n\n');
-const NAMES = ['text', 'smallTable', 'bigTable', 'widePicture', 'tallPicture', 'smallPicture', 'shortCode', 'longCode', 'plainText', 'bigDiagram', 'smallDiagram', 'longFormula', 'shortFormula', 'listTable', 'end'];
+const NAMES = ['text', 'smallTable', 'between', 'bigTable', 'widePicture', 'tallPicture', 'smallPicture', 'shortCode', 'longCode', 'plainText', 'bigDiagram', 'smallDiagram', 'longFormula', 'shortFormula', 'listTable', 'end'];
 const FILES = { 'a.md': DOCUMENT, 'wide.png': picture(1600, 900), 'tall.png': picture(900, 1600), 'small.png': picture(200, 100) };
 const open = ['a.md'];
 
@@ -54,7 +54,7 @@ test('only the blocks that need it are wider than the text, and they stay in the
   await readThrough(fedo);
   const now = await blocks(fedo);
   assert.equal(now.text.width, 578);
-  for (const name of ['smallTable', 'tallPicture', 'smallPicture', 'shortCode', 'plainText', 'smallDiagram', 'shortFormula', 'listTable', 'end']) assert.equal(now[name].width, 578, name);
+  for (const name of ['smallTable', 'tallPicture', 'smallPicture', 'shortCode', 'plainText', 'smallDiagram', 'shortFormula', 'end']) assert.equal(now[name].width, 578, name);
   assert.equal(now.widePicture.width, 867);
   for (const name of ['bigTable', 'longCode', 'bigDiagram', 'longFormula']) assert.ok(now[name].width > 800, `${name}: ${now[name].width}`);
   for (const [name, { middle, left, right }] of Object.entries(now)) {
@@ -91,7 +91,39 @@ test('wide blocks stay inside a narrow window, a zoomed page and one half of a s
   assert.deepEqual(fedo.errors, []);
 });
 
-test('a table being written in grows once it needs more room', async () => {
+/** the tables of the page: the step and the width of each, and how far its middle is from the middle of the text */
+const tables = (fedo) => fedo.page.evaluate(() => {
+  const text = document.querySelector('.pane.active .ProseMirror > p').getBoundingClientRect();
+  return [...document.querySelectorAll('.pane.active .milkdown-table-block')].map((block) => {
+    const { left, width } = block.getBoundingClientRect();
+    return { step: block.dataset.wide ?? null, width: Math.round(width), off: Math.round(left + width / 2 - text.left - text.width / 2) };
+  });
+});
+const indented = (text, by) => text.trimEnd().split('\n').map((line) => by + line).join('\n');
+
+test('tables that follow each other are as wide as the widest of them; text between them parts them', async () => {
+  const fedo = await start({ files: { 'a.md': ['text', table(2), table(8), 'between', table(2), 'end\n'].join('\n\n') }, settings: { smartWidth: true, sidebar: false } });
+  await resize(fedo, 1400);
+  const [first, second, third] = await tables(fedo);
+  assert.ok(second.width > 800);
+  assert.equal(first.width, second.width);
+  assert.equal(third.width, 578);
+  assert.deepEqual(fedo.errors, []);
+});
+
+test('a table in a list or a quote gets room too, in the middle of the text', async () => {
+  const document = ['text', `- item\n\n${indented(table(8), '  ')}\n\n  - deeper\n\n${indented(table(8), '    ')}`, `> quote\n>\n${indented(table(8), '> ')}`, `- item\n\n${indented(table(2), '  ')}`, 'end\n'].join('\n\n');
+  const fedo = await start({ files: { 'a.md': document }, settings: { smartWidth: true, sidebar: false } });
+  await resize(fedo, 1400);
+  const [inList, deeper, inQuote, small] = await tables(fedo);
+  for (const one of [inList, deeper, inQuote]) { assert.ok(one.width > 800, String(one.width)); assert.ok(Math.abs(one.off) <= 1, String(one.off)); }
+  assert.equal(deeper.width, inList.width);
+  assert.equal(small.step, null);
+  assert.ok(small.width < 578);
+  assert.deepEqual(fedo.errors, []);
+});
+
+test('a table being written in keeps its width, and gets the room it needs once the caret leaves it', async () => {
   const fedo = await start({ files: { 'a.md': table(4) + '\nend\n' }, settings: { smartWidth: true, sidebar: false } });
   await resize(fedo, 1400);
   const step = () => fedo.page.evaluate(() => document.querySelector('.milkdown-table-block').dataset.wide ?? null);
@@ -99,7 +131,15 @@ test('a table being written in grows once it needs more room', async () => {
   await fedo.page.locator('.milkdown-table-block th').first().click();
   await fedo.key('End');
   await fedo.type(' that is now much longer than before');
+  await wait(400);
+  assert.equal(await step(), null);
+  assert.equal((await tables(fedo))[0].width, 578);
+  await fedo.page.locator('.milkdown-table-block th').nth(1).click();
+  await wait(300);
+  assert.equal(await step(), null, 'another cell of the same table');
+  await fedo.page.locator('.ProseMirror > p', { hasText: 'end' }).click();
   assert.equal(await until(step), 'mid');
+  assert.ok(await until(async () => (await tables(fedo))[0].width === 867), 'and its columns fill it');
   assert.deepEqual(fedo.errors, []);
 });
 
@@ -125,7 +165,12 @@ test('smart is one of the page widths in the settings', async () => {
   await fedo.page.locator('.pref-seg button', { hasText: 'Smart' }).click();
   assert.equal(await pageWidth(fedo), '706px');
   assert.equal(await until(() => saved(fedo).smartWidth), true);
+  const letters = fedo.page.locator('.pref-slider', { hasText: 'Line length' });
+  await letters.locator('input').fill('95');
+  assert.equal(await pageWidth(fedo), '860px');
+  assert.equal(await letters.locator('.pref-slider-value').innerText(), '95 letters');
   await fedo.page.locator('.pref-seg button', { hasText: 'Narrow' }).click();
+  assert.equal(await letters.isVisible(), false);
   assert.equal(await pageWidth(fedo), '720px');
   await until(async () => (await blocks(fedo)).bigTable.step === null);
   assert.equal((await blocks(fedo)).bigTable.step, null);
@@ -133,22 +178,36 @@ test('smart is one of the page widths in the settings', async () => {
   assert.deepEqual(fedo.errors, []);
 });
 
-test('in the size panel a number turns smart off, and its button turns it on again', async () => {
+test('in the size panel + and − change the letters of a line while it is smart, and its button turns it off', async () => {
   const fedo = await start({ files: FILES, open, settings: { smartWidth: true } });
   await fedo.page.locator('#st-size').click();
   const smart = fedo.page.locator('.sp-smart'), width = fedo.page.locator('.sp-row', { has: smart });
   assert.equal(await smart.getAttribute('aria-pressed'), 'true');
-  await width.locator('.sp-btn[title="More"], .sp-btn').first().click();
-  assert.equal(await smart.getAttribute('aria-pressed'), 'false');
-  assert.ok(['746px', '666px'].includes(await pageWidth(fedo)), await pageWidth(fedo));
+  assert.equal(await width.locator('.sp-val').innerText(), '75 letters');
+  const more = width.locator('.sp-btn[title="More"]'), less = width.locator('.sp-btn[title="Less"]');
+  await more.click();
+  assert.equal(await smart.getAttribute('aria-pressed'), 'true');
+  assert.equal(await width.locator('.sp-val').innerText(), '80 letters');
+  assert.equal(await pageWidth(fedo), `${Math.round(17 * 34 * 80 / 75) + 128}px`);
+  for (let i = 0; i < 9; i++) await less.click();
+  assert.equal(await width.locator('.sp-val').innerText(), '55 letters');
+  // a picture is as wide as with any other line
+  await resize(fedo, 1400);
+  assert.equal(await until(async () => (await blocks(fedo)).widePicture.width === 867), true);
+  assert.equal((await blocks(fedo)).text.width, 424);
+  assert.equal(await until(() => saved(fedo).lineLetters === 55), true);
   await smart.click();
+  assert.equal(await width.locator('.sp-val').innerText(), '860');
+  await less.click();
+  assert.equal(await pageWidth(fedo), '820px');
+  await smart.click();
+  for (let i = 0; i < 4; i++) await more.click();
   assert.equal(await pageWidth(fedo), '706px');
-  // the number follows the text size
+  // the page follows the text size
   await fedo.page.locator('.sp-row').first().locator('.sp-btn').first().click();
   const size = await fedo.page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--text-size')));
   assert.notEqual(size, 17);
   assert.equal(await pageWidth(fedo), `${size * 34 + 128}px`);
-  assert.equal(await width.locator('.sp-val').innerText(), String(size * 34 + 128));
   assert.deepEqual(fedo.errors, []);
 });
 
