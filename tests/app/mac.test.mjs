@@ -75,7 +75,7 @@ onMac('cut, copy, paste and undo work with ⌘', { files: { 'a.md': 'first\n' } 
   assert.equal(await fedo.text(), '');
 });
 
-onMac('⌘→ and ⌘← stay in the table cell that was clicked', { files: { 'a.md': 'text\n\n| One | Two |\n| --- | --- |\n| a | b |\n' } }, async (fedo) => {
+onMac('⌘→ and ⌘← stay in the table cell that was clicked', { files: { 'a.md': 'text\n\n| One | Two |\n| --- | --- |\n| a | b |\n\nend\n' } }, async (fedo) => {
   const cells = fedo.page.locator('.pane.active th');
   const clickCell = async (cell) => {
     await cell.click();
