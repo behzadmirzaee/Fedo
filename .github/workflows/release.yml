@@ -1,7 +1,8 @@
-# Publishes a release. Two ways to start it:
+# Publishes a release. Three ways to start it:
 #  - push to main with a new "version" in package.json: if no release with that
 #    version exists yet, one is built and published (the tag vX.Y.Z is created too);
-#  - push a tag such as v2.4.0.
+#  - push a tag such as v2.4.0;
+#  - by hand, on a branch or tag: adds the Mac file to the release of its version, when that has none yet.
 # A version such as 3.8.0-beta.1 becomes a pre-release: only those who turned beta versions on get it.
 # The Windows installer and latest.yml (read by the app's updater) are attached.
 # The Mac file takes longer, so it joins the release afterwards. A push to main also adds it to a release that has none yet.
@@ -12,6 +13,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -37,6 +39,8 @@ jobs:
           if [[ "$v" == *-* ]]; then echo "beta=true" >> "$GITHUB_OUTPUT"; else echo "beta=false" >> "$GITHUB_OUTPUT"; fi
           if files=$(gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null); then
             echo "Release v$v already exists."; echo "new=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "::error::There is no release v$v to add a Mac file to."; exit 1
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
