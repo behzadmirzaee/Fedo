@@ -2,7 +2,7 @@
  * The settings window: surfaces, rows and controls. Colours are mixed from the theme's own, so they fit every theme;
  * the text colours (--ink-*) are fitted to these surfaces in settings-ink.ts.
  */
-.pref-modal, .dialog {
+.pref-modal, .dialog, .size-panel.looks {
   --nav: color-mix(in srgb, var(--fg) 7%, var(--bg));
   --pane: color-mix(in srgb, var(--nav) 58%, var(--bg));
   --card: color-mix(in srgb, #fff 56%, var(--bg));
@@ -26,7 +26,7 @@
   font-size: 13.5px; line-height: 1.6; white-space: nowrap;
   user-select: none;
 }
-.pref-modal.dark, .dialog.dark {
+.pref-modal.dark, .dialog.dark, .size-panel.looks.dark {
   --nav: color-mix(in srgb, #000 14%, var(--bg));
   --pane: var(--bg);
   --card: color-mix(in srgb, var(--fg) 5%, var(--bg));
@@ -181,7 +181,7 @@ button.pref-row .pref-end img { width: 18px; height: 18px; }
 .pref-track { position: relative; flex: 1; height: 24px; }
 .pref-track input { appearance: none; position: relative; display: block; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }
 .pref-track input::-webkit-slider-runnable-track { height: 4px; border-radius: 9px; background: linear-gradient(to right, var(--accent) calc(9px + (100% - 18px) * var(--share)), color-mix(in srgb, var(--fg) 22%, var(--card)) 0); }
-.pref-modal[dir='rtl'] .pref-track input::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--accent) calc(9px + (100% - 18px) * var(--share)), color-mix(in srgb, var(--fg) 22%, var(--card)) 0); }
+:is(.pref-modal, .size-panel)[dir='rtl'] .pref-track input::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--accent) calc(9px + (100% - 18px) * var(--share)), color-mix(in srgb, var(--fg) 22%, var(--card)) 0); }
 .pref-track input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 99px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
 /* the usual value */
 .pref-track i { position: absolute; top: 18px; inset-inline-start: calc(9px + (100% - 18px) * var(--share)); width: 2px; height: 6px; margin-inline-start: -1px; border-radius: 2px; background: var(--ink-ring); pointer-events: none; }

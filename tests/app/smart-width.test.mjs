@@ -46,6 +46,8 @@ async function readThrough(fedo) {
   await wait(300);
 }
 const pageWidth = (fedo) => fedo.page.evaluate(() => document.documentElement.style.getPropertyValue('--page-width'));
+/** the slider for the length of a line, of the kind of page that is on */
+const shownLine = (fedo) => fedo.page.locator('.pref-slider:visible', { hasText: 'Line length' });
 const saved = (fedo) => JSON.parse(readFileSync(join(fedo.profile, 'settings.json'), 'utf8'));
 
 test('only the blocks that need it are wider than the text, and they stay in the middle', async () => {
@@ -145,10 +147,14 @@ test('a table being written in keeps its width, and gets the room it needs once 
 
 test('who had Fedo before keeps the page width; a new install starts with the smart one', async () => {
   const old = await start({ files: FILES, open, settings: { pageWidth: 1000 } });
-  assert.equal(await pageWidth(old), '1000px');
+  // 115 letters is the nearest to it
+  assert.equal(await pageWidth(old), '1014px');
   assert.equal((await blocks(old)).bigTable.step, null);
   await openSettings(old, 'font');
-  assert.equal(await old.page.locator('.pref-seg button.on').innerText(), 'Medium');
+  assert.equal(await old.page.locator('.pref-seg button.on').innerText(), 'Classic');
+  await old.key('Escape');
+  await old.page.locator('#st-size').click();
+  assert.equal(await shownLine(old).locator('.pref-slider-value').innerText(), '115 letters');
 
   const folder = mkdtempSync(join(tmpdir(), 'fedo-test-'));
   const profile = join(folder, 'profile');
@@ -159,55 +165,97 @@ test('who had Fedo before keeps the page width; a new install starts with the sm
   assert.equal(await until(() => saved(fresh).smartWidth), true);
 });
 
-test('smart is one of the page widths in the settings', async () => {
+test('the settings switch between smart and classic, and each keeps the length of its own line', async () => {
   const fedo = await start({ files: FILES, open });
   await openSettings(fedo, 'font');
+  const line = shownLine(fedo), hint = fedo.page.locator('.width-hint');
+  assert.equal(await pageWidth(fedo), '860px');
+  assert.match(await hint.innerText(), /as wide as text/);
+  await line.locator('input').fill('200');
+  assert.equal(await pageWidth(fedo), `${Math.round(17 * 34 * 200 / 75) + 128}px`);
   await fedo.page.locator('.pref-seg button', { hasText: 'Smart' }).click();
   assert.equal(await pageWidth(fedo), '706px');
+  assert.match(await hint.innerText(), /wider than text/);
   assert.equal(await until(() => saved(fedo).smartWidth), true);
-  const letters = fedo.page.locator('.pref-slider', { hasText: 'Line length' });
-  await letters.locator('input').fill('95');
+  await line.locator('input').fill('95');
   assert.equal(await pageWidth(fedo), '860px');
-  assert.equal(await letters.locator('.pref-slider-value').innerText(), '95 letters');
-  await fedo.page.locator('.pref-seg button', { hasText: 'Narrow' }).click();
-  assert.equal(await letters.isVisible(), false);
-  assert.equal(await pageWidth(fedo), '720px');
+  assert.equal(await line.locator('.pref-slider-value').innerText(), '95 letters');
+  await fedo.page.locator('.pref-seg button', { hasText: 'Classic' }).click();
+  assert.equal(await line.locator('.pref-slider-value').innerText(), '200 letters');
   await until(async () => (await blocks(fedo)).bigTable.step === null);
   assert.equal((await blocks(fedo)).bigTable.step, null);
-  assert.equal(await until(() => saved(fedo).smartWidth === false), true);
+  assert.equal(await until(() => saved(fedo).smartWidth === false && saved(fedo).classicLetters === 200 && saved(fedo).lineLetters === 95), true);
+  await fedo.page.locator('.pref-link', { hasText: 'Reset to default' }).click();
+  assert.equal(await pageWidth(fedo), '706px');
   assert.deepEqual(fedo.errors, []);
 });
 
-test('in the size panel + and − change the letters of a line while it is smart, and its button turns it off', async () => {
+test('the size panel has a slider for each, and the page follows it', async () => {
   const fedo = await start({ files: FILES, open, settings: { smartWidth: true } });
   await fedo.page.locator('#st-size').click();
-  const smart = fedo.page.locator('.sp-smart'), width = fedo.page.locator('.sp-row', { has: smart });
-  assert.equal(await smart.getAttribute('aria-pressed'), 'true');
-  assert.equal(await width.locator('.sp-val').innerText(), '75 letters');
-  const more = width.locator('.sp-btn[title="More"]'), less = width.locator('.sp-btn[title="Less"]');
-  await more.click();
-  assert.equal(await smart.getAttribute('aria-pressed'), 'true');
-  assert.equal(await width.locator('.sp-val').innerText(), '80 letters');
+  const line = shownLine(fedo);
+  assert.equal(await line.locator('.pref-slider-value').innerText(), '75 letters');
+  await line.locator('input').focus();
+  await fedo.key('ArrowRight');
+  assert.equal(await line.locator('.pref-slider-value').innerText(), '80 letters');
   assert.equal(await pageWidth(fedo), `${Math.round(17 * 34 * 80 / 75) + 128}px`);
-  for (let i = 0; i < 9; i++) await less.click();
-  assert.equal(await width.locator('.sp-val').innerText(), '55 letters');
+  await line.locator('input').fill('55');
   // a picture is as wide as with any other line
   await resize(fedo, 1400);
   assert.equal(await until(async () => (await blocks(fedo)).widePicture.width === 867), true);
   assert.equal((await blocks(fedo)).text.width, 424);
   assert.equal(await until(() => saved(fedo).lineLetters === 55), true);
-  await smart.click();
-  assert.equal(await width.locator('.sp-val').innerText(), '860');
-  await less.click();
-  assert.equal(await pageWidth(fedo), '820px');
-  await smart.click();
-  for (let i = 0; i < 4; i++) await more.click();
-  assert.equal(await pageWidth(fedo), '706px');
+  await fedo.page.locator('.pref-seg button', { hasText: 'Classic' }).click();
+  assert.equal(await line.locator('.pref-slider-value').innerText(), '95 letters');
+  assert.equal(await pageWidth(fedo), '860px');
   // the page follows the text size
-  await fedo.page.locator('.sp-row').first().locator('.sp-btn').first().click();
-  const size = await fedo.page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--text-size')));
-  assert.notEqual(size, 17);
-  assert.equal(await pageWidth(fedo), `${size * 34 + 128}px`);
+  await fedo.page.locator('.size-panel .pref-slider', { hasText: 'Text size' }).locator('input').fill('20');
+  assert.equal(await pageWidth(fedo), `${Math.round(20 * 34 * 95 / 75) + 128}px`);
+  await fedo.page.locator('.sp-reset', { hasText: 'Save as default' }).click();
+  assert.equal(await until(() => saved(fedo).userDefaults?.classicLetters), 95);
+  assert.deepEqual(fedo.errors, []);
+});
+
+test('the text being read stays in sight while a slider of the size panel changes the page', async () => {
+  const long = Array.from({ length: 120 }, (_, i) => `## Part ${i}\n\n${'Some words in a paragraph. '.repeat(40)}`).join('\n\n');
+  const fedo = await start({ files: { 'a.md': long }, open, settings: { smartWidth: true } });
+  const atTop = () => fedo.page.evaluate(() => {
+    const top = document.querySelector('.pane.active').getBoundingClientRect().top;
+    return [...document.querySelectorAll('.ProseMirror h2')].find((heading) => heading.getBoundingClientRect().bottom > top + 1).textContent;
+  });
+  await fedo.page.evaluate(() => { document.querySelectorAll('.ProseMirror h2')[60].scrollIntoView(); });
+  await wait(300);
+  assert.equal(await atTop(), 'Part 60');
+  await fedo.page.locator('#st-size').click();
+  await shownLine(fedo).locator('input').fill('95');
+  assert.equal(await until(() => pageWidth(fedo), (width) => width === '860px'), '860px');
+  await wait(300);
+  assert.equal(await atTop(), 'Part 60');
+  assert.deepEqual(fedo.errors, []);
+});
+
+test('the link beside the hint shows both widths in pictures, and a picture chooses its width', async () => {
+  const fedo = await start({ files: FILES, open, settings: { smartWidth: true } });
+  const guide = fedo.page.locator('.width-guide'), chosen = guide.locator('[aria-checked="true"] .width-name');
+  await openSettings(fedo, 'font');
+  await fedo.page.locator('.width-link').click();
+  assert.equal(await guide.locator('svg[viewBox="0 0 300 262"]').count(), 2);
+  assert.equal(await chosen.innerText(), 'Smart');
+  await guide.locator('.width-card', { hasText: 'Classic' }).click();
+  assert.equal(await chosen.innerText(), 'Classic');
+  assert.equal(await pageWidth(fedo), '860px');
+  await fedo.key('Escape');
+  assert.equal(await guide.count(), 0);
+  assert.equal(await fedo.page.locator('.pref-seg button.on').innerText(), 'Classic', 'the settings are still open and show it');
+  await fedo.key('Escape');
+
+  await fedo.page.locator('#st-size').click();
+  await fedo.page.locator('.width-link').click();
+  await fedo.key('ArrowRight');
+  assert.equal(await chosen.innerText(), 'Smart');
+  await guide.locator('.pref-round').click();
+  assert.equal(await fedo.page.locator('.size-panel .pref-seg button.on').innerText(), 'Smart', 'the panel is still open too');
+  assert.equal(await shownLine(fedo).locator('.pref-slider-value').innerText(), '75 letters');
   assert.deepEqual(fedo.errors, []);
 });
 

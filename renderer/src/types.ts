@@ -42,7 +42,7 @@ export type Settings = Omit<typeof DEFAULTS, 'recent' | 'hiddenItems' | 'locked'
   blockWidths: Record<string, SavedRoom[]>;
   saveMemory: Record<string, SaveMemory>;
   updateBeta: boolean | null;
-  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth' | 'smartWidth' | 'lineLetters'>> | null;
+  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'smartWidth' | 'lineLetters' | 'classicLetters'>> | null;
   folder: string | null;
   lastColor: { color: string | null; bg: string | null };
   trRecent: string[];

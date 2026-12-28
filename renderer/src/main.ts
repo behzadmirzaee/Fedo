@@ -18,6 +18,7 @@ import './recent-list.css';
 import './telegram.css';
 import './settings.css';
 import './messages.css';
+import './width.css';
 
 import vazAr400 from '@fontsource/vazirmatn/files/vazirmatn-arabic-400-normal.woff2?url';
 import vazAr700 from '@fontsource/vazirmatn/files/vazirmatn-arabic-700-normal.woff2?url';

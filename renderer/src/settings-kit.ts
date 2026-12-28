@@ -11,6 +11,8 @@ export const EXTERNAL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="curre
 export interface SettingSpec {
   label: string;
   hint?: string;
+  /** takes the place of the hint, for one that changes or holds a link */
+  liveHint?: HTMLElement;
   /** more words the search finds it by */
   words?: string;
   /** what the pointer resting on the row tells */
@@ -28,7 +30,7 @@ function markedLabel(label: string, range: LabelRange): ElementChild[] {
 
 export function drawSetting(spec: SettingSpec, range: LabelRange = null): HTMLElement {
   return el('div', { class: 'pref-row' + (spec.hint ? ' tall' : ''), title: spec.tip },
-    el('span', { class: 'pref-tx' }, el('span', { class: 'pref-name' }, markedLabel(spec.label, range)), spec.hint ? el('small', {}, spec.hint) : null),
+    el('span', { class: 'pref-tx' }, el('span', { class: 'pref-name' }, markedLabel(spec.label, range)), spec.hint ? el('small', {}, spec.liveHint ?? spec.hint) : null),
     el('span', { class: 'pref-end' }, spec.end()));
 }
 
@@ -85,7 +87,7 @@ export function prefStepper(text: () => string, step: (by: 1 | -1) => void): HTM
 export interface SliderSpec {
   label: string;
   /** the sign at both ends, small and big */
-  sign: string;
+  sign?: string;
   min: number;
   max: number;
   step: number;
@@ -111,9 +113,9 @@ export function prefSlider(spec: SliderSpec): HTMLElement {
   input.addEventListener('change', () => spec.apply(Number(input.value)));
   paint();
   return el('div', { class: 'pref-row pref-slider' }, el('span', { class: 'pref-name' }, spec.label),
-    el('span', { class: 'pref-sign small', 'aria-hidden': 'true' }, spec.sign),
+    spec.sign ? el('span', { class: 'pref-sign small', 'aria-hidden': 'true' }, spec.sign) : null,
     el('span', { class: 'pref-track' }, input, el('i', { style: `--share:${share(spec.usual)}`, title: tr('common.defaultTag') })),
-    el('span', { class: 'pref-sign', 'aria-hidden': 'true' }, spec.sign), value);
+    spec.sign ? el('span', { class: 'pref-sign', 'aria-hidden': 'true' }, spec.sign) : null, value);
 }
 
 type ButtonKind = 'plain' | 'primary' | 'danger';

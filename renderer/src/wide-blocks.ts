@@ -1,5 +1,5 @@
 // Marks the blocks that are shown wider than the text while the page width is smart; style.css does the rest.
-import { smartText, wideStep } from './smart-width.js';
+import { textWidth, wideStep } from './smart-width.js';
 import type { BlockStep } from './smart-width.js';
 
 export interface SmartLook { size: number; letters: number }
@@ -8,7 +8,7 @@ let look: SmartLook | null = null;
 /** the size of the text while the width is smart, else null */
 export const smartTextSize = (): number | null => look?.size ?? null;
 /** the width of the text while it is smart, else null */
-export const smartTextWidth = (): number | null => look && smartText(look.size, look.letters);
+export const smartTextWidth = (): number | null => look && textWidth(look.size, look.letters);
 
 export function setSmartLook(now: SmartLook | null): void {
   look = now;

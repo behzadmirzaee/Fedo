@@ -7,11 +7,11 @@ import { secondWindow, until, wait, withFedo } from '../helpers/app.mjs';
 
 const saved = (fedo) => JSON.parse(readFileSync(join(fedo.profile, 'settings.json'), 'utf8'));
 const fontSize = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror p, .ProseMirror')).fontSize);
-/** smaller text with the buttons of the size popover */
+/** smaller text with the slider of the size popover */
 async function smaller(page, times) {
   await page.locator('#st-size').click();
-  const less = page.locator('.sp-btn[title="Less"]').first();
-  for (let i = 0; i < times; i++) await less.click();
+  await page.locator('.size-panel input').first().focus();
+  for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
 }
 

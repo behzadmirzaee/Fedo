@@ -361,9 +361,6 @@ body.vertical-tabs #tabstrip { display: none; }
 .sp-btn:hover { background: var(--ctl); }
 .sp-btn svg { width: 14px; height: 14px; }
 .sp-val { min-width: 48px; text-align: center; font-weight: 600; }
-.sp-smart { margin-inline-start: auto; height: 30px; padding-inline: 10px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.sp-smart:hover { background: var(--ctl); }
-.sp-smart[aria-pressed='true'] { background: var(--sel); color: var(--accent); }
 .sp-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; }
 .sp-hint { color: var(--muted); font-size: 11px; }
 .sp-reset { height: 30px; padding-inline: 12px; font-size: 12px; }
