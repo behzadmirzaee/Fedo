@@ -73,8 +73,7 @@ test('saved on the computer, safe mode goes along to the file (#192)', withTeleg
   await fedo.key('Control+Shift+s');
   await fedo.page.locator('.save-modal .sv-link').first().click();
   assert.equal(await inFront(fedo, 'mine.md'), 'mine.md');
-  await wait(SETTLE);
-  const names = await remembered(fedo);
+  const names = await until(() => remembered(fedo), (list) => list?.join().endsWith('mine.md'));
   assert.equal(names.length, 1, names.join());
   assert.match(names[0], /mine\.md$/);
   await closeTab(fedo, 'mine.md');
