@@ -22,14 +22,15 @@
 /* ---------- the window with the two pictures ---------- */
 .dialog.width-guide { width: min(680px, calc(100vw - 32px)); padding: 22px 24px 24px; gap: 18px; overflow-y: auto; }
 .width-head { flex: none; display: flex; align-items: center; justify-content: space-between; }
+.dialog .width-same { margin: -12px 0 0; color: var(--ink-muted); line-height: 1.8; }
 .width-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .width-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 16px; border-radius: 16px; background: var(--card); box-shadow: var(--lift); text-align: start; line-height: 1.8; }
 .width-card[aria-checked='true'] { box-shadow: 0 0 0 2px var(--accent); }
-.dialog .width-card:focus-visible { outline-offset: 4px; }
+.dialog .width-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent); }
 .width-sketch svg { display: block; width: 100%; height: auto; border-radius: 9px; background: var(--pane); }
 .width-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-inline: 6px; font-size: 15px; font-weight: 700; }
 .width-name i { width: 18px; height: 18px; flex: none; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--ink-ring); }
 .width-card[aria-checked='true'] .width-name i { box-shadow: inset 0 0 0 5.5px var(--accent); }
 .width-text { padding-inline: 6px; color: var(--ink-muted); }
-.width-text b { font-weight: 600; color: var(--fg); }
-@media (max-width: 560px) { .width-cards { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .dialog .width-same { margin: -12px 0 0; color: var(--ink-muted); line-height: 1.8; }
+.width-cards { grid-template-columns: 1fr; } }

@@ -177,6 +177,8 @@ test('the settings switch between smart and classic, and each keeps the length o
   assert.equal(await pageWidth(fedo), '706px');
   assert.match(await hint.innerText(), /wider than text/);
   assert.equal(await until(() => saved(fedo).smartWidth), true);
+  await line.locator('input').fill('200');
+  assert.equal(await pageWidth(fedo), `${Math.round(17 * 34 * 200 / 75) + 128}px`, 'a smart line gets as long as a classic one');
   await line.locator('input').fill('95');
   assert.equal(await pageWidth(fedo), '860px');
   assert.equal(await line.locator('.pref-slider-value').innerText(), '95 letters');
@@ -239,7 +241,7 @@ test('the link beside the hint shows both widths in pictures, and a picture choo
   const guide = fedo.page.locator('.width-guide'), chosen = guide.locator('[aria-checked="true"] .width-name');
   await openSettings(fedo, 'font');
   await fedo.page.locator('.width-link').click();
-  assert.equal(await guide.locator('svg[viewBox="0 0 300 262"]').count(), 2);
+  assert.equal(await guide.locator('svg[viewBox="0 0 300 240"]').count(), 2);
   assert.equal(await chosen.innerText(), 'Smart');
   await guide.locator('.width-card', { hasText: 'Classic' }).click();
   assert.equal(await chosen.innerText(), 'Classic');

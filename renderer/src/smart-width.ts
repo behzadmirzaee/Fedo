@@ -5,8 +5,7 @@ import type { ColumnNeed } from './column-widths.js';
 const TEXT_PER_SIZE = 34;
 const USUAL_LETTERS = 75;
 /** how long a line can be, in letters, for either kind of page */
-export const LINE_LETTERS = { min: 55, max: 95, step: 5 } as const;
-export const CLASSIC_LETTERS = { min: 55, max: 200, step: 5 } as const;
+export const LINE_LETTERS = { min: 55, max: 200, step: 5 } as const;
 /** what the page's own margins take, left and right together (style.css) */
 const PAGE_MARGINS = 128;
 /** the sepia theme shows its text a little larger */
@@ -42,7 +41,7 @@ export const pageWidthNow = (settings: WidthSettings): number => textWidth(textS
 
 /** the classic line that comes nearest to a page this wide */
 export function classicLettersFor(page: number, size: number): number {
-  const { min, max, step } = CLASSIC_LETTERS;
+  const { min, max, step } = LINE_LETTERS;
   const letters = (page - PAGE_MARGINS) * USUAL_LETTERS / (size * TEXT_PER_SIZE);
   return Math.min(max, Math.max(min, Math.round(letters / step) * step));
 }
