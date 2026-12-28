@@ -2,13 +2,13 @@
 // narrower later (window, sidebar, split view, a tab opened in the background) the picture was cropped.
 
 import { pictureNeed } from './smart-width.js';
-import { widen } from './wide-blocks.js';
+import { widenPicture } from './wide-blocks.js';
 
 /** the height that goes with the width the image has now */
 function fit(host: HTMLElement): void {
   const img = host.querySelector<HTMLImageElement>(':scope > .image-wrapper img');
   if (!img?.naturalWidth || !img.isConnected) return;
-  widen(host, pictureNeed(img.naturalWidth, img.naturalHeight), 'mid');
+  widenPicture(host, pictureNeed(img.naturalWidth, img.naturalHeight));
   const cs = getComputedStyle(host);
   const hostW = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
   if (hostW <= 0) return; // hidden tab: done when it shows

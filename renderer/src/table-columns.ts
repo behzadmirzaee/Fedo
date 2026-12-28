@@ -11,8 +11,8 @@ import { autoWidths, dragWidths, DRAG_MIN, isShort, readableWidth, refitWidths, 
 import { closestFrom } from './dom.js';
 import { t as tr } from './i18n.js';
 import { sideFade } from './side-fade.js';
-import { tableNeed } from './smart-width.js';
-import { smartTextSize, widen } from './wide-blocks.js';
+import { tableNeed, wideStep, widestStep, type WideStep } from './smart-width.js';
+import { setStep, smartTextSize, smartTextWidth } from './wide-blocks.js';
 import { zoomOf } from './zoom.js';
 
 /** the button in the column tools that gives a dragged column its automatic width back */
@@ -28,6 +28,10 @@ interface SizedTable {
   needs: ColumnNeed[];
   widths: number[];
   room: number;
+  /** the width the table has by itself: less than the text's inside a list or a quote */
+  own: number;
+  /** it has been given its step at least once */
+  placed: boolean;
   hand: HandWidths | null;
   stopFade: (() => void) | null;
 }
@@ -42,6 +46,12 @@ const NEW_COLUMN = 128;
 const ALMOST_FULL = 18;
 /** the top of a border belongs to the «+» that adds a column */
 const ADD_ZONE = 10;
+
+/** a table gets its new width gently once it is no longer written in (style.css) */
+const SETTLE_CLASS = 'nv-settle';
+const SETTLE_TIME = 300;
+
+interface PlacedTable { block: HTMLElement; node: Node; pos: number; sized: SizedTable }
 
 const remembered = new Map<string, Map<string, HandWidths>>();
 const sizers = new Set<TableSizer>();
@@ -101,7 +111,7 @@ class TableSizer {
     const list: TableSizing[] = [];
     this.eachTable((block) => {
       const sized = this.tables.get(block);
-      list.push({ needs: sized?.needs ?? [], hand: sized?.hand ? sized.widths : null });
+      list.push({ needs: sized?.needs ?? [], hand: sized?.hand ? sized.widths : null, step: shownStep(block) });
     });
     return list;
   }
@@ -109,13 +119,14 @@ class TableSizer {
   /** fonts or text size changed: every cell has another width */
   remeasure(): void {
     if (this.view.isDestroyed) return;
-    this.eachTable((block, node) => { this.layout(block, node, true); });
+    this.sync(true);
   }
 
   /** Sizes the tables that changed. A cell being written in is measured once the caret leaves it, so columns don't jump. */
-  sync(): void {
+  sync(remeasure = false): void {
     if (this.view.isDestroyed || this.dragging) return;
     const cell = caretCell(this.view.state);
+    const tables: PlacedTable[] = [];
     this.eachTable((block, node, pos) => {
       // before the room is asked: a tab that loads behind another has none, and is sized once it is shown
       this.watchRoom(block);
@@ -123,10 +134,29 @@ class TableSizer {
       const room = this.roomOf(block);
       if (!room) return;
       const writing = known?.cell === cell && cell.startsWith(`${String(pos)}:`) && columnCount(known.node) === columnCount(node);
-      if (known && known.room === room && known.node === node) return;
-      if (known && known.room === room && writing) { this.growWhileWriting(block, known, node, cell); return; }
-      this.layout(block, node, known?.node !== node);
+      let sized = known;
+      if (!remeasure && known && writing) { if (known.node !== node) this.growWhileWriting(block, known, node, cell); }
+      else if (remeasure || known?.node !== node) sized = this.measure(block, node, cell);
+      if (sized) tables.push({ block, node, pos, sized });
     });
+    this.widenTables(tables, cell, remeasure);
+    for (const { block, sized } of tables) if (this.roomOf(block) !== sized.room || !sized.widths.length) this.fill(block, sized);
+  }
+
+  /** Tables that follow each other get the same width. One being written in keeps its own until the caret leaves it, and so do its neighbours. */
+  private widenTables(tables: readonly PlacedTable[], cell: string, atOnce: boolean): void {
+    const text = smartTextWidth(), size = smartTextSize() ?? 0;
+    for (const group of neighbours(tables)) {
+      const held = !atOnce && group.some(({ pos, sized }) => sized.placed && cell.startsWith(`${String(pos)}:`));
+      const step = text === null ? null : widestStep(group.map(({ block, sized }) => (
+        block.dataset.nvRoom || startsListItem(block) ? null : wideStep(tableNeed(sized.needs, size), text, sized.own))));
+      for (const { block, sized } of group) {
+        if (held && sized.placed) continue;
+        if (sized.placed && !atOnce && (block.dataset.wide ?? null) !== step) settle(block);
+        sized.placed = true;
+        setStep(block, step);
+      }
+    }
   }
 
   /** The cell being written in never wraps for want of a little room: its column grows with the text, and only grows. */
@@ -145,8 +175,6 @@ class TableSizer {
     if (!now) return;
     now.natural += ALMOST_FULL;
     now.header += row ? 0 : ALMOST_FULL;
-    widenTable(block, needs);
-    sized.room = this.roomOf(block);
     const widths = sized.hand ? changeWidth(sized.widths, { ...sized, needs }, column, readableWidth(now) - width) : autoWidths(needs, sized.room);
     if ((widths[column] ?? 0) <= width) return;
     sized.needs = needs;
@@ -174,18 +202,25 @@ class TableSizer {
     return Math.max(0, (block.querySelector('.table-wrapper')?.clientWidth ?? 0) - TRAY);
   }
 
-  private layout(block: HTMLElement, node: Node, measure: boolean): void {
+  private measure(block: HTMLElement, node: Node, cell: string): SizedTable | undefined {
     const table = block.querySelector<HTMLTableElement>('table.children');
-    if (!table || !this.roomOf(block)) return;
+    if (!table) return undefined;
     const known = this.tables.get(block);
     const count = columnCount(node);
-    const needs = known && !measure ? known.needs : measureColumns(block, table, count);
-    widenTable(block, needs);
-    const room = this.roomOf(block);
     let hand = known ? known.hand : this.recall(node);
     if (hand && hand.widths.length !== count) hand = null;
-    const sized: SizedTable = { node, cell: caretCell(this.view.state), needs, room, hand, widths: [], stopFade: known?.stopFade ?? null };
+    const sized: SizedTable = {
+      node, cell, needs: measureColumns(block, table, count), room: 0, own: markInsets(block, this.root), placed: known?.placed ?? false,
+      hand, widths: [], stopFade: known?.stopFade ?? null,
+    };
     this.tables.set(block, sized);
+    return sized;
+  }
+
+  /** shares the room the table has now among its columns */
+  private fill(block: HTMLElement, sized: SizedTable): void {
+    sized.room = this.roomOf(block);
+    const { hand, needs, room } = sized;
     this.apply(block, sized, hand ? fitHand(hand, needs, room) : autoWidths(needs, room));
     this.remember(sized);
   }
@@ -327,7 +362,47 @@ class TableSizer {
   };
 }
 
-const widenTable = (block: HTMLElement, needs: readonly ColumnNeed[]): void => { widen(block, tableNeed(needs, smartTextSize() ?? 0)); };
+/** tables with nothing between them, in groups */
+function neighbours(tables: readonly PlacedTable[]): PlacedTable[][] {
+  const groups: PlacedTable[][] = [];
+  let end = -1;
+  for (const table of tables) {
+    const group = table.pos === end ? groups.at(-1) : undefined;
+    if (group) group.push(table); else groups.push([table]);
+    end = table.pos + table.node.nodeSize;
+  }
+  return groups;
+}
+
+/** the first thing of a list item stands beside its bullet, and wider it would cover it */
+const startsListItem = (block: HTMLElement): boolean => !block.previousElementSibling && !!block.parentElement?.closest('li');
+
+function settle(block: HTMLElement): void {
+  block.classList.add(SETTLE_CLASS);
+  setTimeout(() => { block.classList.remove(SETTLE_CLASS); }, SETTLE_TIME);
+}
+
+function innerEdges(box: HTMLElement): { left: number; right: number } {
+  const { left, right } = box.getBoundingClientRect(), cs = getComputedStyle(box), zoom = zoomOf(box);
+  return { left: left + parseFloat(cs.paddingLeft) * zoom, right: right - parseFloat(cs.paddingRight) * zoom };
+}
+/** Tells style.css how far a table inside a list or a quote stands from the edges of the text. Returns the width it has there. */
+function markInsets(block: HTMLElement, page: HTMLElement): number {
+  const parent = block.parentElement ?? page;
+  const text = innerEdges(page), own = innerEdges(parent), zoom = zoomOf(page);
+  if (parent !== page) {
+    block.style.setProperty('--inset-left', `${String((own.left - text.left) / zoom)}px`);
+    block.style.setProperty('--inset-right', `${String((text.right - own.right) / zoom)}px`);
+  }
+  return Math.round((own.right - own.left) / zoom);
+}
+
+function shownStep(block: HTMLElement): WideStep | null {
+  if (smartTextSize() === null || block.dataset.nvRoom === 'text') return null;
+  if (block.dataset.nvRoom === 'wide') return 'full';
+  const { wide } = block.dataset;
+  return wide === 'mid' || wide === 'large' || wide === 'full' ? wide : null;
+}
 
 /** One column gets wider or narrower. A table that scrolls has no width to keep, so there the others stay as they are. */
 function changeWidth(from: readonly number[], sized: SizedTable, column: number, by: number): number[] {
@@ -405,7 +480,7 @@ export function remeasureTables(): void {
 }
 
 /** what an export needs to size a table as it is on screen */
-export interface TableSizing { needs: ColumnNeed[]; hand: number[] | null }
+export interface TableSizing { needs: ColumnNeed[]; hand: number[] | null; step: WideStep | null }
 
 /** Every table of an editor, in document order, for export. */
 export function tableSizings(root: HTMLElement): TableSizing[] {

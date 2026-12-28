@@ -1,5 +1,6 @@
 // Settings › Font & reading: a live preview, the four document fonts, and the size and spacing new documents start with.
 import { FEDO_DOC } from './default-settings.js';
+import { LINE_LETTERS } from './smart-width.js';
 import { DEFAULT_EN_FONT, FONTS, docFontStack, loadSystemFonts } from './fonts.js';
 import { langLocale, t as tr } from './i18n.js';
 import type { DocLook, FontChoice, SettingsHost } from './settings-host.js';
@@ -26,9 +27,10 @@ const PAGE_WIDTHS = [
   { value: FEDO_DOC.pageWidth, name: 'settings.font.medium', preview: '80%' },
   { value: 1040, name: 'settings.font.wide', preview: '94%' },
 ] as const;
-const SMART_PREVIEW = '64%';
+/** of the smart width at its usual line, in percent */
+const SMART_PREVIEW = 64;
 const PREVIEW_HEADING = 1.45;
-const LIMITS = { fontSize: { min: 12, max: 32, step: 1 }, lineHeight: { min: 1.2, max: 3, step: 0.05 } } as const;
+const LIMITS = { fontSize: { min: 12, max: 32, step: 1 }, lineHeight: { min: 1.2, max: 3, step: 0.05 }, lineLetters: LINE_LETTERS } as const;
 
 /** with a plain point: the Persian decimal sign reads like a slash */
 const spacingText = (value: number): string => new Intl.NumberFormat(langLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value).replace('٫', '.');
@@ -77,11 +79,11 @@ function livePreview(host: SettingsHost): { node: HTMLElement; paint: (look?: Pa
   const text = el('div', {}, tr('settings.font.sampleText'));
   const page = el('div', { class: 'pref-preview-page' }, heading, text);
   const paint = (look: Partial<DocLook> = {}, fonts: FontChoice = {}): void => {
-    const { fontSize, lineHeight, pageWidth, smartWidth } = { ...host.docDefaults(), ...look };
+    const { fontSize, lineHeight, pageWidth, smartWidth, lineLetters } = { ...host.docDefaults(), ...look };
     const stacks = host.docFonts(fonts);
     Object.assign(heading.style, { fontFamily: stacks.head, fontSize: `${Math.round(fontSize * PREVIEW_HEADING)}px` });
     Object.assign(text.style, { fontFamily: stacks.text, fontSize: `${fontSize}px`, lineHeight: String(lineHeight) });
-    page.style.width = smartWidth ? SMART_PREVIEW : PAGE_WIDTHS.find((width) => width.value === pageWidth)?.preview ?? PAGE_WIDTHS[1].preview;
+    page.style.width = smartWidth ? `${String(Math.round(SMART_PREVIEW * lineLetters / FEDO_DOC.lineLetters))}%` : PAGE_WIDTHS.find((width) => width.value === pageWidth)?.preview ?? PAGE_WIDTHS[1].preview;
   };
   paint();
   return { node: el('div', { class: 'pref-preview', 'aria-label': tr('settings.font.preview'), role: 'img' }, page), paint };
@@ -95,15 +97,19 @@ const widthChoice = (host: SettingsHost, changed: () => void): HTMLElement => pr
   (width) => { host.setDocDefaults(width === SMART ? { smartWidth: true, pageWidth: FEDO_DOC.pageWidth } : { smartWidth: false, pageWidth: width }); changed(); });
 
 function sizeCard(host: SettingsHost, preview: (look?: Partial<DocLook>) => void, changed: () => void): HTMLElement {
-  const slider = (key: 'fontSize' | 'lineHeight', label: string, sign: string, text: (value: number) => string): HTMLElement => prefSlider({
+  const slider = (key: keyof typeof LIMITS, label: string, sign: string, text: (value: number) => string): HTMLElement => prefSlider({
     label, sign, ...LIMITS[key], value: host.docDefaults()[key], usual: FEDO_DOC[key], text,
     preview: (value) => preview({ [key]: value }),
     apply: (value) => { host.setDocDefaults({ [key]: value }); changed(); },
   });
+  const letters = slider('lineLetters', tr('settings.font.lineLength'), '↔', (value) => tr('settings.font.letters', { n: fa(value) }));
+  const showLetters = (): void => { letters.hidden = !host.docDefaults().smartWidth; };
+  showLetters();
   return prefCard(
     slider('fontSize', tr('settings.font.textSize'), tr('color.glyph'), (value) => fa(value)),
     slider('lineHeight', tr('settings.font.lineHeight'), '≡', spacingText),
-    drawSetting({ label: tr('settings.font.pageWidth'), hint: tr('settings.font.smartHint'), end: () => [widthChoice(host, changed)] }));
+    drawSetting({ label: tr('settings.font.pageWidth'), hint: tr('settings.font.smartHint'), end: () => [widthChoice(host, () => { showLetters(); changed(); })] }),
+    letters);
 }
 
 function pageBody(host: SettingsHost): HTMLElement[] {
@@ -122,7 +128,7 @@ function pageBody(host: SettingsHost): HTMLElement[] {
   const sizes = el('div', {});
   const paintReset = (): void => {
     const now = host.docDefaults();
-    reset.hidden = now.fontSize === FEDO_DOC.fontSize && now.lineHeight === FEDO_DOC.lineHeight && now.pageWidth === FEDO_DOC.pageWidth && now.smartWidth === FEDO_DOC.smartWidth;
+    reset.hidden = now.fontSize === FEDO_DOC.fontSize && now.lineHeight === FEDO_DOC.lineHeight && now.pageWidth === FEDO_DOC.pageWidth && now.smartWidth === FEDO_DOC.smartWidth && now.lineLetters === FEDO_DOC.lineLetters;
     preview.paint();
   };
   const drawSizes = (): void => { sizes.replaceChildren(sizeCard(host, preview.paint, paintReset)); paintReset(); };
@@ -139,6 +145,7 @@ function fontSettings(host: SettingsHost, open: () => void): SettingSpec[] {
   return [
     ...Object.values(fontSlots()).map((slot) => ({ label: slot.label, words, end: () => [fontButton(host, slot, () => {})] })),
     value(tr('settings.font.textSize'), fa(now.fontSize)), value(tr('settings.font.lineHeight'), spacingText(now.lineHeight)),
+    ...(now.smartWidth ? [value(tr('settings.font.lineLength'), tr('settings.font.letters', { n: fa(now.lineLetters) }))] : []),
     { label: tr('settings.font.pageWidth'), hint: tr('settings.font.smartHint'), words: 'width smart هوشمند', end: () => [widthChoice(host, () => {})] },
   ];
 }

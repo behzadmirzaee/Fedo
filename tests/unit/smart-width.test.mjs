@@ -2,21 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers/ts.mjs';
 
-const { codeNeed, pageWidthNow, pictureNeed, smartText, tableNeed, wideStep } = await import('../../renderer/src/smart-width.ts');
-const look = { smartWidth: true, pageWidth: 860, fontSize: 17, theme: 'light' };
+const { codeNeed, pageWidthNow, pictureNeed, smartText, tableNeed, widestStep, wideStep } = await import('../../renderer/src/smart-width.ts');
+const look = { smartWidth: true, lineLetters: 75, pageWidth: 860, fontSize: 17, theme: 'light' };
 const column = (natural) => ({ natural, header: 60, word: 60 });
 
 test('the smart page follows the text size; a chosen width does not', () => {
   assert.equal(pageWidthNow(look), 706);
   assert.equal(pageWidthNow({ ...look, fontSize: 20 }), 808);
   assert.equal(pageWidthNow({ ...look, theme: 'sepia' }), 19 * 34 + 128);
+  assert.deepEqual([55, 95].map((lineLetters) => pageWidthNow({ ...look, lineLetters })), [424 + 128, 732 + 128]);
   assert.equal(pageWidthNow({ ...look, smartWidth: false, fontSize: 20 }), 860);
 });
 
 test('a block gets the first step that holds it', () => {
-  const text = smartText(17);
+  const text = smartText(17, 75);
   assert.deepEqual([text, text + 1, 867, 868, 1300, 1301].map((need) => wideStep(need, text)), [null, 'mid', 'mid', 'large', 'large', 'full']);
-  assert.equal(wideStep(5000, text, 'mid'), 'mid');
+  assert.equal(wideStep(560, text, 540), 'mid', 'in a list, where a block is narrower than the text');
+  assert.deepEqual([widestStep([null, 'large', 'mid']), widestStep([null, null])], ['large', null]);
 });
 
 test('a table asks for its columns, but a long text column for no more than a readable one', () => {

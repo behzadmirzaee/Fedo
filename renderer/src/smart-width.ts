@@ -1,8 +1,11 @@
 // The «smart» page width: text keeps a line that is easy to read, and a block that needs more gets it in a few steps.
 import type { ColumnNeed } from './column-widths.js';
 
-/** a line this many times the text size holds about 75 letters, Persian or English */
+/** a line this many times the text size holds about as many letters as USUAL_LETTERS, Persian or English */
 const TEXT_PER_SIZE = 34;
+const USUAL_LETTERS = 75;
+/** how long a line of the smart width can be, in letters */
+export const LINE_LETTERS = { min: 55, max: 95, step: 5 } as const;
 /** what the page's own margins take, left and right together (style.css) */
 const PAGE_MARGINS = 128;
 /** the sepia theme shows its text a little larger */
@@ -12,6 +15,8 @@ const SEPIA_EXTRA = 2;
 export const WIDE_STEPS = { mid: 1.5, large: 2.25, full: Infinity } as const;
 export type WideStep = keyof typeof WIDE_STEPS;
 const STEPS: readonly WideStep[] = ['mid', 'large', 'full'];
+/** a picture has one step of its own, whatever the length of a line (`--wide` in style.css and export.ts): a wider one would be too high for the window */
+export type BlockStep = WideStep | 'picture';
 
 /** a longer column wraps its text, so it asks for no more than this at the usual text size */
 const COLUMN_MAX = 320;
@@ -23,21 +28,22 @@ const CODE_LETTER = 0.6 * 0.9;
 const CODE_FRAME = 72;
 const TAB = 4;
 
-export interface WidthSettings { smartWidth: boolean; pageWidth: number; fontSize: number; theme: string }
+export interface WidthSettings { smartWidth: boolean; lineLetters: number; pageWidth: number; fontSize: number; theme: string }
 
 /** the size the document's text is shown in */
 export const textSize = ({ fontSize, theme }: Pick<WidthSettings, 'fontSize' | 'theme'>): number => fontSize + (theme === 'sepia' ? SEPIA_EXTRA : 0);
 
-export const smartText = (size: number): number => Math.round(size * TEXT_PER_SIZE);
+export const smartText = (size: number, letters: number): number => Math.round(size * TEXT_PER_SIZE * letters / USUAL_LETTERS);
 
 /** the page with its margins, whether chosen or smart */
-export const pageWidthNow = (settings: WidthSettings): number => (settings.smartWidth ? smartText(textSize(settings)) + PAGE_MARGINS : settings.pageWidth);
+export const pageWidthNow = (settings: WidthSettings): number => (settings.smartWidth ? smartText(textSize(settings), settings.lineLetters) + PAGE_MARGINS : settings.pageWidth);
 
-/** the first step that holds `need`; null when the text's own width does. Nothing goes past `widest`. */
-export function wideStep(need: number, text: number, widest: WideStep = 'full'): WideStep | null {
-  if (need <= text) return null;
-  return STEPS.find((step) => step === widest || need <= text * WIDE_STEPS[step]) ?? null;
+/** the first step that holds `need`; null when it fits in `own`, the width the block has by itself (less than the text's inside a list) */
+export function wideStep(need: number, text: number, own = text): WideStep | null {
+  if (need <= own) return null;
+  return STEPS.find((step) => need <= text * WIDE_STEPS[step]) ?? null;
 }
+export const widestStep = (steps: readonly (WideStep | null)[]): WideStep | null => STEPS.findLast((step) => steps.includes(step)) ?? null;
 
 export function tableNeed(columns: readonly ColumnNeed[], size: number): number {
   if (columns.length < 2) return 0;

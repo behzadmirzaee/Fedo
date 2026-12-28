@@ -1,4 +1,5 @@
 // Shapes shared by several modules. Types only: nothing here ends up in the bundle.
+import type { SavedRoom } from './block-room.js';
 import type { SaveMemory, SavePlace } from './save-memory.js';
 import type { Crepe } from '@milkdown/crepe';
 import type { EditorView } from '@codemirror/view';
@@ -31,15 +32,17 @@ export interface DraftMeta {
 }
 
 /** every setting: the ones with a default, plus those that exist only once the person has used a feature */
-export type Settings = Omit<typeof DEFAULTS, 'recent' | 'hiddenItems' | 'locked' | 'positions' | 'saveMemory' | 'userDefaults' | 'folder' | 'lastColor' | 'updateBeta' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
+export type Settings = Omit<typeof DEFAULTS, 'recent' | 'hiddenItems' | 'locked' | 'positions' | 'blockWidths' | 'saveMemory' | 'userDefaults' | 'folder' | 'lastColor' | 'updateBeta' | 'trRecent' | 'aiIconCustom' | 'aiModelCache'> & {
   recent: RecentFile[];
   locked: string[];
   /** the buttons of the bars and the main menu that are hidden (ids of bar-catalog.ts) */
   hiddenItems: string[];
   positions: Record<string, { sel: number; scroll: number; source: boolean }>;
+  /** the widths chosen for the blocks of a document */
+  blockWidths: Record<string, SavedRoom[]>;
   saveMemory: Record<string, SaveMemory>;
   updateBeta: boolean | null;
-  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth' | 'smartWidth'>> | null;
+  userDefaults: Partial<Pick<typeof DEFAULTS, 'fontSize' | 'lineHeight' | 'pageWidth' | 'smartWidth' | 'lineLetters'>> | null;
   folder: string | null;
   lastColor: { color: string | null; bg: string | null };
   trRecent: string[];
@@ -102,6 +105,8 @@ export interface Tab {
   letScroll?: () => void;
   saveTimer: number | null;
   draftId: DraftId | null;
+  /** the widths chosen for its blocks */
+  rooms?: SavedRoom[];
   groupId: GroupId | null;
   locked?: boolean;
   draftTimer?: number;

@@ -11,7 +11,7 @@ import { fitTelegramInk } from './telegram-ink.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import type { Settings, Tab } from './types.js';
 import { el } from './ui.js';
-import { setSmartTextSize } from './wide-blocks.js';
+import { setSmartLook } from './wide-blocks.js';
 
 const api = window.api;
 
@@ -80,7 +80,7 @@ export function createPageLook(host: PageLookHost): PageLook {
     const root = document.documentElement.style;
     root.setProperty('--text-size', textSize(settings) + 'px');
     root.setProperty('--page-width', pageWidthNow(settings) + 'px');
-    setSmartTextSize(settings.smartWidth ? textSize(settings) : null);
+    setSmartLook(settings.smartWidth ? { size: textSize(settings), letters: settings.lineLetters } : null);
     root.setProperty('--line-height', String(settings.lineHeight));
     root.setProperty('--zoom', String(settings.zoom || 1));
     host.checkNarrow();

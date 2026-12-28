@@ -14,7 +14,7 @@ export interface SettingsChange {
 /** how this window looks right now: other windows keep their own */
 const OWN = new Set(['zoom', 'sidebar', 'sideView', 'sideOutline', 'sideFiles', 'sideSplit', 'outlineAll', 'folder']);
 /** nothing on the screen changes with these */
-const UNSEEN = new Set(['positions', 'saveMemory', 'draftMeta', 'locked', 'recent', 'lastSaveDir', 'lastSavePlace', 'uiLang', 'persianFixes']);
+const UNSEEN = new Set(['positions', 'blockWidths', 'saveMemory', 'draftMeta', 'locked', 'recent', 'lastSaveDir', 'lastSavePlace', 'uiLang', 'persianFixes']);
 
 const samePlace = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 const isMap = (value: unknown): value is Settings => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -22,7 +22,7 @@ const isMap = (value: unknown): value is Settings => typeof value === 'object' &
 function entriesOf(key: string, value: unknown): Map<string, unknown> | null {
   if (key === 'recent' && Array.isArray(value)) return new Map(value.filter((file: unknown): file is { path: string } => isMap(file) && typeof file.path === 'string').map((file) => [samePlace(file.path), file]));
   if (key === 'locked' && Array.isArray(value)) return new Map(value.map((id: unknown) => [String(id), id]));
-  if (['positions', 'saveMemory', 'draftMeta'].includes(key) && isMap(value)) return new Map(Object.entries(value));
+  if (['positions', 'blockWidths', 'saveMemory', 'draftMeta'].includes(key) && isMap(value)) return new Map(Object.entries(value));
   return null;
 }
 const text = (value: unknown): string | undefined => JSON.stringify(value);

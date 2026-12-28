@@ -1,4 +1,5 @@
 // Saving a document: to its file, to a new one, or in Telegram alone.
+import { rememberRooms } from './block-room-memory.js';
 import type { DocumentHost } from './document-host.js';
 import { carryImages, settlePictures } from './document-pictures.js';
 import { currentText, docOf, textOf } from './document-text.js';
@@ -193,9 +194,10 @@ export function createSaving(host: DocumentHost, { askSavePath, exportTo, tookFr
     } else if (mark === 'waiting') toast(tr('telegram.offline'), 'info', { sub: tr('telegram.toast.later'), icon: SEND_ICON });
     else if (mark === 'failed' && !telegramState().halted) toast(tr('telegram.toast.notSent'), 'err', { sub: tr('telegram.toast.notSentHint'), actions: [retryAction(() => { void save(t); })] });
   }
-  /** safe mode is remembered under the name the document has from now on; `left`: see `withNewName` */
+  /** safe mode, and the widths of its blocks, are remembered under the name the document has from now on; `left`: see `withNewName` */
   function carryLock(t: Tab, left: string | null): void {
     host.settings().locked = withNewName(host.settings().locked, left, t);
+    rememberRooms(host.settings(), t);
     host.persistSettings();
   }
   /** the text got new picture addresses on saving: only those change in the editor, so the caret and undo stay */

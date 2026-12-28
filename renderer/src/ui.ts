@@ -296,9 +296,9 @@ function buildMenu(items, level, detached = false) {
       m.append(g);
       continue;
     }
-    const mi = el('div', { class: 'mi' + (it.checked ? ' checked' : '') + (it.sub ? ' has-sub' : '') + (it.danger ? ' danger' : '') },
+    const mi = el('div', { class: 'mi' + (it.checked ? ' checked' : '') + (it.sub ? ' has-sub' : '') + (it.danger ? ' danger' : '') + (it.hint ? ' hinted' : '') },
       m.classList.contains('has-icons') ? el('span', { class: 'ic', html: it.icon || '' }) : null,
-      el('span', { class: 'lb', style: it.style || null }, it.label),
+      el('span', { class: 'lb', style: it.style || null }, it.label, it.hint ? el('small', {}, it.hint) : null),
       it.badge ? el('span', { class: 'badge' }, it.badge) : null,
       it.count ? el('span', { class: 'ct' + (it.quiet ? ' quiet' : '') }, it.count) : null,
       it.tag ? el('span', { class: 'mtag' }, it.tag) : null,

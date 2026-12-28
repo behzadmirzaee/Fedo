@@ -49,6 +49,11 @@ html[dir='ltr'] .milkdown .milkdown-code-block .cb-hint { direction: ltr; }
 .milkdown-code-block .cb-edit { background: none; color: var(--muted); }
 .milkdown-code-block .cb-edit:hover, .milkdown-code-block.selected .cb-edit { background: var(--ctl); color: var(--fg); }
 .milkdown-code-block.cb-open .cb-edit { background: var(--ctl-2); color: var(--fg); box-shadow: var(--sh); }
+/* the width of the block (block-room-icons.ts); only blocks that stand on the page itself get wider */
+.milkdown-code-block .cb-room { width: 28px; height: 28px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: none; color: var(--muted); }
+.milkdown-code-block .cb-room .cb-t, .ProseMirror :not(.ProseMirror) > .milkdown-code-block .cb-room { display: none; }
+.milkdown-code-block .cb-room:hover { background: var(--ctl); color: var(--fg); }
+.milkdown-code-block[data-nv-room] .cb-room { background: var(--sel); color: var(--accent); }
 .milkdown-code-block .cb-lang { height: 26px; padding: 0 8px; border-radius: 8px; background: none; color: var(--muted); display: flex; align-items: center; gap: 4px; direction: ltr; font: 500 12px 'Inter', var(--font-ui); }
 .milkdown-code-block .cb-lang .cb-i svg { width: 12px; height: 12px; }
 .milkdown-code-block .cb-lang:hover, .milkdown-code-block .cb-lang[aria-expanded='true'] { background: var(--ctl); color: var(--fg); }
@@ -122,6 +127,10 @@ html[dir='ltr'] .milkdown .milkdown-code-block .cb-hint { direction: ltr; }
   display: flex; position: absolute; top: 8px; left: 8px; height: 26px; padding: 0 9px; border-radius: 999px; align-items: center; gap: 5px;
   background: var(--ctl-2); box-shadow: var(--sh); font-size: 11.5px; font-weight: 600; color: var(--fg);
 }
+/* a formula has no bar of its own: the button stands across from «edit», also while its source is open */
+.milkdown-code-block .cb-room-f { display: none; }
+.milkdown-code-block[data-kind='latex']:not(.cb-empty):is(:hover, .selected, .cb-open) .cb-room-f { display: grid; position: absolute; top: 7px; right: 8px; z-index: 1; }
+html[dir='ltr'] .milkdown-code-block .cb-room-f { right: auto !important; left: 8px; }
 html[dir='ltr'] .milkdown-code-block .cb-pen { left: auto !important; right: 8px; }
 .milkdown-code-block .cb-pen svg { width: 13px !important; height: 13px !important; }
 .milkdown-code-block .cb-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }

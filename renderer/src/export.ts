@@ -10,8 +10,9 @@ import { LINE_GAP_CSS, addLineGaps } from './line-gap.js';
 import { captionImages } from './export-images.js';
 import { EXPORT_THEMES } from './export-options.js';
 import { isPlainLang } from './code-block-kinds.js';
-import { codeNeed, smartText, tableNeed, WIDE_STEPS, wideStep } from './smart-width.js';
-import { smartTextSize, widen } from './wide-blocks.js';
+import type { Room } from './block-room.js';
+import { codeNeed, WIDE_STEPS } from './smart-width.js';
+import { smartTextSize, smartTextWidth, setStep, widen, widenPicture } from './wide-blocks.js';
 import type { TableSizing } from './table-columns.js';
 
 const AUTO = 'p,h1,h2,h3,h4,h5,h6,li,ul,ol,blockquote,table,td,th,figcaption';
@@ -71,8 +72,8 @@ function isDarkSheet(theme) {
 }
 /** the page of an HTML file; with the smart width its text is as wide as in the editor, though its margins are smaller */
 function webPageWidth(): number {
-  const size = smartTextSize();
-  if (size !== null) return smartText(size) + PAGE_PADDING;
+  const text = smartTextWidth();
+  if (text !== null) return text + PAGE_PADDING;
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-width')) || WEB_WIDTH;
 }
 function themeVars(theme) {
@@ -122,6 +123,7 @@ img { max-width: 100%; }
 @media screen { article > [data-wide] { margin-inline: min(0px, calc((100% - min(var(--wide), 100vw - 80px)) / 2)); } }
 [data-wide='mid'] { --wide: 150%; }
 [data-wide='large'] { --wide: 225%; }
+[data-wide='picture'] { --wide: calc(var(--text-size) * 51); }
 [data-wide='full'] { --wide: 100vw; }
 figure { margin: 1.2em 0; text-align: center; break-inside: avoid; }
 figure img { display: block; margin: 0 auto; }
@@ -250,11 +252,11 @@ function sizeTables(doc: Document, sizings: TableSizing[], onPaper: boolean) {
   const tables = [...doc.querySelectorAll('table')];
   if (tables.length !== sizings.length) return;
   const page = webPageWidth();
-  const size = smartTextSize();
   tables.forEach((table, i) => {
-    const { needs = [], hand = null } = sizings[i] ?? {};
+    const { needs = [], hand = null, step: shown = null } = sizings[i] ?? {};
     if (!needs.length || needs.length !== table.rows[0]?.cells.length) return;
-    const step = size === null || onPaper ? null : wideStep(tableNeed(needs, size), page - PAGE_PADDING);
+    // a table inside a list or a quote stays there: only the editor knows how far it stands from the text
+    const step = onPaper || table.parentElement?.tagName !== 'ARTICLE' ? null : shown;
     const wide = (page - PAGE_PADDING) * (step ? Math.min(WIDE_STEPS[step], WIDE_STEPS.large) : 1);
     const room = (onPaper ? PAPER_WIDTH : wide) - TRAY;
     const least = needs.map(readableWidth);
@@ -284,13 +286,16 @@ function sizeTables(doc: Document, sizings: TableSizing[], onPaper: boolean) {
   });
 }
 /** a web page with the smart width: its pictures, diagrams and code get the room they have in the editor (tables: sizeTables) */
-function widenForWeb(doc: Document, size: number) {
-  for (const block of doc.querySelectorAll<HTMLElement>('article > :is(figure, .mermaid, pre.nv-num)')) {
-    const image = block.querySelector('img'), diagram = block.querySelector('svg');
-    if (block.tagName === 'FIGURE') widen(block, parseFloat(image?.style.width ?? '') || 0, 'mid');
-    else if (block.className === 'mermaid') widen(block, parseFloat(diagram?.style.maxWidth ?? '') || 0);
-    else widen(block, codeNeed([...block.querySelectorAll('.ln')].map((line) => line.textContent).join('\n'), size));
-  }
+function widenForWeb(doc: Document, size: number, rooms: readonly (Room | null)[]) {
+  const blocks = [...doc.querySelectorAll<HTMLElement>('article > *')];
+  const chosen = blocks.length === rooms.length ? rooms : [];
+  blocks.forEach((block, i) => {
+    const room = chosen[i];
+    if (room) setStep(block, room === 'wide' ? 'full' : null);
+    else if (block.tagName === 'FIGURE') widenPicture(block, parseFloat(block.querySelector('img')?.style.width ?? '') || 0);
+    else if (block.className === 'mermaid') widen(block, parseFloat(block.querySelector('svg')?.style.maxWidth ?? '') || 0);
+    else if (block.matches('pre.nv-num')) widen(block, codeNeed([...block.querySelectorAll('.ln')].map((line) => line.textContent).join('\n'), size));
+  });
 }
 const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
 
@@ -342,6 +347,8 @@ interface ExportJob {
   imgFrame?: boolean;
   /** each table's columns, in document order */
   tables?: TableSizing[];
+  /** the width chosen for each block of the page, in document order */
+  rooms?: (Room | null)[];
   /** how wide each image block is on screen, in document order; 0 when it isn't known */
   imageWidths?: number[];
   /** the whole address of a picture; the document and the PDF may be in different folders */
@@ -349,7 +356,7 @@ interface ExportJob {
   /** gives an HTML file's pictures their place beside it, and the page with their addresses */
   picturesBeside?: (page: string) => Promise<string>;
 }
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [], imageWidths = [], pictureAt, picturesBeside }: ExportJob) {
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light', imgFrame = false, tables = [], rooms = [], imageWidths = [], pictureAt, picturesBeside }: ExportJob) {
   if (!EXPORT_THEMES.some((x) => x === theme)) theme = 'light';
   const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
@@ -379,7 +386,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     if (kind === 'pdf') n.classList.add('nv-wrap');
   });
   const size = smartTextSize();
-  if (kind === 'html' && size !== null) widenForWeb(doc, size);
+  if (kind === 'html' && size !== null) widenForWeb(doc, size, rooms);
   const fonts = await fontFaces();
   const plainText = doc.body.textContent || '';
   const docLang = /[A-Za-z]/.test(plainText) && !/[\u0600-\u06FF]/.test(plainText) ? 'en' : 'fa';

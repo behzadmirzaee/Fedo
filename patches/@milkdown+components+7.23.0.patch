@@ -310,7 +310,7 @@ index d1926c0..3b767a6 100644
        const app = createApp(ListItem, {
          label,
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..376242f 100644
+index 5ecaaae..3bbe50c 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
 @@ -459,7 +459,7 @@ function createDragOverHandler(refs) {
@@ -474,7 +474,7 @@ index 5ecaaae..376242f 100644
      return () => {
        return /* @__PURE__ */ h(
          "div",
-@@ -912,12 +958,25 @@ const TableBlock = defineComponent({
+@@ -912,12 +958,26 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -499,12 +499,13 @@ index 5ecaaae..376242f 100644
 +            nvButton("nv_col_after"),
 +            nvSep(),
 +            nvButton("nv_col_auto"),
++            nvButton("nv_table_room"),
 +            nvSep(),
 +            /* @__PURE__ */ h("button", { type: "button", class: "nv-danger", title: nvTitle("delete_col"), onPointerdown: deleteSelected }, /* @__PURE__ */ h(Icon, { icon: config.renderButton("delete_col") }))
            )
          ),
          /* @__PURE__ */ h(
-@@ -940,9 +999,17 @@ const TableBlock = defineComponent({
+@@ -940,9 +1000,17 @@ const TableBlock = defineComponent({
              {
                "data-show": "false",
                class: "button-group",
@@ -523,7 +524,7 @@ index 5ecaaae..376242f 100644
            )
          ),
          /* @__PURE__ */ h("div", { class: "table-wrapper", ref: tableWrapperRef }, /* @__PURE__ */ h(
-@@ -1022,7 +1089,7 @@ class TableNodeView {
+@@ -1022,7 +1090,7 @@ class TableNodeView {
    update(node) {
      if (node.type !== this.node.type) return false;
      if (node.sameMarkup(this.node) && node.content.eq(this.node.content))
@@ -532,7 +533,7 @@ index 5ecaaae..376242f 100644
      this.node = node;
      this.nodeRef.value = node;
      return true;
-@@ -1058,6 +1125,21 @@ handleClick_fn = function(event) {
+@@ -1058,6 +1126,21 @@ handleClick_fn = function(event) {
    const view = this.view;
    if (!view.editable) return false;
    const { state, dispatch } = view;
@@ -554,7 +555,7 @@ index 5ecaaae..376242f 100644
    const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
    if (!pos) return false;
    const $pos = state.doc.resolve(pos.inside);
-@@ -1074,6 +1156,18 @@ handleClick_fn = function(event) {
+@@ -1074,6 +1157,18 @@ handleClick_fn = function(event) {
    const { from } = node;
    const selection = NodeSelection.create(state.doc, from + 1);
    if (state.selection.eq(selection)) return false;

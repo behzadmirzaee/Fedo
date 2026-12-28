@@ -3,6 +3,7 @@
 import { tableBlockConfig } from '@milkdown/kit/component/table-block';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { t as tr } from './i18n.js';
+import { ROOM_ICON, TABLE_ROOM_TOOL } from './block-room-icons.js';
 import { AUTO_WIDTH_TOOL } from './table-columns.js';
 
 /** the tools Fedo adds next to Milkdown's own align and delete buttons */
@@ -25,6 +26,7 @@ const ICONS: Record<string, string> = {
 };
 ICONS.add_row = ICONS.add_col = svg('M12 5.5v13M5.5 12h13');
 ICONS[AUTO_WIDTH_TOOL] = svg('M4 5v14M20 5v14M8 12h8M10.5 9.5L8 12l2.5 2.5M13.5 9.5L16 12l-2.5 2.5');
+ICONS[TABLE_ROOM_TOOL] = ROOM_ICON;
 ICONS.delete_col = ICONS.delete_row ?? '';
 
 // Column icons are drawn for a left-to-right table (before = left). In a right-to-left table «before» is on the
@@ -44,6 +46,7 @@ const TITLES: Record<string, string> = {
   nv_col_before: 'context.table.addBefore', nv_col_after: 'context.table.addAfter',
   align_col_left: 'context.table.alignLeft', align_col_center: 'context.table.alignCenter', align_col_right: 'context.table.alignRight',
   [AUTO_WIDTH_TOOL]: 'context.table.autoWidth',
+  [TABLE_ROOM_TOOL]: 'block.room',
   delete_row: 'context.table.deleteRow', delete_col: 'context.table.deleteCol',
 };
 

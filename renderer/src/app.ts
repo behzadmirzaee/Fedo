@@ -11,6 +11,10 @@ import { applyColor, handleTableKey, openColorPanel, openEditorMenu, runTableToo
 import { hideWholeTableBar, paintColumnAlign, syncTableTools, type WholeTableActions } from './table-whole.js';
 import { selectAllInReadOnlyTable, selectAllInTable } from './table-select-all.js';
 import { tableToolFrom } from './table-tools.js';
+import { rememberRooms, roomsKept } from './block-room-memory.js';
+import { ROOM_ICON, TABLE_ROOM_TOOL } from './block-room-icons.js';
+import { chooseRoom } from './block-room-menu.js';
+import { bringRooms } from './block-room-plugin.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { DEFAULT_PINS } from './emoji.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
@@ -52,7 +56,7 @@ import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
 import { keepImagesFitted } from './image-fit.js';
-import { pageWidthNow } from './smart-width.js';
+import { LINE_LETTERS, pageWidthNow } from './smart-width.js';
 import { watchPaneWidth } from './wide-blocks.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
@@ -336,6 +340,9 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   wys.addEventListener('nv-table-op', (e) => {
     const tool = e instanceof CustomEvent ? tableToolFrom(e.detail) : null;
     if (tool && !t.locked) runTableTool(t.crepe, tool);
+    const button = e.target, block = closestFrom(button, '.milkdown-table-block');
+    // after the press that opens the menu, which would close it again
+    if (e instanceof CustomEvent && e.detail === TABLE_ROOM_TOOL && block && button instanceof HTMLElement) setTimeout(() => { chooseRoom(getView(t.crepe), block, button); }, 0);
   });
   wys.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -477,6 +484,7 @@ function wholeTableActions(t: Tab): WholeTableActions {
   return {
     align: (a) => { if (t.locked) showLockedToast(); else T.alignSelected(a); },
     copy: () => { void T.copyTable(); },
+    room: (block, button) => { chooseRoom(getView(t.crepe), block, button); },
     remove: () => { if (t.locked) showLockedToast(); else { T.deleteTable(); hideWholeTableBar(); } },
     locked: () => !!t.locked,
   };
@@ -490,6 +498,10 @@ function editorHooks(t) {
       showSelectionCount(v.state.selection.empty ? '' : selectedTextOf(v.state, ' ', ' '));
       // after the editor has finished this update: the table bars follow the new selection
       setTimeout(() => { if (tabs.includes(t)) syncTableTools(getView(t.crepe), t.wys, wholeTableActions(t)); }, 0);
+    },
+    rooms: {
+      saved: () => (t.rooms ??= roomsKept(settings, t)),
+      keep: (rooms) => { t.rooms = rooms; rememberRooms(settings, t); persistSettings(); },
     },
     docId: () => t.path ?? String(t.draftId ?? t.id),
     resolveImage: (url) => resolveImage(t, url),
@@ -812,6 +824,7 @@ async function commitRename(t, value, ext) {
   api.tgMoved(old, target).catch(() => {});
   settings.positions = withMovedKey(settings.positions, posKey(old), posKey(target));
   settings.saveMemory = withMovedKey(settings.saveMemory, posKey(old), posKey(target));
+  settings.blockWidths = withMovedKey(settings.blockWidths, posKey(old), posKey(target));
   settings.locked = withNewName(settings.locked, posKey(old), t);
   settings.recent = (settings.recent || []).map((x) => (samePath(x.path, old) ? { ...x, path: target } : x));
   persistSettings();
@@ -1176,7 +1189,9 @@ function addImageTools(t: Tab, blk: HTMLElement) {
     ops.prepend(imageToolButton(t, 'fd-img-edit lockable', tr('imgedit.title'), ICON.edit, guard(() => editImage(t, blk)), tr('editor.code.edit')),
       el('span', { class: 'fd-img-sep', 'aria-hidden': 'true' }));
   }
+  const room = imageToolButton(t, 'fd-img-room', tr('block.room'), ROOM_ICON, () => { chooseRoom(getView(t.crepe), blk, room); });
   ops.append(
+    room,
     imageToolButton(t, 'fd-img-copy', tr('image.copy'), ICON.copy, () => copyImage(blk)),
     imageToolButton(t, 'fd-img-del lockable', tr('image.delete'), ICON.trash, guard(() => deleteImageBlock(t, blk))));
 }
@@ -2733,21 +2748,22 @@ const stepper = (label, get, change, fmt) => {
 };
 const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
 
-/** the page width; «smart» sets the number itself, and a number set by hand turns it off */
-function pageWidthRow(panel: HTMLElement): HTMLElement {
+/** the page width; while it is smart, + and − change how many letters a line holds */
+function pageWidthRow(): HTMLElement {
   const step = 40, min = 560, max = 1600;
-  const by = (d: number) => updateSettings({ pageWidth: Math.min(max, Math.max(min, pageWidthNow(settings) + d * step)), smartWidth: false });
-  const row = stepper(tr('settings.font.pageWidth'), () => pageWidthNow(settings), by, (v: number) => fa(v));
+  const by = (d: number) => updateSettings(settings.smartWidth
+    ? { lineLetters: Math.min(LINE_LETTERS.max, Math.max(LINE_LETTERS.min, settings.lineLetters + d * LINE_LETTERS.step)) }
+    : { pageWidth: Math.min(max, Math.max(min, settings.pageWidth + d * step)) });
+  const shown = () => (settings.smartWidth ? tr('settings.font.letters', { n: fa(settings.lineLetters) }) : fa(settings.pageWidth));
+  const row = stepper(tr('settings.font.pageWidth'), shown, by, (text: string) => text);
   const smart = el('button', { class: 'sp-smart', title: tr('settings.font.smartHint'), onclick: () => { updateSettings({ smartWidth: !settings.smartWidth }); } }, tr('settings.font.smart'));
   const value = row.querySelector('.sp-val');
   function paint(): void {
     smart.setAttribute('aria-pressed', String(settings.smartWidth));
-    if (value) value.textContent = fa(pageWidthNow(settings));
-    row.classList.toggle('smart', settings.smartWidth);
+    if (value) value.textContent = shown();
   }
   row.querySelector('.sp-step')?.before(smart);
-  // also after a click on the text size, which the smart width follows
-  panel.addEventListener('click', paint);
+  smart.addEventListener('click', paint);
   paint();
   return row;
 }
@@ -2758,7 +2774,7 @@ function openSizePanel(anchor) {
     node.append(
       stepper(tr('settings.font.textSize'), () => settings.fontSize, num('fontSize', 1, 12, 32), (v) => fa(v)),
       stepper(tr('settings.font.lineHeight'), () => settings.lineHeight, num('lineHeight', 0.05, 1.2, 3), (v) => fa2(v)),
-      pageWidthRow(node),
+      pageWidthRow(),
       el('div', { class: 'sp-foot' },
         el('button', { class: 'btn sp-reset', title: tr('popover.saveAsDefaultTip'), onclick: () => {
           updateSettings({ userDefaults: Object.fromEntries(DOC_KEYS.map((k) => [k, settings[k]])) });
@@ -2816,6 +2832,7 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   t.lightImages = light;
   if (fetched && !keptInTelegram(t)) t.pane.prepend(fetchedNote(() => { void save(t, true); }, light));
   if (settings.locked.includes(memoryKey(t))) setLocked(t, true, true);
+  if (t.rooms?.length) rememberRooms(settings, t); else bringRooms(getView(t.crepe), roomsKept(settings, t));
   restorePos(t);
   if (fetched) addRecent(t);
   renderTabs();

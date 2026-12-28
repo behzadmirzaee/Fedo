@@ -19,6 +19,8 @@ import { getLang, langDir, t as tr } from './i18n.js';
 import { languageMenuOpen, openLanguageMenu } from './language-menu.js';
 import { orderFormulas } from './ltr-isolate.js';
 import { renderMermaid } from './mermaid-render.js';
+import { ROOM_ICON } from './block-room-icons.js';
+import { chooseRoom } from './block-room-menu.js';
 import { sideFade } from './side-fade.js';
 import { codeNeed } from './smart-width.js';
 import { el, ICON } from './ui.js';
@@ -113,13 +115,15 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     edit.querySelector('.cb-t')?.replaceChildren(
       el('span', { class: 'when-shut when-free' }, tr('editor.diagram.edit')), el('span', { class: 'when-shut when-locked' }, tr('editor.diagram.see')), el('span', { class: 'when-open' }, tr('editor.block.done')));
     edit.querySelector('.cb-i')?.replaceChildren(el('span', { class: 'when-shut', html: ICON.code }), el('span', { class: 'when-open', html: ICON.check }));
+    const room = button('cb-room', ROOM_ICON, tr('block.room'), () => { chooseRoom(this.view, this.dom, room); });
+    const formulaRoom = button('cb-room cb-room-f', ROOM_ICON, tr('block.room'), () => { chooseRoom(this.view, this.dom, formulaRoom); });
     const lang = el('button', { type: 'button', class: 'cb-lang', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
     lang.addEventListener('pointerdown', holdFocus);
     lang.addEventListener('click', () => { this.pickLanguage(); });
     const picture = el('div', { class: 'cb-pic', dir: 'ltr' });
     const parts: Parts = {
       copy, edit, lang, picture,
-      head: el('div', { class: 'cb-head' }, el('span', { class: 'cb-acts' }, copy, edit), lang),
+      head: el('div', { class: 'cb-head' }, el('span', { class: 'cb-acts' }, copy, edit, room), lang),
       hint: el('div', { class: 'cb-hint', 'aria-hidden': 'true' }),
       samples: el('div', { class: 'cb-samples' }),
       view: el('div', { class: 'cb-view' }, el('div', { class: 'cb-vl' }, tr('editor.code.preview')), picture, el('div', { class: 'cb-ghost' })),
@@ -130,7 +134,7 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     const penButton = button('cb-pen', PEN_ICON, tr('editor.code.edit'), () => { this.open(); });
     const editor = el('div', { class: 'cb-src' }, this.cm.dom, parts.hint);
     for (const e of [parts.head, parts.samples, parts.view, parts.error, parts.foot]) { e.setAttribute('dir', langDir()); e.contentEditable = 'false'; }
-    root.replaceChildren(parts.head, editor, parts.samples, parts.view, parts.error, parts.foot, penButton);
+    root.replaceChildren(parts.head, editor, parts.samples, parts.view, parts.error, parts.foot, penButton, formulaRoom);
     picture.addEventListener('click', () => { if (this.kindNow === 'latex') this.open(); });
     parts.stop.push(sideFade(picture, parts.view));
     this.parts = parts;

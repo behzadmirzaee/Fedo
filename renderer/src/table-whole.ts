@@ -4,6 +4,7 @@
 import { NodeSelection, type Selection } from '@milkdown/kit/prose/state';
 import { CellSelection, TableMap } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
+import { ROOM_ICON } from './block-room-icons.js';
 import { el, ICON } from './ui.js';
 import { t as tr } from './i18n.js';
 import { zoomOf } from './zoom.js';
@@ -16,6 +17,8 @@ export type TableAlign = (typeof TABLE_ALIGNS)[number];
 export interface WholeTableActions {
   align: (a: TableAlign) => void;
   copy: () => void;
+  /** the menu of the table's width, under `button` */
+  room: (block: HTMLElement, button: HTMLElement) => void;
   remove: () => void;
   locked: () => boolean;
 }
@@ -31,7 +34,11 @@ const icon = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="curren
 let bar: HTMLElement | null = null;
 let barFor: HTMLElement | null = null;
 
+/** the table can get wider or narrower under its bar */
+const resized = new ResizeObserver(() => { placeBar(); });
+
 function hideBar(): void {
+  resized.disconnect();
   if (bar) bar.remove();
   bar = null;
   barFor = null;
@@ -40,6 +47,8 @@ function hideBar(): void {
 function placeBar(): void {
   if (!bar || !barFor) return;
   if (!barFor.isConnected) { hideBar(); return; }
+  const { nvRoom } = barFor.dataset;
+  if (nvRoom) bar.dataset.nvRoom = nvRoom; else delete bar.dataset.nvRoom;
   const r = barFor.getBoundingClientRect();
   const w = bar.offsetWidth;
   const rtl = getComputedStyle(barFor).direction === 'rtl';
@@ -58,7 +67,8 @@ function toolButton(label: string, svg: string, run: () => void, cls = ''): HTML
   return b;
 }
 
-function buildBar(actions: WholeTableActions, current: string | null): HTMLElement {
+function buildBar(actions: WholeTableActions, block: HTMLElement, current: string | null): HTMLElement {
+  const room = toolButton(tr('block.room'), ROOM_ICON, () => { actions.room(block, room); }, 'wt-room');
   const aligns = el('span', { class: 'wt-align', role: 'group', 'aria-label': tr('context.table.alignCol') });
   for (const a of TABLE_ALIGNS) {
     const b = toolButton(tr(ALIGN_LABEL[a]), icon(ALIGN_ICON[a]), () => {
@@ -71,6 +81,7 @@ function buildBar(actions: WholeTableActions, current: string | null): HTMLEleme
     el('span', { class: 'wt-lb' }, tr('context.table.wholeTable')),
     aligns,
     el('span', { class: 'wt-sep', 'aria-hidden': 'true' }),
+    room,
     toolButton(tr('context.table.copyMarkdown'), ICON.copy, actions.copy),
     toolButton(tr('context.table.deleteTable'), ICON.trash, actions.remove, 'danger'));
 }
@@ -185,8 +196,9 @@ export function syncTableTools(view: EditorView, root: HTMLElement, actions: Who
   block.classList.add('nv-whole');
   if (barFor === block && bar) { placeBar(); return; }
   hideBar();
-  bar = buildBar(actions, sharedAlign(whole));
+  bar = buildBar(actions, block, sharedAlign(whole));
   barFor = block;
+  resized.observe(block);
   document.body.append(bar);
   placeBar();
 }
