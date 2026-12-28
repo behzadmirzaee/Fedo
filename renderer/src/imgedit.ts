@@ -5,6 +5,7 @@
 import './imgedit.css';
 import { modal } from './dialog.js';
 import { el, ICON, fa } from './ui.js';
+import { shortcutText } from './mac-keys.js';
 import { emojiPanel } from './emoji.js';
 import { t, langDir } from './i18n.js';
 import { isInside } from './dom.js';
@@ -268,7 +269,7 @@ class Editor {
   build() {
     const top = (document.getElementById('topbar') || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom;
     const hint = el('div', { class: 'ie-hint', 'aria-hidden': 'true' },
-      ...[['Esc', t('common.cancel')], ['Ctrl+Enter', t('common.save')], ['Ctrl+Z', t('imgedit.undo')], ['Ctrl+Y', t('imgedit.redo')]].map(([k, l]) => el('span', {}, el('span', { class: 'ie-k' }, k), l)));
+      ...[['Esc', t('common.cancel')], ['Ctrl+Enter', t('common.save')], ['Ctrl+Z', t('imgedit.undo')], ['Ctrl+Y', t('imgedit.redo')]].map(([k, l]) => el('span', {}, el('span', { class: 'ie-k' }, shortcutText(k)), l)));
     this.cv = el('canvas', { class: 'ie-cv', 'aria-label': t('imgedit.canvasLabel'), role: 'img' });
     this.tip = el('div', { class: 'ie-tip' });
     this.stageBox = el('div', { class: 'ie-stage' }, this.cv);
@@ -280,8 +281,8 @@ class Editor {
       b.addEventListener('click', run);
       return b;
     };
-    this.undoBtn = mk('ie-ur off', I.undo, t('imgedit.undo'), t('imgedit.undoTip'), 'Ctrl+Z', () => this.undo());
-    this.redoBtn = mk('ie-ur off', I.redo, t('imgedit.redo'), t('imgedit.redoTip'), 'Ctrl+Y', () => this.redo());
+    this.undoBtn = mk('ie-ur off', I.undo, t('imgedit.undo'), t('imgedit.undoTip'), shortcutText('Ctrl+Z'), () => this.undo());
+    this.redoBtn = mk('ie-ur off', I.redo, t('imgedit.redo'), t('imgedit.redoTip'), shortcutText('Ctrl+Y'), () => this.redo());
     this.modeBtns = {};
     const modes = el('div', { class: 'ie-modes' }, Object.entries(MODES).map(([id, key]) => (this.modeBtns[id] = mk('', I[id], t(key), null, null, () => this.setMode(id)))));
     const bar = el('div', { class: 'ie-bar' },

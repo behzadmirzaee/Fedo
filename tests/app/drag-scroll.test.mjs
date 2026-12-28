@@ -123,6 +123,7 @@ test('carrying selected text to another place does not start it (#158)', withFed
   await wait(600);
   await mouse.move(x, lineY);
   await mouse.down();
+  await wait(250); // a Mac takes a quicker move for a new selection
   await mouse.move(x - 8, lineY + 8, { steps: 8 });
   assert.equal(await fedo.page.evaluate(() => window.carried), 1);
   await mouse.move(x - 20, y + height - 60, { steps: 6 });

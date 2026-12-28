@@ -42,7 +42,7 @@ test('a check that failed at the start is tried again soon, not hours later', as
   let online = false;
   const fetched = t.mock.method(globalThis, 'fetch', async () => {
     if (!online) throw new Error('net::ERR_INTERNET_DISCONNECTED');
-    return { ok: true, status: 200, json: async () => [{ tag_name: 'v3.8.0-beta.2' }] };
+    return { ok: true, status: 200, json: async () => [{ tag_name: 'v3.8.0-beta.2', assets: [{ name: 'Fedo-3.8.0-beta.2-mac-arm64.dmg' }] }] };
   });
   const pass = async (time) => { t.mock.timers.tick(time); await settled(); };
 
@@ -59,15 +59,37 @@ test('a check that failed at the start is tried again soon, not hours later', as
   assert.equal(fetched.mock.callCount(), 3);
 });
 
+/** @param {string} value the system Fedo believes it runs on until the test ends */
+function onSystem(t, value) {
+  const { platform } = process;
+  Object.defineProperty(process, 'platform', { value });
+  t.after(() => { Object.defineProperty(process, 'platform', { value: platform }); });
+}
+
+test('on a Mac a release without a file for the Mac is no news', async (t) => {
+  onSystem(t, 'darwin');
+  startFedo();
+  const releases = [
+    { tag_name: 'v3.9.0', assets: [{ name: 'Fedo-Setup-3.9.0.exe' }] },
+    { tag_name: 'v3.8.0', assets: [{ name: 'Fedo-Setup-3.8.0.exe' }, { name: 'Fedo-3.8.0-mac-arm64.dmg' }] },
+  ];
+  t.mock.method(globalThis, 'fetch', async (address) => ({ ok: true, status: 200, json: async () => (address.endsWith('/latest') ? releases[0] : releases) }));
+  await calls['update:check']();
+  assert.equal(states.at(-1).status, 'none');
+  calls['update:config'](null, { auto: false, beta: true });
+  await calls['update:check']();
+  assert.equal(states.at(-1).status, 'available');
+  assert.equal(states.at(-1).version, '3.8.0');
+});
+
 /** Fedo as its Windows installer leaves it: the uninstaller stands next to the app */
 function asInstalled(t) {
   const dir = mkdtempSync(join(tmpdir(), 'fedo-installed-'));
   writeFileSync(join(dir, 'Uninstall Fedo.exe'), '');
-  const { platform, execPath } = process;
-  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const { execPath } = process;
+  onSystem(t, 'win32');
   process.execPath = join(dir, 'Fedo.exe');
   t.after(() => {
-    Object.defineProperty(process, 'platform', { value: platform });
     process.execPath = execPath;
     rmSync(dir, { recursive: true, force: true });
   });

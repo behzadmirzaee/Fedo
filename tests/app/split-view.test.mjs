@@ -175,7 +175,7 @@ test('with synced scrolling the other side follows, heading by heading', withFed
 
 test('two selected tabs open side by side, and closing one ends the pair', withFedo({ files: FILES }, async (fedo) => {
   await fedo.page.locator('.tab', { hasText: 'a.md' }).click();
-  await fedo.page.locator('.tab', { hasText: 'c.md' }).click({ modifiers: ['Control'] });
+  await fedo.page.locator('.tab', { hasText: 'c.md' }).click({ modifiers: ['ControlOrMeta'] });
   await fedo.page.locator('.tab', { hasText: 'c.md' }).click({ button: 'right' });
   await fedo.page.getByText('Open side by side').click();
   await checkSides(fedo, 'a.md', 'c.md');

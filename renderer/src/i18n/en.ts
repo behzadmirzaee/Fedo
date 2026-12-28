@@ -556,7 +556,7 @@ export default {
   'editor.frontMatter.invalidKey': 'Property names can use letters, digits, spaces and _ . - only',
   'editor.frontMatter.keyPlaceholder': 'Property name',
   'editor.frontMatter.remove': 'Remove property',
-  'editor.frontMatter.sourceOnly': 'Edit this value in source view (Ctrl+/)',
+  'editor.frontMatter.sourceOnly': 'Edit this value in source view ({key})',
   'editor.frontMatter.tip': 'Front matter at the top of the file',
   'editor.frontMatter.title': 'File properties',
   'editor.heading': 'Heading {n}',

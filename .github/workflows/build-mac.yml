@@ -1,0 +1,91 @@
+# The app for Macs with Apple's own chips, built and tried on GitHub's own Macs. This publishes nothing: the .dmg waits
+# under the run's Artifacts, and release.yml takes it from there once everything here has passed.
+# It is not signed by Apple, so a Mac asks before it opens the app the first time.
+name: Build macOS app
+
+on:
+  workflow_dispatch:
+  # a release waits for the same tests
+  workflow_call:
+  pull_request:
+    paths:
+      - .github/workflows/build-mac.yml
+      - electron/app-menu.js
+      - electron/app-logo.js
+      - renderer/src/mac-keys.ts
+      - tests/app/mac*.test.mjs
+      - tests/helpers/mac.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  # a newer push to a pull request replaces the older run; a release is never cut short
+  group: mac-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The app is built, installed from its .dmg, and used from there. Macs with Apple's chips are often all taken at GitHub,
+  # and a job that waits too long for one is cancelled: the Intel one has its own queue.
+  installed:
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: macos-latest, arch: arm64 }
+          - { machine: macos-26-intel, arch: x64 }
+    env:
+      FEDO_SHOTS: ${{ github.workspace }}/shots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run dist:mac -- -c.mac.target=dmg --${{ matrix.arch }}
+        env:
+          # without it electron-builder leaves out even the signature the Mac makes itself, and Apple's chips run nothing without one
+          CSC_FOR_PULL_REQUEST: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedo-mac-${{ matrix.arch }}
+          path: release/*.dmg
+          retention-days: 14
+      - name: Install it from the .dmg
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/fedo-dmg release/*.dmg
+          cp -R /tmp/fedo-dmg/Fedo.app /Applications/
+          hdiutil detach /tmp/fedo-dmg
+          codesign --verify --deep --strict --verbose=2 /Applications/Fedo.app
+          echo FEDO_APP=/Applications/Fedo.app/Contents/MacOS/Fedo >> "$GITHUB_ENV"
+      - run: node --test --test-concurrency=1 tests/app/{mac*,encodings,export-pictures,session}.test.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.arch }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # the tests every system shares
+  tests:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx install-electron --no
+      - run: npm run build
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/${{ strategy.job-total }} tests/app/*.test.mjs

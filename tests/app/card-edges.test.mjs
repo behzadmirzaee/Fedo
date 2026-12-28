@@ -96,7 +96,8 @@ for (const uiLang of LANGUAGES) {
         await fedo.key(keys);
         await page.locator('.fd-card.fd-menu').waitFor();
         const { x, y, width: wide, height } = await items.nth(i).boundingBox();
-        await page.mouse.move(x + wide / 2, y + height / 2, { steps: 4 });
+        // straight there: on a slow computer a rest on the item above opens its submenu, which lies over this one
+        await page.mouse.move(x + wide / 2, y + height / 2);
         await page.locator('.fd-sub').waitFor();
         const inside = await page.locator('.fd-sub').evaluate((menu) => { const box = menu.getBoundingClientRect(); return Math.min(box.left, box.top, innerWidth - box.right, innerHeight - box.bottom); });
         assert.ok(inside >= 0, `${width} ${keys} ${i}: ${inside}`);

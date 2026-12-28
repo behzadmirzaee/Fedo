@@ -1,4 +1,5 @@
 // small UI helpers: icons, menus, names and dates
+import { keysHere } from './mac-keys.js';
 import { isInside } from './dom.js';
 import { keepFocus } from './focus-back.js';
 import { t, langDir, langLocale } from './i18n.js';
@@ -172,8 +173,7 @@ function closeFrom(level) { while (openMenus.length > level) openMenus.pop().rem
 
 /** 'Ctrl+Shift+O' → quiet key chips */
 export function kbd(key) {
-  const parts = String(key).split(/\s*\+\s*(?=\S)/).filter(Boolean);
-  return el('span', { class: 'kb', dir: 'ltr' }, parts.map((k) => el('kbd', {}, k)));
+  return el('span', { class: 'kb', dir: 'ltr' }, keysHere(String(key)).map((k) => el('kbd', {}, k)));
 }
 function onRowMenu(row: HTMLElement, items: (() => unknown[]) | undefined, level: number): void {
   if (!items) return;

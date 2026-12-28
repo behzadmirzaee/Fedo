@@ -18,6 +18,7 @@ import { modal } from './dialog.js';
 import { linkAddress } from './web-address.js';
 import { toast } from './toast.js';
 import { showMenu, closeMenu, menuOpen, ICON, fa } from './ui.js';
+import { shortcutText } from './mac-keys.js';
 import { emojiPanel, SMILE_ICON } from './emoji.js';
 import { TEXT_COLORS, BG_COLORS, setTextColorCommand, colorAt, styleOf } from './textcolor.js';
 import { t as tr } from './i18n.js';
@@ -287,9 +288,9 @@ export function openEditorMenu(crepe, x, y, { insertImage, edit, color, emoji, c
 
   showMenu([
     { tiles: [
-      { icon: I.cut, label: tr('common.cut'), title: 'Ctrl+X', disabled: !hasSel, run: () => editHere('cut') },
-      { icon: I.copy, label: tr('common.copy'), title: 'Ctrl+C', disabled: !hasSel, run: () => editHere('copy') },
-      { icon: I.paste, label: tr('common.paste'), title: 'Ctrl+V', run: () => editHere('paste') },
+      { icon: I.cut, label: tr('common.cut'), title: shortcutText('Ctrl+X'), disabled: !hasSel, run: () => editHere('cut') },
+      { icon: I.copy, label: tr('common.copy'), title: shortcutText('Ctrl+C'), disabled: !hasSel, run: () => editHere('copy') },
+      { icon: I.paste, label: tr('common.paste'), title: shortcutText('Ctrl+V'), run: () => editHere('paste') },
       { icon: I.del, label: tr('common.delete'), title: 'Delete', disabled: !hasSel, run: () => { if (!deleteSelectedCells(v.state, v.dispatch)) v.dispatch(v.state.tr.deleteSelection()); v.focus(); } },
     ] },
     { icon: I.copyPlain, label: tr('context.copyPlain'), key: 'Ctrl+Shift+C', disabled: !hasSel || !copyPlain, run: () => copyPlain() },

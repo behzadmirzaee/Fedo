@@ -122,7 +122,7 @@ test('the document opens again where it was read last (#195)', withTelegramDoc(L
 
 test('a link to a file beside the document says why it cannot open (#195)', withTelegramDoc('one [other](folder/other.md) [site](https://example.com)\n', async (fedo) => {
   await openDoc(fedo.page);
-  await fedo.page.locator('.pane.active .ProseMirror a', { hasText: 'other' }).click({ modifiers: ['Control'] });
+  await fedo.page.locator('.pane.active .ProseMirror a', { hasText: 'other' }).click({ modifiers: ['ControlOrMeta'] });
   assert.ok(await until(async () => (await fedo.toasts()).some((toast) => /“other\.md” did not open.*not saved on this computer/.test(toast))), (await fedo.toasts()).join('\n'));
   assert.deepEqual(fedo.errors, []);
 }));

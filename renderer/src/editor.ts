@@ -27,6 +27,7 @@ import { listOrderAfterUiEvents } from './list-order.js';
 import { mouseSelection } from './mouse-selection.js';
 import { piecesSelection } from './pieces-selection.js';
 import { ICON } from './ui.js';
+import { shortcutText } from './mac-keys.js';
 import { slashMenuPlugin } from './slash-menu.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
@@ -532,7 +533,7 @@ export async function createEditor(root, markdownText, hooks) {
             const web = b.addGroup('nv-web', tr('editor.toolbar.web'));
             // the assistant (icon only; its name is the tooltip) sits right before Google
             if (hooks.ai) {
-              web.addItem('nv-ai', { icon: hooks.aiIcon(), label: hooks.aiName ? hooks.aiName() : tr('ai.defaultName'), shortcut: 'Ctrl+J', active: () => false,
+              web.addItem('nv-ai', { icon: hooks.aiIcon(), label: hooks.aiName ? hooks.aiName() : tr('ai.defaultName'), shortcut: shortcutText('Ctrl+J'), active: () => false,
                 onRun: () => hooks.ai(root.querySelector('.milkdown-toolbar[data-show="true"] [data-toolbar-item="nv-ai"]')) });
             }
             // up to three of the user's own prompts, filled in from the settings (unused ones are hidden)
@@ -544,7 +545,7 @@ export async function createEditor(root, markdownText, hooks) {
             }
             web.addItem('nv-google', { icon: GOOGLE_ICON, label: tr('editor.toolbar.google'), active: () => false, onRun: () => hooks.googleSearch() })
               .addItem('nv-translate', {
-                icon: TRANSLATE_ICON, label: tr('editor.toolbar.translate'), shortcut: 'Alt+T', active: () => false,
+                icon: TRANSLATE_ICON, label: tr('editor.toolbar.translate'), shortcut: shortcutText('Alt+T'), active: () => false,
                 onRun: () => hooks.translate(root.querySelector('.milkdown-toolbar[data-show="true"] [data-toolbar-item="nv-translate"]')),
               });
             const groups = b.build();

@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
+const { setupAppMenu } = require('./app-menu');
+const { showLogo } = require('./app-logo');
 const { followDisplay } = require('./taskbar-display');
 const { setupClosed } = require('./closed');
 const { setupDrafts } = require('./drafts');
@@ -124,6 +126,8 @@ function createWindow(opts = {}) {
     // Windows: no native title bar. The app's top bar is the title bar, and Windows draws its own
     // caption buttons (− □ ✕, with snap layouts) over its right end.
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#ECECF0', symbolColor: '#1D1D1F', height: TITLEBAR_H } } : {}),
+    // macOS: the same, with its three round buttons over the left end, in the middle of the bar's height
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', titleBarOverlay: { height: TITLEBAR_H }, trafficLightPosition: { x: 18, y: 19 } } : {}),
     alwaysOnTop: !!opts.alwaysOnTop,
     // hidden until the page has its theme on (see 'win:painted'), so it never flashes the default look;
     // a window torn off by dragging appears at once, without taking focus, so the drag keeps going
@@ -167,7 +171,6 @@ function createWindow(opts = {}) {
     win.once('ready-to-show', () => setTimeout(st.reveal, 2500));
   }
 
-  Menu.setApplicationMenu(null);
   const ses = win.webContents.session;
   ses.setSpellCheckerLanguages(['en-US']);
   ses.setSpellCheckerEnabled(false);
@@ -305,6 +308,9 @@ app.on('open-file', (e, p) => {
 app.whenReady().then(async () => {
   await fsp.mkdir(themesDir(), { recursive: true });
   await drafts.tidy();
+  await appMenu.refresh();
+  // the Dock already has the default one, from the app itself
+  if (process.platform === 'darwin' && readLogoSync() !== '08') showLogo(readLogoSync(), logoPath, []);
   require('./updater');
   startTelegram();
   await closed.load();
@@ -439,18 +445,16 @@ function readLogoSync() {
   try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).logo || '08'; } catch { return '08'; }
 }
 ipcMain.handle('app:set-spellcheck', (e, on) => { const w = W(e); if (w) w.webContents.session.setSpellCheckerEnabled(!!on); });
-ipcMain.handle('app:set-logo', (_e, id) => {
-  const { nativeImage } = require('electron');
-  const img = nativeImage.createFromPath(logoPath(id));
-  for (const st of windows.values()) st.win.setIcon(img);
-});
+ipcMain.handle('app:set-logo', (_e, id) => { showLogo(id, logoPath, [...windows.values()].map((st) => st.win)); });
 ipcMain.handle('win:set-titlebar', (e, o) => {
   const w = W(e);
-  if (!w || process.platform !== 'win32' || !o) return;
+  if (!w || !['win32', 'darwin'].includes(process.platform) || !o) return;
   const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : null);
   const color = hex(o.color), symbolColor = hex(o.symbolColor);
   if (!color || !symbolColor) return;
-  try { w.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_H }); w.setBackgroundColor(color); } catch { /* window without an overlay */ }
+  w.setBackgroundColor(color);
+  if (process.platform === 'darwin') return; // its round buttons keep their own colours
+  try { w.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_H }); } catch { /* window without an overlay */ }
 });
 ipcMain.handle('win:set-title', (e, t) => { const w = W(e); if (w) w.setTitle(t); });
 ipcMain.handle('win:devtools', (e) => { const w = W(e); w && w.webContents.toggleDevTools(); });
@@ -502,7 +506,7 @@ ipcMain.handle('win:send-to', (e, targetId, payload, at) => {
   return true;
 });
 ipcMain.handle('win:painted', (e) => { const st = stateOf(W(e)); if (st && st.reveal) st.reveal(); });
-ipcMain.handle('win:booted', (e) => { const st = stateOf(W(e)); if (st) st.booted = true; });
+ipcMain.handle('win:booted', (e) => { const st = stateOf(W(e)); if (st) st.booted = true; void appMenu.refresh(); });
 
 // ---------- dragging a tab out of a window (Chrome-style) ----------
 // While the pointer is held, the dragged window follows it. Over another Fedo window's tab bar it is
@@ -629,6 +633,7 @@ async function isEnUi() {
   const s = await readJSON(settingsFile(), {});
   return s && s.uiLang === 'en';
 }
+const appMenu = setupAppMenu({ Menu, isEnglish: isEnUi, targetWindow });
 ipcMain.handle('file:pick-image', async (e, docPath) => {
   const en = await isEnUi();
   const r = await pickers.open(W(e), { properties: ['openFile'], filters: [{ name: en ? 'Images' : 'تصویر', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }] });
