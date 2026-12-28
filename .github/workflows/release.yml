@@ -2,10 +2,11 @@
 #  - push to main with a new "version" in package.json: if no release with that
 #    version exists yet, one is built and published (the tag vX.Y.Z is created too);
 #  - push a tag such as v2.4.0;
-#  - by hand, on a branch or tag: adds the Mac file to the release of its version, when that has none yet.
+#  - by hand, on a branch or tag: adds the Mac file to the release of its stable version, when that has none yet.
 # A version such as 3.8.0-beta.1 becomes a pre-release: only those who turned beta versions on get it.
 # The Windows installer and latest.yml (read by the app's updater) are attached.
-# The Mac file takes longer, so it joins the release afterwards. A push to main also adds it to a release that has none yet.
+# The Mac file comes with stable versions only, never with a beta. It takes longer, so it joins the release afterwards.
+# A push to main also adds it to a stable release that has none yet.
 # Nothing is published before the checks and tests of check.yml have passed.
 name: Release
 
@@ -44,7 +45,7 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-          if [[ "$files" == *-mac-* ]]; then echo "mac=false" >> "$GITHUB_OUTPUT"; else echo "mac=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$v" == *-* || "$files" == *-mac-* ]]; then echo "mac=false" >> "$GITHUB_OUTPUT"; else echo "mac=true" >> "$GITHUB_OUTPUT"; fi
 
   check:
     needs: version
