@@ -1,9 +1,12 @@
-# A test build for Macs with Apple's own chips, on GitHub's own Macs. Nothing is published: the .dmg waits under the
-# run's Artifacts. It is not signed by Apple, so a Mac asks before it opens the app the first time.
-name: Build macOS test app
+# The app for Macs with Apple's own chips, built and tried on GitHub's own Macs. This publishes nothing: the .dmg waits
+# under the run's Artifacts, and release.yml takes it from there once everything here has passed.
+# It is not signed by Apple, so a Mac asks before it opens the app the first time.
+name: Build macOS app
 
 on:
   workflow_dispatch:
+  # a release waits for the same tests
+  workflow_call:
   pull_request:
     paths:
       - .github/workflows/build-mac.yml
@@ -17,7 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-${{ github.ref }}
+  # a newer push to a pull request replaces the older run; a release is never cut short
+  group: mac-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
