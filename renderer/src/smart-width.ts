@@ -1,11 +1,12 @@
-// The «smart» page width: text keeps a line that is easy to read, and a block that needs more gets it in a few steps.
+// The page width, in letters a line. Classic: one width for everything. Smart: a line that is easy to read, and a block that needs more gets it in a few steps.
 import type { ColumnNeed } from './column-widths.js';
 
 /** a line this many times the text size holds about as many letters as USUAL_LETTERS, Persian or English */
 const TEXT_PER_SIZE = 34;
 const USUAL_LETTERS = 75;
-/** how long a line of the smart width can be, in letters */
+/** how long a line can be, in letters, for either kind of page */
 export const LINE_LETTERS = { min: 55, max: 95, step: 5 } as const;
+export const CLASSIC_LETTERS = { min: 55, max: 200, step: 5 } as const;
 /** what the page's own margins take, left and right together (style.css) */
 const PAGE_MARGINS = 128;
 /** the sepia theme shows its text a little larger */
@@ -28,15 +29,23 @@ const CODE_LETTER = 0.6 * 0.9;
 const CODE_FRAME = 72;
 const TAB = 4;
 
-export interface WidthSettings { smartWidth: boolean; lineLetters: number; pageWidth: number; fontSize: number; theme: string }
+export interface WidthSettings { smartWidth: boolean; lineLetters: number; classicLetters: number; fontSize: number; theme: string }
 
 /** the size the document's text is shown in */
 export const textSize = ({ fontSize, theme }: Pick<WidthSettings, 'fontSize' | 'theme'>): number => fontSize + (theme === 'sepia' ? SEPIA_EXTRA : 0);
 
-export const smartText = (size: number, letters: number): number => Math.round(size * TEXT_PER_SIZE * letters / USUAL_LETTERS);
+/** the width of a line of so many letters */
+export const textWidth = (size: number, letters: number): number => Math.round(size * TEXT_PER_SIZE * letters / USUAL_LETTERS);
 
-/** the page with its margins, whether chosen or smart */
-export const pageWidthNow = (settings: WidthSettings): number => (settings.smartWidth ? smartText(textSize(settings), settings.lineLetters) + PAGE_MARGINS : settings.pageWidth);
+/** the page with its margins */
+export const pageWidthNow = (settings: WidthSettings): number => textWidth(textSize(settings), settings.smartWidth ? settings.lineLetters : settings.classicLetters) + PAGE_MARGINS;
+
+/** the classic line that comes nearest to a page this wide */
+export function classicLettersFor(page: number, size: number): number {
+  const { min, max, step } = CLASSIC_LETTERS;
+  const letters = (page - PAGE_MARGINS) * USUAL_LETTERS / (size * TEXT_PER_SIZE);
+  return Math.min(max, Math.max(min, Math.round(letters / step) * step));
+}
 
 /** the first step that holds `need`; null when it fits in `own`, the width the block has by itself (less than the text's inside a list) */
 export function wideStep(need: number, text: number, own = text): WideStep | null {

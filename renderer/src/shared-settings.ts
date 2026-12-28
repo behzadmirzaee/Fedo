@@ -1,5 +1,6 @@
 // The settings of this window, and keeping them in step with the file and the other windows (#125).
 import { DEFAULTS } from './default-settings.js';
+import { widthInLetters } from './page-width-upgrade.js';
 import { SettingsSync } from './settings-sync.js';
 import type { Settings } from './types.js';
 
@@ -39,6 +40,7 @@ export function createSharedSettings(screen: SettingsScreen): SharedSettings {
     Object.assign(settings, disk);
     // from before the smart width: the page, and the person's own defaults, stay as wide as they were
     if (disk.smartWidth === undefined && !isNewInstall(disk)) Object.assign(settings, { smartWidth: false, userDefaults: { ...settings.userDefaults, smartWidth: false } });
+    if (disk.classicLetters === undefined && !isNewInstall(disk)) Object.assign(settings, widthInLetters(disk, settings));
     sync = new SettingsSync(disk, DEFAULTS);
     api.onSettingsChanged((news) => { screen.showNews(sync.take(settings, news)); });
     return disk;

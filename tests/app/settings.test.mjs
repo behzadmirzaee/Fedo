@@ -46,7 +46,7 @@ test('the saved look is on the page from the start', async () => {
   } });
   const now = await look(fedo.page);
   assert.equal(now.custom, '1');
-  assert.deepEqual([now.size, now.width, now.line, now.zoom], ['21px', '700px', '1.5', '1.25']);
+  assert.deepEqual([now.size, now.width, now.line, now.zoom], ['21px', '699px', '1.5', '1.25']);
   assert.match(now.text, /Tahoma.*Georgia/);
   assert.equal(now.head, now.text);
   assert.match(now.ui, /Arial/);

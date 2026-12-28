@@ -46,6 +46,14 @@ function onResize(): void {
   });
 }
 
+/** changes the look of the documents while the text being read stays where it is */
+export function keepPlace(change: () => void): void {
+  const panes = visiblePanes();
+  panes.forEach(remember);
+  change();
+  for (const pane of panes) { restore(pane); remember(pane); }
+}
+
 /** start keeping each document's top block in place across window resizes and display changes */
 export function keepScrollAnchors(): void {
   document.addEventListener('scroll', (e) => { if (isPane(e.target)) remember(e.target); }, { capture: true, passive: true });

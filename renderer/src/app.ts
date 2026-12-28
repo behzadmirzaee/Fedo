@@ -44,7 +44,7 @@ import type { RecentRow } from './recent-documents.js';
 import { drawRecent, installRecentKeys, markRecentCurrent, nameOf } from './recent-list.js';
 import type { RecentActions, ShownRow } from './recent-list.js';
 import { withMovedKey, withNewest } from './recent-map.js';
-import { t as tr, setLang, langDir, langLocale } from './i18n.js';
+import { t as tr, setLang, langDir } from './i18n.js';
 import { closestFrom, isInside, whileOnPage } from './dom.js';
 import { TabId, newDraftId, newGroupId } from './ids.js';
 import type { DraftId } from './ids.js';
@@ -56,7 +56,9 @@ import { markedName, markedPath } from './marked-text.js';
 import { dirOfText } from './text-direction.js';
 import { installFieldDirection, turnField } from './field-direction.js';
 import { keepImagesFitted } from './image-fit.js';
-import { LINE_LETTERS, pageWidthNow } from './smart-width.js';
+import { pageWidthNow } from './smart-width.js';
+import { sizeControls } from './size-panel.js';
+import { fitSettingsInk } from './settings-ink.js';
 import { watchPaneWidth } from './wide-blocks.js';
 import { watchTabCrowding } from './tab-crowding.js';
 import { placePair } from './split-pair.js';
@@ -116,7 +118,7 @@ import type { FetchedText, TelegramDoc } from './telegram-open.js';
 import { docKey, draftAbout, needsDraft } from './drafts.js';
 import { reopenMenuItem, setClosedState } from './closed-tabs.js';
 import { dropButton, dropLabel, shelvedDocs, unsavedChip } from './shelf.js';
-import { keepScrollAnchors } from './scroll-anchor.js';
+import { keepPlace, keepScrollAnchors } from './scroll-anchor.js';
 import { inkOf } from './label-ink.js';
 import { bottomBarShown, editCommand, openBarMenu, openItemMenu, setupBarItems, shownRows } from './bar-items.js';
 
@@ -2697,7 +2699,6 @@ function setupFindInputs() {
 // ======================================================================
 // zoom, text size, quick open
 // ======================================================================
-const fa2 = (v) => new Intl.NumberFormat(langLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 function setZoom(z) {
   z = Math.min(3, Math.max(0.5, Math.round(z * 100) / 100));
@@ -2733,7 +2734,7 @@ function openPopover(id, anchor, build) {
   node.style.top = r.top - w.height - 8 + 'px';
   popover = { id, el: node };
   setTimeout(() => document.addEventListener('mousedown', function h(e) {
-    if (popover && popover.el === node && !isInside(node, e.target) && !isInside(anchor, e.target)) closePopover();
+    if (popover && popover.el === node && !isInside(node, e.target) && !isInside(anchor, e.target) && !closestFrom(e.target, '.overlay')) closePopover();
     if (!popover || popover.el !== node) document.removeEventListener('mousedown', h, true);
   }, true), 0);
 }
@@ -2748,33 +2749,11 @@ const stepper = (label, get, change, fmt) => {
 };
 const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
 
-/** the page width; while it is smart, + and − change how many letters a line holds */
-function pageWidthRow(): HTMLElement {
-  const step = 40, min = 560, max = 1600;
-  const by = (d: number) => updateSettings(settings.smartWidth
-    ? { lineLetters: Math.min(LINE_LETTERS.max, Math.max(LINE_LETTERS.min, settings.lineLetters + d * LINE_LETTERS.step)) }
-    : { pageWidth: Math.min(max, Math.max(min, settings.pageWidth + d * step)) });
-  const shown = () => (settings.smartWidth ? tr('settings.font.letters', { n: fa(settings.lineLetters) }) : fa(settings.pageWidth));
-  const row = stepper(tr('settings.font.pageWidth'), shown, by, (text: string) => text);
-  const smart = el('button', { class: 'sp-smart', title: tr('settings.font.smartHint'), onclick: () => { updateSettings({ smartWidth: !settings.smartWidth }); } }, tr('settings.font.smart'));
-  const value = row.querySelector('.sp-val');
-  function paint(): void {
-    smart.setAttribute('aria-pressed', String(settings.smartWidth));
-    if (value) value.textContent = shown();
-  }
-  row.querySelector('.sp-step')?.before(smart);
-  smart.addEventListener('click', paint);
-  paint();
-  return row;
-}
-
-function openSizePanel(anchor) {
-  openPopover('size', anchor, (node) => {
-    const num = (key, step, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * step)) * 100) / 100 });
+function openSizePanel(anchor: HTMLElement) {
+  openPopover('size', anchor, (node: HTMLElement) => {
+    node.classList.add('looks');
     node.append(
-      stepper(tr('settings.font.textSize'), () => settings.fontSize, num('fontSize', 1, 12, 32), (v) => fa(v)),
-      stepper(tr('settings.font.lineHeight'), () => settings.lineHeight, num('lineHeight', 0.05, 1.2, 3), (v) => fa2(v)),
-      pageWidthRow(),
+      ...sizeControls({ look: () => settings, usual: docDefaults() }, (patch) => { keepPlace(() => updateSettings(patch)); }),
       el('div', { class: 'sp-foot' },
         el('button', { class: 'btn sp-reset', title: tr('popover.saveAsDefaultTip'), onclick: () => {
           updateSettings({ userDefaults: Object.fromEntries(DOC_KEYS.map((k) => [k, settings[k]])) });
@@ -2782,6 +2761,7 @@ function openSizePanel(anchor) {
         } }, tr('popover.saveAsDefault')),
         resetButton(() => { updateSettings(docDefaults()); closePopover(); }, settings.userDefaults ? tr('popover.resetToMine') : null)));
   });
+  if (popover?.id === 'size') fitSettingsInk(popover.el);
 }
 function openZoomPanel(anchor) {
   openPopover('zoom', anchor, (node) => {
