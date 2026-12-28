@@ -75,6 +75,21 @@ onMac('cut, copy, paste and undo work with ⌘', { files: { 'a.md': 'first\n' } 
   assert.equal(await fedo.text(), '');
 });
 
+onMac('⌘→ and ⌘← stay in the table cell that was clicked', { files: { 'a.md': 'text\n\n| One | Two |\n| --- | --- |\n| a | b |\n' } }, async (fedo) => {
+  const cells = fedo.page.locator('.pane.active th');
+  const clickCell = async (cell) => {
+    await cell.click();
+    await cell.locator('.ProseMirror-selectednode').waitFor();
+  };
+  await clickCell(cells.first());
+  await fedo.key('Meta+ArrowRight');
+  await fedo.type(' more');
+  await clickCell(cells.last());
+  await fedo.key('Meta+ArrowLeft');
+  await fedo.type('Not ');
+  assert.deepEqual((await cells.allInnerTexts()).map((text) => text.trim()), ['One more', 'Not Two']);
+});
+
 onMac('⌘Q ends Fedo and keeps what was not saved', { files: { 'a.md': 'first\n' } }, async (fedo) => {
   await fedo.caretInFirst();
   await fedo.type(' and more');
