@@ -62,15 +62,17 @@ export const setTelegramScope = async (scope: TelegramState['scope']): Promise<v
 // ---------- one document ----------
 export const tabSynced = (tab: Tab): boolean => (isSynced(state, tab));
 
-/** @param quiet the card in front already says what happens with an empty document */
-export async function setTabSync(tab: Tab, on: boolean, quiet = false): Promise<void> {
+export async function setTabSync(tab: Tab, on: boolean): Promise<void> {
   const path = tab.path ?? fileOf(state, tab)?.path;
   if (path !== undefined) { receive(await api.tgFile(path, on)); return; }
   tab.syncOnSave = on;
   if (!on) return;
   await keepDraft(tab);
-  if (tab.telegramId === undefined && !quiet) toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON });
+  if (tab.telegramId === undefined) toast(tr('telegram.toast.whenWritten'), 'info', { sub: tr('telegram.toast.whenWrittenHint'), icon: SEND_ICON });
 }
+
+/** sends a document Telegram already follows once more, into the same message */
+export async function resend(id: string): Promise<void> { receive(await api.tgResend(id)); }
 
 /** the draft of a document without a file was written: once switched on, Telegram follows the draft */
 export async function reportDraft(tab: Tab, name: string): Promise<void> {

@@ -15,7 +15,8 @@ const api = window.api;
 const MARK_TIPS: Record<BadgeKind, string> = {
   sent: 'telegram.mark.sent', sending: 'telegram.mark.sending', waiting: 'telegram.mark.waiting', failed: 'telegram.mark.failed', off: 'telegram.mark.off',
 };
-const FILE_ERRORS: Record<NonNullable<SyncedFile['error']>, string> = { big: 'telegram.error.big', missing: 'telegram.error.missing', bad: 'telegram.error.bad' };
+/** why a document could not be sent */
+export const FILE_ERRORS: Record<NonNullable<SyncedFile['error']>, string> = { big: 'telegram.error.big', missing: 'telegram.error.missing', bad: 'telegram.error.bad' };
 
 /** the time alone for today, the day alone for anything older */
 function shortTime(time: number): string {
@@ -25,17 +26,18 @@ function shortTime(time: number): string {
 
 /**
  * Every synced document shows where it stands; one that is not synced shows an empty mark, on the tab in front only.
- * @param open opens the document's own card
+ * @param send what a click does: sends the document, or connects Telegram first
  */
-export function syncMark(tab: Tab, inFront: boolean, open: (mark: HTMLElement, tab: Tab) => void): HTMLElement | null {
-  if (!telegramConnected()) return null;
+export function syncMark(tab: Tab, inFront: boolean, send: (tab: Tab) => void): HTMLElement | null {
+  if (!telegramState().enabled) return null;
   const mark: BadgeKind = syncMarkOf(telegramState(), tab) ?? 'off';
   if (mark === 'off' && !inFront) return null;
   const sentAt = mark === 'sent' ? fileOf(telegramState(), tab)?.sentAt : undefined;
-  const tip = tr(MARK_TIPS[mark]) + (sentAt ? ` · ${shortTime(sentAt)}` : '');
+  const tip = tr(telegramConnected() ? MARK_TIPS[mark] : 'telegram.mark.connect') + (sentAt ? ` · ${shortTime(sentAt)}` : '');
   const node = el('button', { class: `t-tg ${mark}`, title: tip, 'aria-label': tip, html: markIcon(mark) });
   for (const type of ['pointerdown', 'dblclick']) node.addEventListener(type, (e) => { e.stopPropagation(); });
-  node.addEventListener('click', (e) => { e.stopPropagation(); open(node, tab); });
+  node.addEventListener('mousedown', (e) => { e.preventDefault(); }); // the caret stays in the text
+  node.addEventListener('click', (e) => { e.stopPropagation(); send(tab); });
   return node;
 }
 
@@ -112,51 +114,21 @@ function cardBody(openSettings: () => void): HTMLElement[] {
   }
 }
 
-/** pictures that could not go along, with the reason for each */
-function skippedImages(file: SyncedFile | undefined): HTMLElement[] {
-  const skipped = file?.skipped ?? [];
-  if (!skipped.length) return [];
-  const names = (why: SyncedFile['skipped'][number]['why'], text: string): HTMLElement | null => {
-    const list = skipped.filter((image) => image.why === why).map((image) => image.name);
-    return list.length ? el('span', {}, `${tr(text)} `, el('bdi', { dir: 'ltr' }, list.join(', '))) : null;
-  };
-  return [el('div', { class: 'telegram-say waiting' }, el('b', {}, tr('telegram.card.skipped', { n: fa(skipped.length) })),
-    names('missing', 'telegram.card.skippedMissing'), names('unreadable', 'telegram.card.skippedUnreadable'), names('space', 'telegram.card.skippedSpace'))];
-}
-
-/** the card of one document, opened from its tab: where that document stands, not the whole queue */
-function documentBody(tab: Tab, openSettings: () => void): HTMLElement[] {
-  const state = telegramState();
-  const file = fileOf(state, tab);
-  const mark = syncMarkOf(state, tab);
-  const time = file?.sentAt ? shortTime(file.sentAt) : '';
-  const quiet = (text: string): HTMLElement[] => [el('div', { class: 'telegram-q off' }, el('span', {}, text))];
-  if (mark === 'sent') {
-    const images = file?.images ?? 0;
-    const said = images ? tr('telegram.card.docSentImages', { n: fa(images) }) : tr('telegram.card.docSent');
-    return [el('div', { class: 'telegram-q ok tall' }, el('span', { class: 'ic', html: ICON.check }), el('b', { class: 'nm' }, said), el('small', {}, time)), ...skippedImages(file)];
-  }
-  if (mark !== null) return file?.error ? [queueRow(file, tr(FILE_ERRORS[file.error]))] : cardBody(openSettings);
-  if (tabSynced(tab)) return quiet(tr(tab.syncOnSave ? 'telegram.toast.whenWritten' : 'telegram.card.docNextSave'));
-  return quiet(file?.sent ? tr('telegram.card.docStopped', { time }) : tr('telegram.card.docNot'));
-}
-
 /**
- * Fills the card opened from the status bar or from a tab's mark, and keeps it current while it is open.
+ * Fills the card opened from the status bar, and keeps it current while it is open.
  * @param tab the document the card's switch acts on
- * @param actions `openList` is given to the status bar's card only: without it the card is about `tab` alone
  */
-export function buildSyncCard(node: HTMLElement, tab: Tab | undefined, { openSettings, openList }: { openSettings: () => void; openList?: () => void }): () => void {
+export function buildSyncCard(node: HTMLElement, tab: Tab | undefined, { openSettings, openList }: { openSettings: () => void; openList: () => void }): () => void {
   node.classList.add('telegram-card');
   const body = el('div', { class: 'telegram-body' });
   const label = tr('telegram.card.thisDoc');
   const sw = el('button', { class: 'tg', role: 'switch', 'aria-label': label });
-  sw.addEventListener('click', () => { if (tab) void setTabSync(tab, !tabSynced(tab), !openList).then(paint); });
+  sw.addEventListener('click', () => { if (tab) void setTabSync(tab, !tabSynced(tab)).then(paint); });
   function paint(): void {
     const on = !!tab && tabSynced(tab);
     sw.classList.toggle('on', on);
     sw.setAttribute('aria-checked', String(on));
-    body.replaceChildren(...(tab && !openList ? documentBody(tab, openSettings) : cardBody(openSettings)));
+    body.replaceChildren(...cardBody(openSettings));
   }
   node.append(
     el('div', { class: 'telegram-hd' }, el('span', { class: 'sq telegram-sq', html: PLANE_ICON }),
@@ -164,7 +136,7 @@ export function buildSyncCard(node: HTMLElement, tab: Tab | undefined, { openSet
       el('button', { class: 'icon-btn', title: tr('settings.title'), 'aria-label': tr('settings.title'), html: ICON.settings, onclick: openSettings })),
     ...(tab ? [el('label', { class: 'telegram-this' }, el('span', {}, label), sw)] : []),
     el('div', { class: 'telegram-line' }), body,
-    ...(openList ? [el('div', { class: 'telegram-line' }), el('button', { class: 'telegram-more', onclick: openList }, el('span', { class: 'ic', html: CLOUD_ICON }), tr('telegram.open.menu'))] : []));
+    el('div', { class: 'telegram-line' }), el('button', { class: 'telegram-more', onclick: openList }, el('span', { class: 'ic', html: CLOUD_ICON }), tr('telegram.open.menu')));
   paint();
   return paint;
 }

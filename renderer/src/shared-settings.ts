@@ -38,8 +38,8 @@ export function createSharedSettings(screen: SettingsScreen): SharedSettings {
   async function loadSettings(): Promise<Record<string, unknown>> {
     const disk = (await api.getSettings()) ?? {};
     Object.assign(settings, disk);
-    // from before the smart width: the page, and the person's own defaults, stay as wide as they were
-    if (disk.smartWidth === undefined && !isNewInstall(disk)) Object.assign(settings, { smartWidth: false, userDefaults: { ...settings.userDefaults, smartWidth: false } });
+    // from before the smart width: the page stays as wide as it was
+    if (disk.smartWidth === undefined && !isNewInstall(disk)) Object.assign(settings, { smartWidth: false });
     if (disk.classicLetters === undefined && !isNewInstall(disk)) Object.assign(settings, widthInLetters(disk, settings));
     sync = new SettingsSync(disk, DEFAULTS);
     api.onSettingsChanged((news) => { screen.showNews(sync.take(settings, news)); });

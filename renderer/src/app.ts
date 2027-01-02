@@ -17,7 +17,7 @@ import { chooseRoom } from './block-room-menu.js';
 import { bringRooms } from './block-room-plugin.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { DEFAULT_PINS } from './emoji.js';
-import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
+import { DEFAULTS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
@@ -111,6 +111,7 @@ import { createSettings } from './settings.js';
 import type { SettingsPageId } from './settings.js';
 import { updateWaits, updatesPageShown, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
+import { createTelegramSend } from './telegram-send.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
 import { telegramIdIn } from './telegram-address.js';
 import { createTelegramDocuments } from './telegram-documents.js';
@@ -126,7 +127,6 @@ import { bottomBarShown, editCommand, openBarMenu, openItemMenu, setupBarItems, 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
 
-const docDefaults = () => ({ ...FEDO_DOC, ...(settings.userDefaults || {}) });
 const { settings, loadSettings, updateSettings, persistSettings, sendSettings } = createSharedSettings({
   show: (changed) => showSettings(changed),
   showNews: (news) => { void showSettingsNews(news); },
@@ -736,7 +736,7 @@ function tabNode(t: Tab) {
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
     el('span', { class: 't-title', dir: bidi(tabTitle(t)), 'data-ink': inkOf(tabTitle(t)) }, markedName(tabTitle(t))),
-    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
+    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, sendFromTab), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
     // Ctrl / Shift + click: build a selection of tabs, without switching documents
@@ -1517,6 +1517,7 @@ const { sessionState, saveSession, saveSessionSoon, restoreWindow, isRestoring }
 const { openKept, openFromChat } = createTelegramDocuments(documentHost, { openPath });
 const { shelve, announceShelved, unshelve, bringChangesBack, dropShelved, closedTabOf, reopenTab } = createClosedDocuments(documentHost, { openPath, openDraft, applyDraft, askChangedOutside, openKept });
 const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk, tookFromCopy });
+const sendFromTab = createTelegramSend(documentHost, save);
 const pairState = createSplitPair({ tabs: () => tabs, activeId: () => activeId, orderTabs: documentHost.orderTabs });
 const { splitPair, setPair, sideTab, inSplit, pairActive, mateOf, normalizeSplit } = pairState;
 const splitView = createSplitView(documentHost, pairState, {
@@ -2276,13 +2277,6 @@ const settingsWindow = createSettings({
     await startOver();
   },
   docFonts,
-  docDefaults,
-  // changing the start value of new documents also shows it now
-  setDocDefaults: (patch) => {
-    const next = { ...docDefaults(), ...patch };
-    const own = Object.fromEntries(DOC_KEYS.filter((k) => next[k] !== FEDO_DOC[k]).map((k) => [k, next[k]]));
-    updateSettings({ ...patch, userDefaults: Object.keys(own).length ? own : null });
-  },
   clearRecent: (changed) => { void clearRecent(changed); },
   updates: () => upd,
   onUpdate: (node, paint) => whileOnPage(updListeners, node, paint),
@@ -2750,19 +2744,12 @@ const stepper = (label, get, change, fmt) => {
       ...plusValMinus(el('button', { class: 'sp-btn', title: tr('common.more'), html: ICON.plus, onclick: () => { change(1); show(); } }), val,
         el('button', { class: 'sp-btn', title: tr('common.less'), html: ICON.minus, onclick: () => { change(-1); show(); } }))));
 };
-const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
+const resetButton = (run: () => void) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${tr('common.resetDefault')}</span>` });
 
 function openSizePanel(anchor: HTMLElement) {
   openPopover('size', anchor, (node: HTMLElement) => {
     node.classList.add('looks');
-    node.append(
-      ...sizeControls({ look: () => settings, usual: docDefaults() }, (patch) => { keepPlace(() => updateSettings(patch)); }),
-      el('div', { class: 'sp-foot' },
-        el('button', { class: 'btn sp-reset', title: tr('popover.saveAsDefaultTip'), onclick: () => {
-          updateSettings({ userDefaults: Object.fromEntries(DOC_KEYS.map((k) => [k, settings[k]])) });
-          closePopover(); toast(tr('toast.defaultSaved'), 'ok');
-        } }, tr('popover.saveAsDefault')),
-        resetButton(() => { updateSettings(docDefaults()); closePopover(); }, settings.userDefaults ? tr('popover.resetToMine') : null)));
+    node.append(...sizeControls({ look: () => settings, usual: FEDO_DOC }, (patch) => { keepPlace(() => updateSettings(patch)); }));
   });
   if (popover?.id === 'size') fitSettingsInk(popover.el);
 }
@@ -2820,17 +2807,7 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   if (fetched) addRecent(t);
   renderTabs();
 }
-const paintTabMarks = () => paintSyncMarks((id) => { const t = tabs.find((x) => x.id === id); return t ? syncMark(t, id === activeId, openTabSyncCard) : null; });
-/** the card of one document, under the mark on its tab */
-function openTabSyncCard(anchor: HTMLElement, t: Tab) {
-  repaintSyncCard = null;
-  openPopover(`telegram-${t.id}`, anchor, (node) => {
-    const below = (anchor.closest('.tab') ?? anchor).getBoundingClientRect().bottom + 8;
-    const paint = buildSyncCard(node, t, { openSettings: openTelegramSettings });
-    repaintSyncCard = () => { if (node.isConnected) paint(); else repaintSyncCard = null; };
-    requestAnimationFrame(() => { node.style.top = `${Math.max(12, Math.min(below, innerHeight - node.offsetHeight - 12))}px`; });
-  });
-}
+const paintTabMarks = () => paintSyncMarks((id) => { const t = tabs.find((x) => x.id === id); return t ? syncMark(t, id === activeId, sendFromTab) : null; });
 function openSyncCard(anchor) {
   repaintSyncCard = null;
   openPopover('telegram', anchor, (node) => {

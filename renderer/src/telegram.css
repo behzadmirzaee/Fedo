@@ -39,10 +39,6 @@ body.compact .telegram-chip > span:not(.ic) { display: none; }
 .telegram-q { display: flex; align-items: center; gap: 8px; height: 30px; padding-inline: 10px; }
 .telegram-q .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .telegram-q small { flex: none; font-size: 11.5px; color: var(--muted); }
-.telegram-q.tall { height: auto; min-height: 30px; padding-block: 4px; box-sizing: border-box; }
-.telegram-q.tall .nm { white-space: normal; line-height: 1.6; }
-.telegram-say bdi { overflow-wrap: anywhere; }
-.telegram-q.off { height: auto; min-height: 30px; padding-block: 4px; box-sizing: border-box; line-height: 1.7; color: var(--muted); }
 .telegram-q.ok, .telegram-q.ok .nm { color: var(--ok); font-weight: 600; }
 .telegram-q .ic { display: grid; }
 .telegram-q .ic svg { width: 16px; height: 16px; }

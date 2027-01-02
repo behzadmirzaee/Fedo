@@ -144,7 +144,7 @@ interface FedoApi {
   aiMarksSave(path: string, marks: unknown[]): Promise<unknown>;
   aiMarksMove(from: string, to: string, keep?: boolean): Promise<unknown>;
   /** «Save to Telegram»: telegram-state.ts reads what this reports */
-  tgState(): Promise<unknown>; // tgEnable, tgScope and tgFile answer with the new state too
+  tgState(): Promise<unknown>; // tgEnable, tgScope, tgFile and tgResend answer with the new state too
   onTgState: FedoListener<[state: unknown]>;
   onTgNotice: FedoListener<[notice: { kind: 'paired' | 'token' | 'blocked' | 'big'; name?: string }]>;
   tgEnable(on: boolean): Promise<unknown>;
@@ -164,6 +164,7 @@ interface FedoApi {
   tgCopied(from: string, to: string): Promise<void>;
   tgOpened(path: string): Promise<void>;
   tgSendNow(): Promise<void>;
+  tgResend(id: string): Promise<unknown>;
   /** documents to open from Telegram, and the text of one: telegram-open.ts reads both */
   tgDocs(): Promise<unknown>;
   tgRead(id: string): Promise<unknown>;

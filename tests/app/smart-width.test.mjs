@@ -213,8 +213,30 @@ test('the size panel has a slider for each, and the page follows it', async () =
   // the page follows the text size
   await fedo.page.locator('.size-panel .pref-slider', { hasText: 'Text size' }).locator('input').fill('20');
   assert.equal(await pageWidth(fedo), `${Math.round(20 * 34 * 95 / 75) + 128}px`);
-  await fedo.page.locator('.sp-reset', { hasText: 'Save as default' }).click();
-  assert.equal(await until(() => saved(fedo).userDefaults?.classicLetters), 95);
+  assert.equal(await until(() => saved(fedo).fontSize === 20), true);
+  assert.deepEqual(fedo.errors, []);
+});
+
+test('the size panel and the settings show the same values, and the settings bring the usual ones back (#248)', async () => {
+  // someone who saved defaults of their own once, and has changed the size since then
+  const before = { smartWidth: true, fontSize: 19, userDefaults: { fontSize: 24, lineHeight: 1.95, smartWidth: true, lineLetters: 75, classicLetters: 95 } };
+  const fedo = await start({ files: FILES, open, settings: before });
+  const textSize = (place) => fedo.page.locator(`${place} .pref-slider`, { hasText: 'Text size' });
+  const width = (size) => `${Math.round(size * 34) + 128}px`;
+  assert.equal(await pageWidth(fedo), width(19), 'the update changes nothing on the page');
+  await fedo.page.locator('#st-size').click();
+  assert.equal(await fedo.page.locator('.size-panel .btn, .size-panel .sp-foot').count(), 0);
+  assert.equal(await textSize('.size-panel').locator('.pref-slider-value').innerText(), '19');
+  await textSize('.size-panel').locator('input').fill('21');
+  await fedo.key('Escape');
+  await openSettings(fedo, 'font');
+  assert.equal(await textSize('.pref-modal').locator('.pref-slider-value').innerText(), '21');
+  await fedo.page.locator('.pref-link', { hasText: 'Reset to default' }).click();
+  assert.equal(await textSize('.pref-modal').locator('.pref-slider-value').innerText(), '17');
+  assert.equal(await pageWidth(fedo), width(17));
+  await fedo.key('Escape');
+  await fedo.page.locator('#st-zoom').click();
+  assert.equal(await fedo.page.locator('.size-panel .sp-reset').innerText(), 'Reset to default');
   assert.deepEqual(fedo.errors, []);
 });
 

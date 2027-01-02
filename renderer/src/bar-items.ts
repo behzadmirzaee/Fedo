@@ -22,6 +22,7 @@ let host: BarHost;
 export type Missing = 'aiOff' | 'telegramOff' | 'telegramSetup';
 export function missingFor({ needs }: BarItem): Missing | null {
   if (needs === 'ai') return aiOn() ? null : 'aiOff';
+  if (needs === 'telegramOn') return telegramState().enabled ? null : 'telegramOff';
   if (needs === undefined || (needs === 'telegram' ? telegramConnected() : telegramOpenable())) return null;
   return telegramState().enabled ? 'telegramSetup' : 'telegramOff';
 }
