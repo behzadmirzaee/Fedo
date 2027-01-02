@@ -35,7 +35,7 @@ import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks,
-  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
+  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, canSuggestNames, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples } from './search.js';
 import { quickFixMenu } from './quick-fixes.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
@@ -531,7 +531,6 @@ initFedora({
   openHistoryAt: (t, id) => { if (t.id !== activeId) activateTab(t.id); historyPanel.showAt(id); },
   renderTabs: () => renderTabs(),
   marksChanged: (t) => { if (t && t.id === activeId && historyPanel.visible()) historyPanel.refreshAi(); },
-  refreshViews: () => refreshAiViews(),
   tabOf: (node) => tabs.find((x) => x.pane.contains(node) && x.crepe),
   newTab: (opts) => newTab(opts),
   // a tab made from another one (assistant outputs): right after it, the two in one group
@@ -1004,7 +1003,7 @@ function tabMenu(t, x, y) {
       : t !== cur && cur ? { icon: ICON.split, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
         : { icon: ICON.split, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
     'sep',
-    { icon: aiRenameOn() ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
+    { icon: canSuggestNames(t) ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
     'sep',
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => addToNewGroup(t) },
     others.length ? { icon: '', label: tr('tabs.addToGroup'), sub: others.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: () => setGroup(t, g.id) })) } : null,

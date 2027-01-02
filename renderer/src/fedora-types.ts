@@ -159,12 +159,6 @@ export interface AssistantHost {
   settings: () => AiSettings;
   updateSettings: (patch: Partial<AiSettings>) => void;
   toast: (text: string, kind: ToastKind, options?: ToastOptions) => unknown;
-  refreshViews: () => void;
-}
-
-export interface PopElement extends HTMLElement {
-  _cleanup?: () => void;
-  _onClose?: () => void;
 }
 
 export interface MenuElement extends HTMLElement {

@@ -9,13 +9,12 @@ import type { SettingsPage, SettingsShell } from './settings-window.js';
 import { ICON, el, fa } from './ui.js';
 
 
-type RuleKey = 'aiPreview' | 'aiMarks' | 'aiTabNames';
+type RuleKey = 'aiPreview' | 'aiTabNames';
 function rule(key: RuleKey, label: string, hint: string | undefined, words: string): SettingSpec {
   const host = assistantHost();
   const toggle = (): void => {
     const patch: Partial<AiSettings> = { [key]: !host.settings()[key] };
     host.updateSettings(patch);
-    if (key === 'aiMarks') host.refreshViews();
   };
   return { label, hint, words, end: () => [prefSwitch(label, () => host.settings()[key], toggle)] };
 }
@@ -24,7 +23,6 @@ function rules(): SettingSpec[] {
   const language = tr('settings.ai.rules.lang');
   return [
     rule('aiPreview', tr('settings.ai.rules.preview'), undefined, 'diff تفاوت قبول رد'),
-    rule('aiMarks', tr('settings.ai.rules.marks'), undefined, 'mark'),
     { label: language, words: 'language زبان', end: () => [prefSegments(language, [{ value: 'same', label: tr('settings.ai.rules.langSame') }, { value: 'fa', label: 'فارسی' }, { value: 'en', label: 'English' }], () => host.settings().aiLang, (aiLang) => host.updateSettings({ aiLang }))] },
     rule('aiTabNames', tr('settings.ai.rules.tabNames'), tr('settings.ai.rules.tabNamesHint'), 'rename'),
   ];

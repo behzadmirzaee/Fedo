@@ -8,7 +8,14 @@ import { withTelegramDoc } from '../helpers/telegram.mjs';
 const MARK = { id: 'mark-1', time: 1, cmd: 'fix', scope: 'block', inline: false, beforeMd: 'won', afterMd: 'one', beforeText: 'won', afterText: 'one', hist: null };
 const inFront = (fedo, name) => until(async () => (await fedo.tabs()).find((tab) => tab.active)?.name, (shown) => shown === name);
 const stored = (fedo, id) => fedo.page.evaluate((key) => window.api.aiMarksLoad(key), `telegram:${id}`);
-const marksShown = (fedo) => until(() => fedo.count('.fd-mk'), (count) => count === 1);
+/** how many changes the history panel lists; it is closed again */
+async function marksListed(page) {
+  await page.locator('#btn-history').click();
+  await page.locator('.h-tabs [role="tab"]').last().click();
+  const count = await until(() => page.locator('.h-ai .fd-it').count(), (n) => n === 1);
+  await page.locator('#btn-history').click();
+  return count;
+}
 
 async function openMarkedDoc(fedo, id, mark = MARK) {
   await fedo.page.evaluate(([key, mark]) => window.api.aiMarksSave(key, [mark]), [`telegram:${id}`, mark]);
@@ -17,7 +24,7 @@ async function openMarkedDoc(fedo, id, mark = MARK) {
   await fedo.page.locator('.telegram-open .qo-item').first().waitFor();
   await fedo.key('Enter');
   assert.equal(await inFront(fedo, 'Doc'), 'Doc');
-  assert.equal(await marksShown(fedo), 1, 'from the Telegram list');
+  assert.equal(await marksListed(fedo.page), 1, 'from the Telegram list');
   await wait(SETTLE);
 }
 async function closeAndBringBack(fedo) {
@@ -28,7 +35,7 @@ async function closeAndBringBack(fedo) {
   assert.equal(await inFront(fedo, 'Doc'), 'Doc');
 }
 async function assertMarkIsThere(fedo, id) {
-  assert.equal(await marksShown(fedo), 1);
+  assert.equal(await marksListed(fedo.page), 1);
   await wait(SETTLE);
   assert.equal((await stored(fedo, id)).length, 1);
   assert.deepEqual(fedo.errors, []);
@@ -65,7 +72,7 @@ test('the marks go along to another window (#193)', withTelegramDoc('one\n', asy
   await fedo.page.locator('.menu .mi', { hasText: 'Move to new window' }).click();
   const page = await opens;
   await page.waitForFunction(() => window.__nvReady, null, { timeout: 20000 });
-  await page.locator('.pane.active .ProseMirror .fd-mk').waitFor();
+  assert.equal(await marksListed(page), 1);
   await wait(SETTLE);
   assert.equal((await stored(fedo, id)).length, 1);
   assert.deepEqual(fedo.errors, []);

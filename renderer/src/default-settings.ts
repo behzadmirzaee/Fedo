@@ -30,6 +30,6 @@ export const DEFAULTS = {
   // null: not chosen yet; the first beta that runs turns it on, so the betas after the next stable version come too
   updateBeta: null,
   // Fedora (AI assistant)
-  aiProvider: 'gemini', aiName: '', aiIcon: 0, aiIconCustom: null, aiPreview: true, aiMarks: true, aiLang: 'same', aiTabNames: true,
+  aiProvider: 'gemini', aiName: '', aiIcon: 0, aiIconCustom: null, aiPreview: true, aiLang: 'same', aiTabNames: true,
   aiNoticeOk: false, aiLevel: 'simple', aiExample: true, aiModelCache: {}, aiBaseUrl: '', aiOaiModel: '', aiOaiFallback: '', aiManual: false,
 };

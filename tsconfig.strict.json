@@ -50,6 +50,7 @@
     "renderer/src/speech.ts",
     "renderer/src/submenu-place.ts",
     "renderer/src/markdown-text.ts",
+    "renderer/src/names-placement.ts",
     "renderer/src/markdown-writer.ts",
     "renderer/src/tildes.ts",
     "renderer/src/subscript.ts",
