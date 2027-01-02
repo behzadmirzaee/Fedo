@@ -7,12 +7,13 @@ import type { Isolate } from './bidi-phrases.js';
 import { redoneWhereChanged } from './changed-blocks.js';
 import { persianInCode } from './code-text.js';
 import { isolateMark } from './ltr-isolate.js';
+import { phoneNumbersIn } from './long-numbers.js';
 import { HOLE, ltrRanges } from './ltr-phrases.js';
 import type { TextRange } from './ltr-phrases.js';
 import { dirOfCode } from './text-direction.js';
 import type { TextDir } from './text-direction.js';
 
-interface Islands { ltr: TextRange[]; persianCode: TextRange[]; code: TextRange[]; persianInCode: TextRange[]; plain: string }
+interface Islands { ltr: TextRange[]; persianCode: TextRange[]; code: TextRange[]; persianInCode: TextRange[]; numbersInCode: TextRange[]; plain: string }
 
 const cache = new WeakMap<ProseNode, Islands>();
 
@@ -41,13 +42,16 @@ function islandsOf(block: ProseNode): Islands {
     linkedTo = link;
   });
   const isPersian = ([from, to]: TextRange): boolean => dirOfCode(plain.slice(from, to)) === 'rtl';
+  const inside = (codesOf: readonly TextRange[], find: (code: string) => TextRange[]): TextRange[] =>
+    codesOf.flatMap(([from, to]) => find(plain.slice(from, to)).map(([a, b]): TextRange => [from + a, from + b]));
+  const persianCode = codes.filter(isPersian), code = codes.filter((one) => !isPersian(one));
   const found = {
     ltr: ltrRanges(text, { links }),
     plain,
-    persianCode: codes.filter(isPersian),
-    code: codes.filter((code) => !isPersian(code)),
-    persianInCode: codes.filter((code) => !isPersian(code))
-      .flatMap(([from, to]) => persianInCode(plain.slice(from, to)).map(([a, b]): TextRange => [from + a, from + b])),
+    persianCode,
+    code,
+    persianInCode: inside(code, persianInCode),
+    numbersInCode: inside(persianCode, phoneNumbersIn),
   };
   cache.set(block, found);
   return found;
@@ -55,9 +59,9 @@ function islandsOf(block: ProseNode): Islands {
 
 /** The text of a block, and the pieces of it that keep a direction of their own. */
 export function isolatesOf(block: ProseNode): { text: string; isolates: Isolate[] } {
-  const { plain, ltr, code, persianCode, persianInCode: words } = islandsOf(block);
+  const { plain, ltr, code, persianCode, persianInCode: words, numbersInCode } = islandsOf(block);
   const as = (dir: TextDir) => (range: TextRange): Isolate => ({ range, dir });
-  return { text: plain, isolates: [...[...ltr, ...code].map(as('ltr')), ...[...persianCode, ...words].map(as('rtl'))] };
+  return { text: plain, isolates: [...[...ltr, ...code, ...numbersInCode].map(as('ltr')), ...[...persianCode, ...words].map(as('rtl'))] };
 }
 
 // One pair of invisible marks goes around a phrase. An inline decoration would be cut wherever the style
@@ -71,11 +75,12 @@ function islandDecos(doc: ProseNode, from = 0, to = doc.content.size): Decoratio
   doc.nodesBetween(from, to, (node, pos) => {
     if (node.type.spec.code) return false;
     if (!node.isTextblock) return true;
-    const { ltr, persianCode, persianInCode: words } = islandsOf(node);
+    const { ltr, persianCode, persianInCode: words, numbersInCode } = islandsOf(node);
     for (const [a, b] of ltr) decos.push(markAt(pos + 1 + a, 'start'), markAt(pos + 1 + b, 'end'));
     // the class sits inside <code>; style.css turns the whole <code> around with :has()
     for (const [a, b] of persianCode) decos.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'nv-fa-code' }));
     for (const [a, b] of words) decos.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'nv-cm-rtl' }));
+    for (const [a, b] of numbersInCode) decos.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'nv-cm-ltr' }));
     return false;
   });
   return decos;

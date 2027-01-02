@@ -94,6 +94,7 @@
     "renderer/src/field-direction.ts",
     "renderer/src/caption-side.ts",
     "renderer/src/export-images.ts",
+    "renderer/src/long-numbers.ts",
     "renderer/src/ltr-phrases.ts",
     "renderer/src/ltr-isolate.ts",
     "renderer/src/ltr-islands.ts",

@@ -1,6 +1,7 @@
 // Which parts of a Persian line keep their own left-to-right order: a whole English phrase with its brackets,
 // quotes and signs, an address, a phone number, a date. Pure text in, ranges out.
 // The browser already orders plain words well, so only a phrase that it would shuffle gets a range.
+import { DIGIT, longNumbersIn, phoneNumbersIn } from './long-numbers.js';
 import { LATIN_LETTER, RTL_LETTER } from './text-direction.js';
 import { pairsOf } from './text-pairs.js';
 import type { TextPairs } from './text-pairs.js';
@@ -11,19 +12,9 @@ export type TextRange = [from: number, to: number];
 export const HOLE = '\ufffc';
 
 const ZWNJ = '\u200c';
-const DIGIT = '[0-9۰-۹٠-٩]';
 const URL_RE = /(?:https?:\/\/|www\.)[^\s«»"<>،؛؟\ufffc]+/g;
 const URL_TAIL = /[.,:;!?'’”…]+$/;
-/** full dates with dashes, phone numbers and card numbers: digits in groups that must not trade places */
-const NUMBER_RE = new RegExp([
-  `${DIGIT}{4}-${DIGIT}{1,2}-${DIGIT}{1,2}`,
-  `${DIGIT}{1,2}-${DIGIT}{1,2}-${DIGIT}{4}`,
-  `${DIGIT}{4}([ -])${DIGIT}{4}\\1${DIGIT}{4}\\1${DIGIT}{4}`,
-  `(?:\\+${DIGIT}{1,3}|[0۰٠]${DIGIT}{1,4})(?:[ -]?${DIGIT}{2,8}){1,4}`,
-].map((one) => `(?:${one})`).join('|'), 'g');
-const PHONE_DIGITS = { min: 8, max: 15 };
 const ISSUE_RE = /(?<![\p{L}\p{N}#])#[0-9A-Fa-f]*[0-9][0-9A-Fa-f]*(?![\p{L}\p{N}])/gu;
-const GLUED_NUMBER = new RegExp(`${DIGIT}|[-/.,٫]`);
 
 const RTL_ALPHABET = /[\u0590-\u05ff\u0620-\u064a\u066e-\u06d3\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 /** a number after the phrase, with a sign and a space between: it belongs to the Persian text */
@@ -126,6 +117,18 @@ function dropLastWords(text: string, [from, to]: TextRange): number {
   return cut ? from + wordEnd : from + piece.replace(/\s+[^A-Za-z0-9]+$/, '').length;
 }
 
+/** grows the phrase until no bracket or quote it opens, and no link it touches, is left in two halves: «(NME, 1996)» */
+function withWholePieces({ pairs, links }: Line, [first, last]: TextRange, stretch: TextRange): TextRange {
+  let from = first, to = last;
+  const pieces = [...[...pairs.partner].filter(([a, b]) => a < b).map(([a, b]): TextRange => [a, b + 1]), ...links];
+  const cut = ([a, b]: TextRange): boolean => a >= stretch[0] && b <= stretch[1] && ((a < from && b > from) || (a < to && b > to));
+  for (let piece = pieces.find(cut); piece; piece = pieces.find(cut)) {
+    from = Math.min(from, piece[0]);
+    to = Math.max(to, piece[1]);
+  }
+  return [from, to];
+}
+
 /** cuts a match off one end, but never a part of a link */
 function cutEnd({ text, links }: Line, [from, to]: TextRange, pattern: RegExp): number {
   const cut = to - (pattern.exec(text.slice(from, to))?.[0].length ?? 0);
@@ -143,6 +146,7 @@ function phraseIn(line: Line, stretch: TextRange): TextRange {
   let [from, to] = stretch;
   from = dropFirstWords(line, [from, to]);
   to = dropLastWords(text, [from, to]);
+  [from, to] = withWholePieces(line, [from, to], stretch);
   from = cutStart(line, [from, to], PUNCTUATION_START);
   if (!within(line.urls, to - 1)) {
     to = cutEnd(line, [from, to], PUNCTUATION_END);
@@ -173,16 +177,8 @@ function shuffled(line: Line, all: readonly TextRange[]): TextRange[] {
   return all.filter((one, i) => needsHelp(line, one) || touches(all[i - 1], one) || touches(one, all[i + 1]));
 }
 
-function isLongNumber(text: string, from: number, found: string): boolean {
-  if (GLUED_NUMBER.test(text.charAt(from - 1)) || new RegExp(`^${DIGIT}|^[-/.]${DIGIT}`).test(text.slice(from + found.length))) return false;
-  const digits = found.match(new RegExp(DIGIT, 'g'))?.length ?? 0;
-  return digits >= PHONE_DIGITS.min || /^\S{4}-\S{1,2}-|^\S{1,2}-\S{1,2}-\S{4}$/.test(found);
-}
-
-function numbersOf(text: string): TextRange[] {
-  const long = [...text.matchAll(NUMBER_RE)].filter((m) => isLongNumber(text, m.index, m[0]));
-  return [...long, ...text.matchAll(ISSUE_RE)].map((m): TextRange => [m.index, m.index + m[0].length]);
-}
+const numbersOf = (text: string): TextRange[] =>
+  [...longNumbersIn(text), ...[...text.matchAll(ISSUE_RE)].map((m): TextRange => [m.index, m.index + m[0].length])];
 
 /** a range inside or across a bigger one is dropped: the bigger one already keeps its order */
 function outermost(ranges: TextRange[]): TextRange[] {
@@ -230,12 +226,14 @@ const CODE_SPAN_RE = /`[^`]*`/g;
 /** a link with its address, and an HTML tag: each stays in one piece */
 const MARKDOWN_PIECE_RE = /!?\[[^\]\n]*\]\([^)\n]*\)|<\/?[A-Za-z][^<>\n]*>/g;
 
-/** The same for a line of raw Markdown: code is skipped, and a link stays in one piece, address included, as an HTML tag does. */
+/** The same for a line of raw Markdown: of code only phone numbers count, and a link stays in one piece, address included, as an HTML tag does. */
 export function ltrRangesInSource(line: string): TextRange[] {
   if (!RTL_LETTER.test(line)) return [];
   const text = line.replace(CODE_SPAN_RE, (code) => HOLE.repeat(code.length));
   const pieces = [...text.matchAll(MARKDOWN_PIECE_RE)].map((m): TextRange => [m.index, m.index + m[0].length]);
-  return rangesInLine(text, pieces, true);
+  const numbersInCode = codeSpansInSource(line)
+    .flatMap(([from, to]) => phoneNumbersIn(line.slice(from, to)).map(([a, b]): TextRange => [from + a, from + b]));
+  return outermost([...rangesInLine(text, pieces, true), ...numbersInCode]);
 }
 
 /** the inside of every inline code in a line of raw Markdown */
