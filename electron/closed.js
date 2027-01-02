@@ -5,7 +5,7 @@ const LIMIT = 25;
 
 /**
  * @typedef {{ draft?: string | null, path?: string | null, [key: string]: unknown }} ClosedTab
- * @typedef {{ tabs: { draft?: string }[], [key: string]: unknown }} WindowEntry
+ * @typedef {import('./window-session').WindowSession} WindowEntry
  * @typedef {{ kind: 'tab', win: number | null, tab: ClosedTab }} TabItem
  * @typedef {{ kind: 'window', win: number | null, entry: WindowEntry, last: ClosedTab | null }} WindowItem `last`: closing this tab closed the window
  * @typedef {TabItem | WindowItem} ClosedItem `win`: the window it was closed in, null when that window is from an earlier run

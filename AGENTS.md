@@ -46,9 +46,9 @@ New renderer code is TypeScript. Import specifiers end in `.js` (`./ui.js` is `u
 | --- | --- | --- |
 | `tsconfig.json` | every renderer module | not strict yet |
 | `tsconfig.strict.json` | the files it lists | `strict`, `noUncheckedIndexedAccess`, type-aware lint |
-| `tsconfig.electron.json` | `electron/ai.js`, `preload.js`, `updater.js` | JavaScript with `checkJs` |
+| `tsconfig.electron.json` | everything in `electron/` | JavaScript with `checkJs` |
 
-`electron/main.js` is not type-checked yet. New pure modules go in the strict list. When a file
+New files in `electron/` go in `tsconfig.electron.json`; `main.js` only puts them together. New pure modules go in the strict list. When a file
 becomes clean, add it; never remove one.
 
 - Type every parameter, even where the compiler does not ask for it (files that are not strict yet).
