@@ -86,7 +86,7 @@ test('a document without text gets no suggestions, one with text does (#245)', (
   assert.equal(await fedo.page.locator('.fd-namebtn').count(), 1);
   await fedo.key('Escape');
   await rename(fedo, 'empty.md');
-  await fedo.page.keyboard.press('ControlOrMeta+a');
+  await fedo.page.keyboard.press('Control+a');
   await fedo.type('named');
   await fedo.key('Enter');
   assert.ok(await until(async () => (await fedo.tabs()).some((tab) => tab.name === 'named.md')));
