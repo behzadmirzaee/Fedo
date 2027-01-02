@@ -1,5 +1,6 @@
 // Keeps Persian and English in order in ordinary DOM: exports, the outline, answers, the translator and version history.
 import { persianInCode } from './code-text.js';
+import { phoneNumbersIn } from './long-numbers.js';
 import { HOLE, ltrRanges, ltrRangesInSource } from './ltr-phrases.js';
 import type { TextRange } from './ltr-phrases.js';
 import { LRI, PDI, START } from './marked-text.js';
@@ -88,18 +89,25 @@ export function orderText<T extends HTMLElement>(node: T, whenNoLetters: TextDir
   return node;
 }
 
-/** A line of code: every Persian string, comment and value in it reads right to left in its own place. */
-export function orderCodeLine(line: Element): void {
+/** puts each range of the line's text in a span of its own */
+function wrapRanges(line: Element, ranges: readonly TextRange[], finish: (piece: HTMLElement) => void): void {
+  if (!ranges.length) return;
   const text = line.textContent;
   const parts: (string | Node)[] = [];
   let at = 0;
-  for (const [from, to] of persianInCode(text)) {
-    const words = line.ownerDocument.createElement('span');
-    words.textContent = text.slice(from, to);
-    parts.push(text.slice(at, from), orderText(words));
+  for (const [from, to] of ranges) {
+    const piece = line.ownerDocument.createElement('span');
+    piece.textContent = text.slice(from, to);
+    finish(piece);
+    parts.push(text.slice(at, from), piece);
     at = to;
   }
-  if (at) line.replaceChildren(...parts, text.slice(at));
+  line.replaceChildren(...parts, text.slice(at));
+}
+
+/** A line of code: every Persian string, comment and value in it reads right to left in its own place. */
+export function orderCodeLine(line: Element): void {
+  wrapRanges(line, persianInCode(line.textContent), (words) => { orderText(words); });
 }
 
 /** One line of SVG text, which has no direction of its own: the marks are characters inside it. */
@@ -132,6 +140,7 @@ export function orderCode(root: ParentNode): void {
     if (code.closest('pre')) continue;
     code.dir = dirOfCode(code.textContent);
     if (code.dir === 'ltr') orderCodeLine(code);
+    else wrapRanges(code, phoneNumbersIn(code.textContent), (number) => { number.dir = 'ltr'; });
   }
 }
 

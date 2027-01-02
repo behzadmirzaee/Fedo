@@ -64,7 +64,6 @@ export function createSettingsApplier(host: ApplySettingsHost): SettingsApplier 
   function showSettings(changed: string[]): void {
     applyAll();
     if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => changed.includes(k))) { host.paintBrand(); host.renderTabs(); host.refreshAiViews(); }
-    if (changed.includes('aiMarks')) host.refreshAiViews();
   }
   async function showSettingsNews({ taken, toShow }: SettingsNews): Promise<void> {
     if (taken.includes('recent')) host.recentChanged();

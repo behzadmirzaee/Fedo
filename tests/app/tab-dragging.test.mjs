@@ -1,7 +1,7 @@
 // Dragging tabs, and their groups: the order, joining a group, side by side, a window of its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
+import { Fedo, SETTLE, until, wait, withFedo } from '../helpers/app.mjs';
 
 const FILES = { 'a.md': 'first\n', 'b.md': 'second\n', 'c.md': 'third\n', 'd.md': 'fourth\n' };
 const names = async (fedo) => (await fedo.tabs()).map((tab) => tab.name);
@@ -17,8 +17,8 @@ async function pointIn(locator, part = 0.5, partDown = 0.5) {
   return { x: box.x + box.width * part, y: box.y + box.height * partDown };
 }
 /** presses a tab and moves it there, with the button still down */
-async function drag(fedo, name, to) {
-  const from = await pointIn(tabOf(fedo, name), 0.3);
+async function drag(fedo, name, to, part = 0.3) {
+  const from = await pointIn(tabOf(fedo, name), part);
   await fedo.page.mouse.move(from.x, from.y);
   await fedo.page.mouse.down();
   await fedo.page.mouse.move(from.x + 8, from.y, { steps: 2 });
@@ -159,3 +159,147 @@ test('tabs in the side column are dragged up and down', withFedo({ files: FILES,
   assert.equal((await chips(fedo))[0].text, 'Work 1');
   assert.deepEqual(fedo.errors, []);
 }));
+
+// ---------- beside a group, and whole groups ----------
+const BARS = [['the bar', {}], ['the side column', { verticalTabs: true }]];
+/** a point of an element along the bar: 0 is where the element starts, 1 where it ends */
+const along = (fedo, locator, part) => fedo.page.evaluate(() => document.body.classList.contains('vtabs-on') || !!document.querySelector('#vtabs-list .tab'))
+  .then((vertical) => (vertical ? pointIn(locator, 0.3, part) : pointIn(locator, part, 0.5)));
+const chipOf = (fedo, name) => fedo.page.locator(':is(.tgroup, .vgroup)', { hasText: name });
+/** the line that shows the place: what it is drawn on, and on which end of it */
+const mark = (fedo) => fedo.page.evaluate(() => {
+  const nodes = [...document.querySelectorAll('.drag-over, .drag-over-after, .drop-before, .drop-after')];
+  return nodes.map((node) => `${node.matches('.drag-over, .drop-before') ? 'before' : 'after'} ${node.querySelector('.t-title, .g-name').textContent}`).join();
+});
+/** group names and tabs as they stand in the bar */
+const bar = (fedo) => fedo.page.evaluate(() => [...document.querySelectorAll(':is(#tabs, #vtabs-list) :is(.tab, .tgroup, .vgroup)')]
+  .map((node) => (node.matches('.tab') ? node.querySelector('.t-title').textContent.replace('.md', '') + (node.matches('.grouped') ? '*' : '') : node.querySelector('.g-name').textContent)).join(' '));
+const checkBar = async (fedo, wanted) => { assert.equal(await until(() => bar(fedo), (now) => now === wanted, 2000), wanted); };
+async function dragTo(fedo, source, to, line) {
+  const from = await pointIn(source, 0.3);
+  await fedo.page.mouse.move(from.x, from.y);
+  await fedo.page.mouse.down();
+  await fedo.page.mouse.move(from.x + 8, from.y, { steps: 2 });
+  await fedo.page.mouse.move(to.x, to.y, { steps: 6 });
+  assert.equal(await mark(fedo), line);
+  await drop(fedo);
+}
+/** a little past the last thing in the bar */
+async function pastEnd(fedo, locator) {
+  const end = await along(fedo, locator, 1);
+  return (await fedo.page.locator('#vtabs-list .tab').count()) ? { x: end.x, y: end.y + 12 } : { x: end.x + 8, y: end.y };
+}
+
+for (const [where, settings] of BARS) {
+  test(`above a group: the line is on its name, and the tab lands outside it, in ${where} (#251)`, withFedo({ files: FILES, settings }, async (fedo) => {
+    await addToNewGroup(fedo, 'c.md', 'Work');
+    await checkBar(fedo, 'a b Work c* d');
+    await dragTo(fedo, tabOf(fedo, 'd.md'), await along(fedo, tabOf(fedo, 'b.md'), 0.8), 'before Work');
+    await checkBar(fedo, 'a b d Work c*');
+    await chipOf(fedo, 'Work').click();
+    await checkBar(fedo, 'a b d Work');
+    await dragTo(fedo, tabOf(fedo, 'a.md'), await along(fedo, tabOf(fedo, 'd.md'), 0.8), 'before Work');
+    await checkBar(fedo, 'b d a Work');
+    assert.deepEqual(fedo.errors, []);
+  }));
+
+  test(`above a folded group in the middle, in ${where} (#251)`, withFedo({ files: FILES, settings }, async (fedo) => {
+    await addToNewGroup(fedo, 'c.md', 'Work');
+    await tabOf(fedo, 'a.md').click();
+    await chipOf(fedo, 'Work').click();
+    await checkBar(fedo, 'a b Work d');
+    await dragTo(fedo, tabOf(fedo, 'a.md'), await along(fedo, tabOf(fedo, 'b.md'), 0.8), 'before Work');
+    await checkBar(fedo, 'b a Work d');
+    await dragTo(fedo, tabOf(fedo, 'b.md'), await along(fedo, tabOf(fedo, 'd.md'), 0.2), 'before d.md');
+    await checkBar(fedo, 'a Work b d');
+    assert.deepEqual(fedo.errors, []);
+  }));
+
+  test(`below the last group, folded or open, a tab lands outside it, in ${where} (#251)`, withFedo({ files: FILES, settings }, async (fedo) => {
+    await addToNewGroup(fedo, 'd.md', 'Work');
+    await dragTo(fedo, tabOf(fedo, 'a.md'), await pastEnd(fedo, tabOf(fedo, 'd.md')), 'after d.md');
+    await checkBar(fedo, 'b c Work d* a');
+    await dragTo(fedo, tabOf(fedo, 'a.md'), await along(fedo, tabOf(fedo, 'b.md'), 0.2), 'before b.md');
+    await tabOf(fedo, 'b.md').click();
+    await chipOf(fedo, 'Work').click();
+    await checkBar(fedo, 'a b c Work');
+    await dragTo(fedo, tabOf(fedo, 'b.md'), await pastEnd(fedo, chipOf(fedo, 'Work')), 'after Work');
+    await checkBar(fedo, 'a c Work b');
+    // the last tab of a group still takes the one dropped on it
+    await chipOf(fedo, 'Work').click();
+    await dragTo(fedo, tabOf(fedo, 'a.md'), await along(fedo, tabOf(fedo, 'd.md'), 0.8), 'after d.md');
+    await checkBar(fedo, 'c Work d* a* b');
+    assert.deepEqual(fedo.errors, []);
+  }));
+
+  test(`a group is dragged by its name, open or folded, and never into another one, in ${where} (#252)`, async () => {
+    const files = { ...FILES, 'e.md': 'fifth\n' };
+    const fedo = await Fedo.start({ files, settings: { ...settings, restoreSession: true } });
+    let again;
+    try {
+      await addToNewGroup(fedo, 'b.md', 'Work');
+      await dragTo(fedo, tabOf(fedo, 'c.md'), await along(fedo, tabOf(fedo, 'b.md'), 0.8), 'after b.md');
+      await addToNewGroup(fedo, 'e.md', 'Home');
+      await checkBar(fedo, 'a Work b* c* d Home e*');
+      await dragTo(fedo, chipOf(fedo, 'Work'), await along(fedo, tabOf(fedo, 'a.md'), 0.2), 'before a.md');
+      await checkBar(fedo, 'Work b* c* a d Home e*');
+      // over the tab of another group it lands before or after that whole group
+      await dragTo(fedo, chipOf(fedo, 'Work'), await along(fedo, chipOf(fedo, 'Home'), 0.2), 'before Home');
+      await checkBar(fedo, 'a d Work b* c* Home e*');
+      await dragTo(fedo, chipOf(fedo, 'Work'), await along(fedo, tabOf(fedo, 'e.md'), 0.8), 'after e.md');
+      await checkBar(fedo, 'a d Home e* Work b* c*');
+      await tabOf(fedo, 'a.md').click();
+      await chipOf(fedo, 'Work').click();
+      await checkBar(fedo, 'a d Home e* Work');
+      await dragTo(fedo, chipOf(fedo, 'Work'), await along(fedo, tabOf(fedo, 'd.md'), 0.2), 'before d.md');
+      await checkBar(fedo, 'a Work d Home e*');
+      // let go on itself, and on the page: nothing moves, folds or opens
+      await dragTo(fedo, chipOf(fedo, 'Work'), await along(fedo, chipOf(fedo, 'Work'), 0.9), 'before d.md');
+      await checkBar(fedo, 'a Work d Home e*');
+      await dragTo(fedo, chipOf(fedo, 'Home'), await pointIn(fedo.page.locator('#sheet')), '');
+      await checkBar(fedo, 'a Work d Home e*');
+      assert.equal(await fedo.page.locator('.dragging').count(), 0);
+      await chipOf(fedo, 'Work').click();
+      await checkBar(fedo, 'a Work b* c* d Home e*');
+      await wait(800);
+      await fedo.closeWindow();
+      again = await Fedo.start({ folder: fedo.dir, profile: fedo.profile });
+      await checkBar(again, 'a Work b* c* d Home e*');
+      assert.deepEqual(again.errors, []);
+    } finally { await (again ?? fedo).quit(); }
+  });
+}
+
+test('a tab of another window lands beside a group, where it is shown (#251)', withFedo({ files: FILES }, async (fedo) => {
+  const send = (channel, ...args) => fedo.app.evaluate(({ BrowserWindow }, [name, values]) => { BrowserWindow.getAllWindows()[0].webContents.send(name, ...values); }, [channel, args]);
+  await addToNewGroup(fedo, 'd.md', 'Work');
+  await tabOf(fedo, 'a.md').click();
+  await chipOf(fedo, 'Work').click();
+  const guest = [{ path: null, title: 'guest', content: 'hello', dirty: true }];
+  const above = await pointIn(tabOf(fedo, 'c.md'), 0.8);
+  await send('tab-drag-hover', { ...above, names: ['guest'] });
+  await until(() => fedo.page.locator('.drop-ghost').count());
+  assert.equal(await bar(fedo), 'a b c guest Work');
+  await send('receive-tab', guest, above);
+  await checkBar(fedo, 'a b c guest Work');
+  const below = await pastEnd(fedo, chipOf(fedo, 'Work'));
+  await send('tab-drag-hover', { ...below, names: ['last'] });
+  await until(() => fedo.page.locator('.drop-ghost').count());
+  assert.equal(await bar(fedo), 'a b c guest Work last');
+  await send('receive-tab', [{ ...guest[0], title: 'last' }], below);
+  await checkBar(fedo, 'a b c guest Work last');
+  assert.deepEqual(fedo.errors, []);
+}));
+
+test('the line is on the side where the tab lands, in both languages (#251)', async () => {
+  for (const [uiLang, edge] of [['en', 'inset 3px'], ['fa', 'inset -3px']]) {
+    const fedo = await Fedo.start({ files: FILES, settings: { uiLang } });
+    try {
+      await drag(fedo, 'd.md', await pointIn(tabOf(fedo, 'b.md'), uiLang === 'fa' ? 0.8 : 0.2), 0.5);
+      const shadow = await fedo.page.evaluate(() => getComputedStyle(document.querySelector('.tab.drag-over')).boxShadow);
+      assert.ok(shadow.endsWith(edge.replace('inset ', '') + ' 0px 0px 0px inset'), shadow);
+      await drop(fedo);
+      await checkOrder(fedo, ['a.md', 'd.md', 'b.md', 'c.md']);
+    } finally { await fedo.quit(); }
+  }
+});

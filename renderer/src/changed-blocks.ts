@@ -2,7 +2,7 @@
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import type { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
-import { AddMarkStep, RemoveMarkStep } from '@milkdown/kit/prose/transform';
+import { AddMarkStep, AttrStep, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 
 type Range = [from: number, to: number];
 
@@ -11,6 +11,8 @@ function touchedBy(tr: Transaction, i: number): Range[] {
   const step = tr.steps[i];
   // bold, colour and the like leave the positions alone, so their step map is empty
   if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return [[step.from, step.to]];
+  // so does another language for a code block
+  if (step instanceof AttrStep) return [[step.pos, step.pos + (tr.docs[i]?.nodeAt(step.pos)?.nodeSize ?? 0)]];
   const out: Range[] = [];
   tr.mapping.maps[i]?.forEach((_a, _b, from, to) => { out.push([from, to]); });
   return out;

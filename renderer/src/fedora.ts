@@ -23,15 +23,17 @@ import { isolateAll, isolatePhrases, orderText } from './ltr-isolate.js';
 import { markedText } from './marked-text.js';
 import { placeSubmenu } from './submenu-place.js';
 import { dirOfText } from './text-direction.js';
+import { hasTextToName } from './markdown-text.js';
+import { placeNames } from './names-placement.js';
 import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, setMarkdown, documentMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
 import { newAiMarkId, newAiRunId } from './ids.js';
-import { closestFrom } from './dom.js';
+import { currentText as textNow } from './document-text.js';
 import { asOneParagraph } from './cell-paste.js';
 import { isInCell } from './line-breaks.js';
 import { docKey } from './drafts.js';
 import { askForMore, wholeWords, withMore } from './cut-answer.js';
-import type { AiMessage, AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, PopElement, Review } from './fedora-types.js';
+import type { AiMessage, AnswerRequest, AssistantHost, Card, Character, CharacterPatch, Job, JobResult, MenuOptions, OutputProgress, Review } from './fedora-types.js';
 import type { Tab } from './types.js';
 import { MAX_BAR, descOf, isSkill, promptIcon } from './fedora-prompts.js';
 import { t as tr, getLang, langDir } from './i18n.js';
@@ -488,39 +490,13 @@ export const marksPlugin = $prose(() => new Plugin({
   },
   props: {
     decorations(state) {
-      const { marks: all, focus, sel } = markKey.getState(state);
+      const { marks, focus, sel } = markKey.getState(state);
       const doc = state.doc;
       const decos = [];
       if (sel && sel.to <= doc.content.size) decos.push(Decoration.inline(sel.from, sel.to, { class: 'fd-selhl' }));
-      const marks = set().aiMarks === false ? [] : all;
-      if (!marks.length) return decos.length ? DecorationSet.create(doc, decos) : null;
-      const byBlock = new Map();
-      for (const m of marks) {
-        if (m.from > doc.content.size) continue;
-        const $p = doc.resolve(Math.min(m.from, doc.content.size));
-        // a mark over whole blocks starts on the boundary before its first block
-        let at = $p.depth >= 1 ? $p.before(1) : Math.min(m.from, doc.content.size);
-        // inside the block's first line of text, so the marker lines up with the text, not the margin
-        const top = doc.nodeAt(at);
-        if (top && top.isTextblock) at += 1;
-        else if (top) { let inner = null; top.descendants((n, pos) => { if (inner === null && n.isTextblock) inner = at + 1 + pos + 1; return inner === null; }); if (inner !== null) at = inner; }
-        if (!byBlock.has(at)) byBlock.set(at, []);
-        byBlock.get(at).push(m);
-      }
-      for (const [at, list] of byBlock) {
-        const ids = list.map((m) => m.id).join(',');
-        // the text block holding the marker becomes its positioning box, so the marker sits just outside the text
-        const $in = doc.resolve(at);
-        if ($in.parent.isTextblock && $in.depth >= 1) decos.push(Decoration.node($in.before(), $in.after(), { class: 'fd-rel' }));
-        decos.push(Decoration.widget(at, () => {
-          const b = el('button', { class: 'fd-mk', contenteditable: 'false', title: tr('ai.marks.countTip', { n: fa(list.length), name: aiName() }), 'aria-label': tr('ai.marks.countAria', { n: fa(list.length), name: aiName() }), 'data-ids': ids, html: aiIconHTML() });
-          if (list.length > 1) b.append(el('span', { class: 'n' }, fa(list.length)));
-          return el('span', { class: 'fd-gut', contenteditable: 'false' }, b);
-        }, { side: -1, key: 'fd' + at + ':' + ids + ':' + set().aiIcon + charOf().id + (charOf().face || '').length + aiName(), ignoreSelection: true, stopEvent: () => true }));
-      }
       const f = marks.find((m) => m.id === focus);
       if (f) decos.push(Decoration.inline(f.from, f.to, { class: 'fd-hl' }));
-      return DecorationSet.create(doc, decos);
+      return decos.length ? DecorationSet.create(doc, decos) : null;
     },
   },
 }));
@@ -1279,44 +1255,15 @@ async function runFree(t, range, q) {
   go();
 }
 
-// ---------- markers: popover, list, detail ----------
-let popEl: PopElement | null = null;
-function closePop() { if (popEl) { const p = popEl; popEl = null; p._cleanup(); } }
-function pop(cls, label, anchorRect, build, side = 'left') {
-  closePop();
-  const box: PopElement = el('div', { class: 'fd-pop ' + cls, dir: langDir(), role: 'dialog', 'aria-label': label });
-  document.body.append(box);
-  const paint = () => { box.replaceChildren(...build(paint)); position(); };
-  const position = () => {
-    const w = box.offsetWidth; const h = box.offsetHeight;
-    if (side === 'up') {
-      box.style.left = Math.max(10, Math.min(anchorRect.left, innerWidth - w - 10)) + 'px';
-      box.style.top = Math.max(10, anchorRect.top - h - 8) + 'px';
-    } else {
-      let left = anchorRect.left - w - 8;
-      if (left < 10) left = Math.min(anchorRect.right + 8, innerWidth - w - 10);
-      box.style.left = left + 'px';
-      box.style.top = Math.max(10, Math.min(anchorRect.top - 6, innerHeight - h - 10)) + 'px';
-    }
-  };
-  const onDown = (e) => { if (!box.contains(e.target) && !e.target.closest('.fd-mk, .overlay')) closePop(); };
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); } };
-  document.addEventListener('mousedown', onDown, true);
-  document.addEventListener('keydown', onKey, true);
-  box._cleanup = () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey, true); box.remove(); if (box._onClose) box._onClose(); };
-  popEl = box;
-  paint();
-  return box;
-}
-
-function markRow(t, m, { onDetail, full }: { onDetail?: (mark) => void; full?: boolean }) {
+// ---------- the list of changes in the history panel, and its detail ----------
+function markRow(t: Tab, m, onDetail: (mark) => void) {
   const edited = editedSince(t, m);
   const ex = m.beforeText && m.beforeText.length > 60 ? m.beforeText.slice(0, 60) + '…' : (m.beforeText || '');
   return el('div', { class: 'fd-it', onmouseenter: () => focusMark(t, m.id) },
     el('div', { class: 'ir' }, el('b', {}, m.cmd), el('span', { class: 'sc' }, m.scope || tr('ai.scope.shortSel')), el('span', { class: 'tm' }, relTime(m.time))),
     orderText(el('div', { class: 'ex' }, ex)),
     el('div', { class: 'acts' },
-      full ? el('button', { class: 'fd-btn ghost sm', onclick: () => showInText(t, m) }, el('span', { class: 'ic', html: ICON.search }), tr('ai.marks.showInText')) : null,
+      el('button', { class: 'fd-btn ghost sm', onclick: () => showInText(t, m) }, el('span', { class: 'ic', html: ICON.search }), tr('ai.marks.showInText')),
       el('button', { class: 'fd-btn ghost sm', onclick: () => onDetail(m) }, tr('ai.marks.beforeAfter')),
       edited ? null : el('button', { class: 'fd-btn sm', onclick: () => revert(t, m) }, el('span', { class: 'ic', html: I.undo }), tr('common.restore'))));
 }
@@ -1329,7 +1276,7 @@ function showInText(t, m) {
   } catch {}
   focusMark(t, m.id);
 }
-function detail(t, m, back, inPanel = false) {
+function detail(t, m, back) {
   const edited = editedSince(t, m);
   const dd = el('div', { class: 'fd-txt diff sm', dir: dirOfText(m.afterText || '') || 'auto' });
   const parts = wordDiff(m.beforeText || '', m.afterText || '') || [{ value: m.beforeText || '', removed: true }, { value: '\n' }, { value: m.afterText || '', added: true }];
@@ -1337,12 +1284,12 @@ function detail(t, m, back, inPanel = false) {
   isolatePhrases(dd);
   return [
     el('div', { class: 'fd-ph' }, back ? el('button', { class: 'fd-x', 'aria-label': tr('common.back'), html: S('M8.5 5l7 7l-7 7'), onclick: back }) : null,
-      el('b', {}, m.cmd), el('small', {}, relTime(m.time)), el('span', { class: 'sp' }), inPanel ? null : el('button', { class: 'fd-x', 'aria-label': tr('common.close'), html: ICON.x, onclick: closePop })),
+      el('b', {}, m.cmd), el('small', {}, relTime(m.time))),
     el('div', { class: 'fd-it' }, dd,
       edited ? el('div', { class: 'fd-warn' }, el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('ai.marks.editedWarn'))) : null,
       el('div', { class: 'acts' },
         el('button', { class: 'fd-btn sm', disabled: edited, 'aria-disabled': String(edited), onclick: () => revert(t, m) }, el('span', { class: 'ic', html: I.undo }), tr('ai.marks.revertThis')),
-        m.hist ? el('button', { class: 'fd-btn sm', onclick: () => { closePop(); C.openHistoryAt(t, m.hist); } }, el('span', { class: 'ic', html: ICON.history }), tr('ai.marks.versionBefore')) : null)),
+        m.hist ? el('button', { class: 'fd-btn sm', onclick: () => { C.openHistoryAt(t, m.hist); } }, el('span', { class: 'ic', html: ICON.history }), tr('ai.marks.versionBefore')) : null)),
   ];
 }
 function revert(t, m) {
@@ -1353,25 +1300,9 @@ function revert(t, m) {
   closeHistory(tx);
   view.dispatch(tx.setMeta(markKey, { remove: m.id }).scrollIntoView());
   view.dispatch(closeHistory(view.state.tr));
-  closePop();
   persistMarks(t);
   C.marksChanged(t);
   C.toast(tr('ai.marks.revertedToast'), 'ok');
-}
-function openBlockPop(t, btn) {
-  const ids = (btn.dataset.ids || '').split(',');
-  const list = () => marksOf(t).filter((m) => ids.includes(m.id)).sort((a, b) => b.time - a.time);
-  if (!list().length) return;
-  let showing = null;
-  btn.classList.add('on');
-  const box = pop('fd-blockpop', tr('ai.marks.blockPopAria', { name: aiName() }), btn.getBoundingClientRect(), (repaint) => {
-    if (showing) return detail(t, showing, () => { showing = null; repaint(); });
-    const l = list();
-    return [el('div', { class: 'fd-ph' }, el('b', {}, tr('ai.marks.blockCount', { n: fa(l.length) })), el('span', { class: 'sp' }), el('button', { class: 'fd-x', 'aria-label': tr('common.close'), html: ICON.x, onclick: closePop })),
-      ...l.map((m) => markRow(t, m, { onDetail: (x) => { showing = x; repaint(); } }))];
-  });
-  focusMark(t, ids[0]);
-  box._onClose = () => { btn.classList.remove('on'); if (t.crepe) focusMark(t, null); };
 }
 /** the assistant's changes in this file, inside the version history panel */
 let panelShowing = null;
@@ -1379,20 +1310,19 @@ export function marksPanel(t, repaint) {
   if (!t || !t.crepe) return [el('div', { class: 'h-empty' }, tr('ai.marks.noDoc'))];
   const l = [...marksOf(t)].sort((a, b) => b.time - a.time);
   if (panelShowing && !l.some((m) => m.id === panelShowing)) panelShowing = null;
-  if (panelShowing) return [el('div', { class: 'fd-pop fd-inpanel' }, detail(t, l.find((m) => m.id === panelShowing), () => { panelShowing = null; repaint(); }, true))];
+  if (panelShowing) return [el('div', { class: 'fd-pop fd-inpanel' }, detail(t, l.find((m) => m.id === panelShowing), () => { panelShowing = null; repaint(); }))];
   if (!l.length) {
     return [el('div', { class: 'h-empty' }, tr('ai.marks.empty', { name: aiName() }))];
   }
   return [
     el('div', { class: 'h-aihead' }, el('span', {}, tr('ai.marks.persistSaved', { n: fa(l.length) })),
       el('button', { class: 'hb', onclick: () => clearMarks(t) }, tr('ai.marks.clear'))),
-    el('div', { class: 'fd-pop fd-inpanel h-ailist' }, l.map((m) => markRow(t, m, { full: true, onDetail: (x) => { panelShowing = x.id; repaint(); } }))),
+    el('div', { class: 'fd-pop fd-inpanel h-ailist' }, l.map((m) => markRow(t, m, (x) => { panelShowing = x.id; repaint(); }))),
   ];
 }
 function clearMarks(t) {
   const v = getView(t.crepe);
   v.dispatch(v.state.tr.setMeta(markKey, { set: [] }).setMeta('addToHistory', false));
-  closePop();
   persistMarks(t);
   C.marksChanged(t);
 }
@@ -1406,7 +1336,8 @@ export function noteDocChange(t: Tab) {
 
 // ---------- tab name suggestions: only when asked, from the rename field ----------
 export const RENAME_AI_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5h4l9-9-4-4-9 9z"/><path d="M11 9l4 4"/><path d="M18.5 2.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
-export const aiRenameOn = () => aiOn() && set().aiTabNames !== false;
+/** the assistant can suggest names for this document */
+export const canSuggestNames = (t: Tab): boolean => aiOn() && set().aiTabNames !== false && hasTextToName(t.crepe ? textNow(t) : t.md);
 export function noteChangeForName() { /* suggestions are made on request now */ }
 // A Persian document gets six ideas: three English names (handy for file names) and three Persian ones.
 const isPersianDoc = (md) => {
@@ -1415,9 +1346,8 @@ const isPersianDoc = (md) => {
   return fa > 0 && fa >= en;
 };
 const cleanNames = (text) => String(text || '').split('\n').map((x) => x.replace(/^[\s\-*•\d.)«"]+|[»".]+$/g, '').trim()).filter((x) => x && x.length <= 60);
-async function suggestNames(t) {
-  const md = t.crepe ? t.crepe.getMarkdown() : String(t.md || '');
-  if (md.split(/\s+/).filter(Boolean).length < 3) throw { kind: 'short' };
+async function suggestNames(t: Tab) {
+  const md = t.crepe ? textNow(t) : t.md;
   const fa = isPersianDoc(md);
   const r = await runJob({
     system: fa
@@ -1434,18 +1364,13 @@ async function suggestNames(t) {
   return { names: [...en, ...pr], split: en.length && pr.length ? en.length : 0 };
 }
 /** under the rename field: a button that asks for name ideas; returns a cleanup */
-export function nameChips(t, input, pick) {
-  if (!aiRenameOn()) return () => {};
+export function nameChips(t: Tab, input: HTMLInputElement, pick: (name: string) => void) {
+  if (!canSuggestNames(t)) return () => {};
   let alive = true;
   const btn = el('button', { class: 'fd-namebtn' }, el('span', { class: 'ic', html: aiIconHTML() }), tr('ai.rename.suggestWith', { name: aiName() }));
   const cs = el('div', { class: 'cs' });
   const box = el('div', { class: 'fd-names', dir: langDir() }, btn, cs);
-  const place = () => {
-    const r = input.getBoundingClientRect();
-    const w = box.offsetWidth;
-    box.style.top = r.bottom + 8 + 'px';
-    box.style.left = Math.max(10, Math.min(langDir() === 'rtl' ? r.right - w : r.left, innerWidth - w - 10)) + 'px';
-  };
+  const place = () => { placeNames(box, input, langDir() === 'rtl'); };
   // ideas as a quiet list, one per row; English and Persian ideas split by a thin line.
   // ↑ / ↓ move through them from the name field and Enter takes the highlighted one
   let rows = []; let hi = -1;
@@ -1469,6 +1394,7 @@ export function nameChips(t, input, pick) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
       setHi(hi < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (hi + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+      rows[hi].scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter' && hi >= 0) {
       e.preventDefault(); e.stopImmediatePropagation();
       pick(rows[hi].textContent);
@@ -1490,15 +1416,17 @@ export function nameChips(t, input, pick) {
       if (!alive) return;
       btn.remove();
       show(names, split);
-      if (!names.length) cs.replaceChildren(el('span', { class: 'fd-nmsg' }, tr('ai.rename.none')));
+      if (!names.length) { cs.replaceChildren(el('span', { class: 'fd-nmsg' }, tr('ai.rename.none'))); place(); }
     } catch (err) {
       if (!alive) return;
       btn.disabled = false;
       btn.replaceChildren(el('span', { class: 'ic', html: aiIconHTML() }), tr('common.tryAgain'));
-      cs.replaceChildren(el('span', { class: 'fd-nmsg' }, err && err.kind === 'short' ? tr('ai.rename.emptyDoc') : errorText(err, () => {})[0]));
+      cs.replaceChildren(el('span', { class: 'fd-nmsg' }, errorText(err, () => {})[0]));
       place();
     }
   });
+  // a press beside the names, or on their scroll bar, does not end the rename
+  box.addEventListener('mousedown', (e) => { e.preventDefault(); });
   for (const ev of ['pointerdown', 'click', 'dblclick']) box.addEventListener(ev, (e) => e.stopPropagation());
   document.body.append(box);
   place();
@@ -2270,7 +2198,7 @@ export async function runSlot(t, i) {
 // ---------- setup ----------
 /**
  * ctx: { api, settings(), updateSettings(patch), toast(msg, kind), openSettings(id), showLocked(),
- *        openHistoryAt(t, id), renderTabs(), marksChanged(t), refreshViews() }
+ *        openHistoryAt(t, id), renderTabs(), marksChanged(t) }
  */
 export function initFedora(ctx) {
   C = ctx;
@@ -2278,12 +2206,4 @@ export function initFedora(ctx) {
   setTimeout(paintBrand, 0); // the top button was drawn before the settings were known
   // test hook (only in the browser test harness)
   if (window.__nv) window.__fd = { marks: (n) => marksOf(ctx.tabOf(n)).map((m) => ({ from: m.from, to: m.to, cmd: m.cmd, a: (m.afterText || '').slice(0, 30) })) };
-  // a click on a marker beside the text
-  document.addEventListener('mousedown', (e) => {
-    const b = closestFrom(e.target, '.fd-mk');
-    if (!b) return;
-    e.preventDefault(); e.stopPropagation();
-    const t = ctx.tabOf(b);
-    if (t) openBlockPop(t, b);
-  }, true);
 }

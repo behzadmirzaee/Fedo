@@ -448,6 +448,16 @@ function setup({ ipcMain, BrowserWindow, net, safeStorage, app, shell, clipboard
     changed();
   });
   ipcMain.handle('tg:opened', (_e, file) => adoptMoved(file));
+  // asked for by hand: the message is updated also when nothing changed, and made again if it was deleted in Telegram
+  ipcMain.handle('tg:resend', (_e, id) => {
+    const file = state.files[String(id)];
+    if (file && isOn(file) && fs.existsSync(file.path)) {
+      delete file.hash;
+      enqueue(String(id), 0);
+      queue.restart();
+    }
+    return publicState();
+  });
   ipcMain.handle('tg:send-now', async () => { await ready(); queue.retryNow(); changed(); });
 
   // ---------- closing Fedo ----------

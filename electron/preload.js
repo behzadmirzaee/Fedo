@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('api', {
   tgCopied: inv('tg:copied'),
   tgOpened: inv('tg:opened'),
   tgSendNow: inv('tg:send-now'),
+  tgResend: inv('tg:resend'),
   tgDocs: inv('tg:docs'),
   tgRead: inv('tg:read'),
   tgAdopt: inv('tg:adopt'),

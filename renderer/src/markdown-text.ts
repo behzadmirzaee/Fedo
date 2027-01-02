@@ -13,6 +13,13 @@ export function countWords(md: string): { words: number; chars: number } {
   return { words, chars };
 }
 
+const NAMED_FROM = 3;
+/** whether there is enough to read for naming the document: `<br />`, tags and addresses are not words */
+export function hasTextToName(md: string): boolean {
+  const text = md.replace(/!?\[([^\]]*)\]\([^)]*\)/g, ' $1 ').replace(/<!--[\s\S]*?-->|<\/?[a-z][^<>]*>/gi, ' ');
+  return (text.match(/[\p{L}\p{N}\u200c'’]+/gu) ?? []).length >= NAMED_FROM;
+}
+
 /**
  * Markdown keeps an empty line typed with Enter as «<br />». That is right inside a .md file, but
  * pasted into Telegram or any chat it shows up as literal text: the copied plain text gets real line breaks.

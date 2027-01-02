@@ -17,7 +17,7 @@ import { chooseRoom } from './block-room-menu.js';
 import { bringRooms } from './block-room-plugin.js';
 import { openDrawnBlockMenu } from './code-block-menu.js';
 import { DEFAULT_PINS } from './emoji.js';
-import { DEFAULTS, DOC_KEYS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
+import { DEFAULTS, FEDO_DOC, OUTLINE_MAX_LINES, OUTLINE_NUM_FORMATS, FILE_MEMORY_MAX, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingLetter, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
@@ -27,6 +27,7 @@ import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text
 import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES } from './theme-catalog.js';
+import { installBlankClicks } from './blank-click.js';
 import { installSelectionBar } from './selbar.js';
 import { installDragScroll } from './drag-scroll.js';
 import { setTextFocus } from './focus-back.js';
@@ -34,7 +35,7 @@ import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { attachSafeBar, closeSafeBar } from './safe-bar.js';
 import { initFedora, aiOn, openFedora, openTopFedora, topButton, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks,
-  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
+  stopWorks, markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, canSuggestNames, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot } from './fedora.js';
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, pmSamples } from './search.js';
 import { quickFixMenu } from './quick-fixes.js';
 import { nextDocWithMatches, overallPosition, stepLeavesDoc } from './find-scope.js';
@@ -110,6 +111,7 @@ import { createSettings } from './settings.js';
 import type { SettingsPageId } from './settings.js';
 import { updateWaits, updatesPageShown, versionText } from './settings-about.js';
 import { openExtensionSheet } from './settings-ext.js';
+import { createTelegramSend } from './telegram-send.js';
 import { buildSyncCard, paintSyncChip, paintSyncMarks, syncMark } from './telegram-status.js';
 import { telegramIdIn } from './telegram-address.js';
 import { createTelegramDocuments } from './telegram-documents.js';
@@ -125,7 +127,6 @@ import { bottomBarShown, editCommand, openBarMenu, openItemMenu, setupBarItems, 
 const api = window.api;
 const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
 
-const docDefaults = () => ({ ...FEDO_DOC, ...(settings.userDefaults || {}) });
 const { settings, loadSettings, updateSettings, persistSettings, sendSettings } = createSharedSettings({
   show: (changed) => showSettings(changed),
   showNews: (news) => { void showSettingsNews(news); },
@@ -530,7 +531,6 @@ initFedora({
   openHistoryAt: (t, id) => { if (t.id !== activeId) activateTab(t.id); historyPanel.showAt(id); },
   renderTabs: () => renderTabs(),
   marksChanged: (t) => { if (t && t.id === activeId && historyPanel.visible()) historyPanel.refreshAi(); },
-  refreshViews: () => refreshAiViews(),
   tabOf: (node) => tabs.find((x) => x.pane.contains(node) && x.crepe),
   newTab: (opts) => newTab(opts),
   // a tab made from another one (assistant outputs): right after it, the two in one group
@@ -555,6 +555,7 @@ const pageAround = (node: Node | null) => {
   return t ? { view: getView(t.crepe), pane: t.pane } : null;
 };
 installDragScroll(pageAround);
+installBlankClicks(pageAround);
 // the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
 installSelectionBar(pageAround, (b) => {
   if (settings.extColor === false) return;
@@ -735,7 +736,7 @@ function tabNode(t: Tab) {
   }, t.locked ? el('span', { class: 't-lock', title: tr('safeMode.title'), html: ICON.lock }) : null,
     t.aiOut ? (t.aiOut.working ? el('span', { class: 't-ai busy', role: 'img', 'aria-label': tr('tabs.aiGenerating') }) : el('span', { class: 't-ai', html: outIcon(t.aiOut.kind, t.aiOut.icon) })) : null,
     el('span', { class: 't-title', dir: bidi(tabTitle(t)), 'data-ink': inkOf(tabTitle(t)) }, markedName(tabTitle(t))),
-    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, openTabSyncCard), close);
+    t.mode === 'source' ? el('span', { class: 't-ind' }, tr('tabs.sourceBadge')) : null, syncMark(t, t.id === activeId, sendFromTab), close);
   node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || node.classList.contains('renaming')) return;
     // Ctrl / Shift + click: build a selection of tabs, without switching documents
@@ -1002,7 +1003,7 @@ function tabMenu(t, x, y) {
       : t !== cur && cur ? { icon: ICON.split, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
         : { icon: ICON.split, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
     'sep',
-    { icon: aiRenameOn() ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
+    { icon: canSuggestNames(t) ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
     'sep',
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => addToNewGroup(t) },
     others.length ? { icon: '', label: tr('tabs.addToGroup'), sub: others.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: () => setGroup(t, g.id) })) } : null,
@@ -1398,7 +1399,7 @@ function joinOpenTab(p: ReturnType<typeof tabPayload> & { draft?: DraftId }): Ta
 /** tabs handed over by another window; `at` (window coordinates) is where they were dropped on the tab bar */
 async function receiveTabs(payloads, at?) {
   const gmap = new Map();
-  let slot = at ? dropSlot(at.x, at.y).index : null;
+  let slot = at ? dropSlot(at.x, at.y, true).index : null;
   clearDropMarks();
   document.body.classList.remove('tab-drop');
   for (const p of payloads || []) {
@@ -1516,6 +1517,7 @@ const { sessionState, saveSession, saveSessionSoon, restoreWindow, isRestoring }
 const { openKept, openFromChat } = createTelegramDocuments(documentHost, { openPath });
 const { shelve, announceShelved, unshelve, bringChangesBack, dropShelved, closedTabOf, reopenTab } = createClosedDocuments(documentHost, { openPath, openDraft, applyDraft, askChangedOutside, openKept });
 const { save, saveAll, saveToTelegram } = createSaving(documentHost, { askSavePath: createSaveWindow(documentHost), exportTo: createExports(documentHost), tookFromDisk, tookFromCopy });
+const sendFromTab = createTelegramSend(documentHost, save);
 const pairState = createSplitPair({ tabs: () => tabs, activeId: () => activeId, orderTabs: documentHost.orderTabs });
 const { splitPair, setPair, sideTab, inSplit, pairActive, mateOf, normalizeSplit } = pairState;
 const splitView = createSplitView(documentHost, pairState, {
@@ -1525,10 +1527,12 @@ const { roomForTwo, openSplit, pickSplit, endSplit, toggleSplit, applySplit, upd
 const { splitHead, splitPicker, paintPicker, paintMiniBars } = createSplitSides(documentHost, pairState, splitView, { openDialog, detachTabs });
 const { splitDivider, paintSync, watchSync } = createSplitDivider(documentHost, pairState, { applySplit, checkNarrow, headingTops });
 const { isTabSelected, severalSelected, selectedTabs, selectClick, clearTabSel, forgetTabSel, dropClosedFromSel } = createTabSelection({ tabs: () => tabs, active, changed: renderTabs });
-const { groups, makeGroup, normalizeGroups, addToNewGroup, setGroup, groupMenuAt, groupChip } = createTabGroups(documentHost, { isRestoring, closeTabs, detachTabs });
+const { groups, makeGroup, normalizeGroups, addToNewGroup, setGroup, groupMenuAt, groupChip } = createTabGroups(documentHost, {
+  isRestoring, closeTabs, detachTabs, startDrag: (e, members, chip) => { startGroupDrag(e, members, chip); },
+});
 const tabPlaces = createTabPlaces(documentHost, () => vertTabsOn());
 const { tabNodeOf, dropSlot, clearDropMarks, onDragHover } = tabPlaces;
-const { startTabDrag, setWindowDrag } = createTabDrag(documentHost, {
+const { startTabDrag, startGroupDrag, setWindowDrag } = createTabDrag(documentHost, {
   places: tabPlaces, selectedWith: (t) => (isTabSelected(t) ? selectedTabs() : [t]), clearTabSel, forgetTabSel, tabPayload,
   split: createSplitDrop(documentHost, pairState, splitView),
 });
@@ -2273,13 +2277,6 @@ const settingsWindow = createSettings({
     await startOver();
   },
   docFonts,
-  docDefaults,
-  // changing the start value of new documents also shows it now
-  setDocDefaults: (patch) => {
-    const next = { ...docDefaults(), ...patch };
-    const own = Object.fromEntries(DOC_KEYS.filter((k) => next[k] !== FEDO_DOC[k]).map((k) => [k, next[k]]));
-    updateSettings({ ...patch, userDefaults: Object.keys(own).length ? own : null });
-  },
   clearRecent: (changed) => { void clearRecent(changed); },
   updates: () => upd,
   onUpdate: (node, paint) => whileOnPage(updListeners, node, paint),
@@ -2747,19 +2744,12 @@ const stepper = (label, get, change, fmt) => {
       ...plusValMinus(el('button', { class: 'sp-btn', title: tr('common.more'), html: ICON.plus, onclick: () => { change(1); show(); } }), val,
         el('button', { class: 'sp-btn', title: tr('common.less'), html: ICON.minus, onclick: () => { change(-1); show(); } }))));
 };
-const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
+const resetButton = (run: () => void) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${tr('common.resetDefault')}</span>` });
 
 function openSizePanel(anchor: HTMLElement) {
   openPopover('size', anchor, (node: HTMLElement) => {
     node.classList.add('looks');
-    node.append(
-      ...sizeControls({ look: () => settings, usual: docDefaults() }, (patch) => { keepPlace(() => updateSettings(patch)); }),
-      el('div', { class: 'sp-foot' },
-        el('button', { class: 'btn sp-reset', title: tr('popover.saveAsDefaultTip'), onclick: () => {
-          updateSettings({ userDefaults: Object.fromEntries(DOC_KEYS.map((k) => [k, settings[k]])) });
-          closePopover(); toast(tr('toast.defaultSaved'), 'ok');
-        } }, tr('popover.saveAsDefault')),
-        resetButton(() => { updateSettings(docDefaults()); closePopover(); }, settings.userDefaults ? tr('popover.resetToMine') : null)));
+    node.append(...sizeControls({ look: () => settings, usual: FEDO_DOC }, (patch) => { keepPlace(() => updateSettings(patch)); }));
   });
   if (popover?.id === 'size') fitSettingsInk(popover.el);
 }
@@ -2817,17 +2807,7 @@ function linkToTelegram(t: Tab, id: string, fetched: boolean, light = false, ver
   if (fetched) addRecent(t);
   renderTabs();
 }
-const paintTabMarks = () => paintSyncMarks((id) => { const t = tabs.find((x) => x.id === id); return t ? syncMark(t, id === activeId, openTabSyncCard) : null; });
-/** the card of one document, under the mark on its tab */
-function openTabSyncCard(anchor: HTMLElement, t: Tab) {
-  repaintSyncCard = null;
-  openPopover(`telegram-${t.id}`, anchor, (node) => {
-    const below = (anchor.closest('.tab') ?? anchor).getBoundingClientRect().bottom + 8;
-    const paint = buildSyncCard(node, t, { openSettings: openTelegramSettings });
-    repaintSyncCard = () => { if (node.isConnected) paint(); else repaintSyncCard = null; };
-    requestAnimationFrame(() => { node.style.top = `${Math.max(12, Math.min(below, innerHeight - node.offsetHeight - 12))}px`; });
-  });
-}
+const paintTabMarks = () => paintSyncMarks((id) => { const t = tabs.find((x) => x.id === id); return t ? syncMark(t, id === activeId, sendFromTab) : null; });
 function openSyncCard(anchor) {
   repaintSyncCard = null;
   openPopover('telegram', anchor, (node) => {

@@ -19,11 +19,11 @@ test('both kinds of page are as wide as their letters, whatever the text size', 
 test('a page from before, in pixels, gets the letters that keep it about as wide', () => {
   assert.deepEqual([560, 720, 860, 1040, 1440, 1600].map((page) => classicLettersFor(page, 17)), [55, 75, 95, 120, 170, 190]);
   assert.deepEqual([classicLettersFor(1600, 12), classicLettersFor(560, 32)], [200, 55], 'within what the slider can show');
-  const before = { fontSize: 17, theme: 'light', userDefaults: null };
+  const before = { fontSize: 17, theme: 'light' };
   assert.deepEqual(widthInLetters({ pageWidth: 1440 }, before), { classicLetters: 170 });
   assert.deepEqual(widthInLetters({ pageWidth: 1440 }, { ...before, theme: 'sepia' }), { classicLetters: 150 });
   assert.deepEqual(widthInLetters({ pageWidth: 'wide' }, before), { classicLetters: 95 });
-  assert.deepEqual(widthInLetters({}, { ...before, userDefaults: { fontSize: 20, pageWidth: 1040, smartWidth: false } }), { classicLetters: 95, userDefaults: { fontSize: 20, smartWidth: false, classicLetters: 100 } });
+  assert.deepEqual(widthInLetters({}, before), { classicLetters: 95 });
 });
 
 test('a block gets the first step that holds it', () => {

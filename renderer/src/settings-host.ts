@@ -18,8 +18,6 @@ export interface SettingsHost {
 
   /** the CSS font stacks of the document, with some fonts tried on */
   docFonts: (choice: FontChoice) => { text: string; head: string };
-  docDefaults: () => DocLook;
-  setDocDefaults: (patch: Partial<DocLook>) => void;
 
   /** empties the «recent» list and offers it back; `changed` runs after each of the two */
   clearRecent: (changed: () => void) => void;

@@ -6,9 +6,10 @@ import { ICON } from './ui.js';
 
 /**
  * What has to be there before a button exists at all.
+ * `telegramOn`: the extension, connected or not.
  * `telegramDocs`: a connection, or documents of an earlier one that are still on this computer.
  */
-export type BarNeed = 'ai' | 'telegram' | 'telegramDocs';
+export type BarNeed = 'ai' | 'telegram' | 'telegramOn' | 'telegramDocs';
 export interface BarItem {
   id: string;
   name: () => string;
@@ -42,7 +43,7 @@ export const BARS = {
     name: 'bars.top', edit: 'bars.top.edit', note: 'bars.top.note',
     groups: [{ name: 'bars.top.items', items: [
       { id: 'fedora', name: () => aiName(), icon: ICON.spark, key: 'Ctrl+J', needs: 'ai', place: '#btn-fedora' },
-      item('tab-telegram', 'bars.item.tabTelegram', SEND_ICON, { needs: 'telegram', place: '.t-tg' }),
+      item('tab-telegram', 'bars.item.tabTelegram', SEND_ICON, { needs: 'telegramOn', place: '.t-tg' }),
       item('split', 'toolbar.split', ICON.split, { key: 'Ctrl+\\', place: '#btn-split' }),
       item('pin', 'toolbar.pin', ICON.pin, { place: '#btn-pin' }),
       item('history', 'toolbar.history', ICON.history, { key: 'Ctrl+Shift+H', place: '#btn-history' }),

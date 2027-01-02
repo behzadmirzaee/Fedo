@@ -73,7 +73,7 @@ function livePreview(host: SettingsHost): { node: HTMLElement; paint: (look?: Pa
   const text = el('div', {}, tr('settings.font.sampleText'));
   const page = el('div', { class: 'pref-preview-page' }, heading, text);
   const paint = (look: Partial<DocLook> = {}, fonts: FontChoice = {}): void => {
-    const { fontSize, lineHeight, smartWidth, lineLetters, classicLetters } = { ...host.docDefaults(), ...look };
+    const { fontSize, lineHeight, smartWidth, lineLetters, classicLetters } = { ...host.settings(), ...look };
     const stacks = host.docFonts(fonts);
     Object.assign(heading.style, { fontFamily: stacks.head, fontSize: `${Math.round(fontSize * PREVIEW_HEADING)}px` });
     Object.assign(text.style, { fontFamily: stacks.text, fontSize: `${fontSize}px`, lineHeight: String(lineHeight) });
@@ -85,14 +85,14 @@ function livePreview(host: SettingsHost): { node: HTMLElement; paint: (look?: Pa
 
 function widthSetting(host: SettingsHost, changed: () => void): SettingSpec {
   const { choice, hint } = widthChoice({
-    isSmart: () => host.docDefaults().smartWidth,
-    choose: (smartWidth) => { host.setDocDefaults({ smartWidth }); changed(); },
+    isSmart: () => host.settings().smartWidth,
+    choose: (smartWidth) => { host.update({ smartWidth }); changed(); },
   });
   return { label: tr('settings.font.pageWidth'), hint: tr('settings.font.smartHint'), liveHint: hint, words: 'width smart classic هوشمند کلاسیک', end: () => [choice] };
 }
 
 function sizeCard(host: SettingsHost, preview: (look?: Partial<DocLook>) => void, changed: () => void): HTMLElement {
-  const look: LookHost = { look: host.docDefaults, usual: FEDO_DOC, signs: true, preview, apply: (patch) => { host.setDocDefaults(patch); changed(); } };
+  const look: LookHost = { look: host.settings, usual: FEDO_DOC, signs: true, preview, apply: (patch) => { host.update(patch); changed(); } };
   const line = lineSliders(look);
   return prefCard(lookSlider(look, 'fontSize'), lookSlider(look, 'lineHeight'), drawSetting(widthSetting(host, () => { line.paint(); changed(); })), line.rows);
 }
@@ -109,10 +109,10 @@ function pageBody(host: SettingsHost): HTMLElement[] {
     name(tr('settings.font.body')), button('textFont'), button('textFontEn'),
     name(tr('settings.font.headGroup')), button('headFont'), button('headFontEn'));
 
-  const reset = prefLink(tr('common.resetDefault'), () => { host.setDocDefaults({ ...FEDO_DOC }); drawSizes(); });
+  const reset = prefLink(tr('common.resetDefault'), () => { host.update({ ...FEDO_DOC }); drawSizes(); });
   const sizes = el('div', {});
   const paintReset = (): void => {
-    const now = host.docDefaults();
+    const now = host.settings();
     reset.hidden = LOOK_KEYS.every((key) => now[key] === FEDO_DOC[key]);
     preview.paint();
   };
@@ -125,7 +125,7 @@ function pageBody(host: SettingsHost): HTMLElement[] {
 /** in the search results the same controls work without the preview */
 function fontSettings(host: SettingsHost, open: () => void): SettingSpec[] {
   const words = 'font فونت قلم';
-  const now = host.docDefaults();
+  const now = host.settings();
   const value = (label: string, text: string): SettingSpec => ({ label, words: 'size سایز اندازه spacing', end: () => [el('button', { class: 'pref-go', 'aria-label': label, onclick: open }, el('span', {}, text), goArrow())] });
   return [
     ...Object.values(fontSlots()).map((slot) => ({ label: slot.label, words, end: () => [fontButton(host, slot, () => {})] })),
