@@ -38,7 +38,7 @@ test('it counts, steps around and minds the case; Escape closes it', withFedo(op
   assert.equal((await badges(page))['b.md'], '1');
   await fedo.key('Escape');
   assert.equal(await page.locator('#findbar').isVisible(), false);
-  assert.equal(await page.evaluate(() => document.activeElement.closest('.ProseMirror') !== null), true);
+  assert.ok(await until(() => page.evaluate(() => document.activeElement.closest('.ProseMirror') !== null)), 'typing goes on in the text');
   await fedo.key('Control+f');
   assert.equal(await page.locator('#find-scope-l').textContent(), 'This document');
   assert.deepEqual(fedo.errors, []);
