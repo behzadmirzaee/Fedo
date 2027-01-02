@@ -1,6 +1,6 @@
 // Typing helpers: auto-pairing, wrap-selection, paste behaviour
 import { $prose } from '@milkdown/kit/utils';
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
@@ -78,6 +78,26 @@ export const pairBackspace = $prose(() => keymap({
     const next = charAfter(state, sel.from);
     if (!prev || PAIRS[prev] !== next) return false;
     if (dispatch) dispatch(state.tr.delete(sel.from - 1, sel.from + 1));
+    return true;
+  },
+}));
+
+/** blocks an empty line cannot be joined to */
+const NOT_JOINED = new Set(['hr', 'image-block', 'table']);
+
+// Backspace in an empty line below a divider, a picture or a table takes the line away and selects that block (#253).
+// Milkdown's own Backspace only selected the block, so the next one deleted it and left the line.
+export const emptyLineBackspace = $prose(() => keymap({
+  Backspace: (state, dispatch) => {
+    const { $from, empty } = state.selection;
+    if (!empty || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return false;
+    const from = $from.before();
+    const above = state.doc.resolve(from).nodeBefore;
+    if (!above || !NOT_JOINED.has(above.type.name)) return false;
+    if (dispatch) {
+      const tr = state.tr.delete(from, $from.after());
+      dispatch(tr.setSelection(NodeSelection.create(tr.doc, from - above.nodeSize)).scrollIntoView());
+    }
     return true;
   },
 }));
