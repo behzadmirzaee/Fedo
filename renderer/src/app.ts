@@ -27,6 +27,7 @@ import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text
 import { closeGaps, rangesOf, selectedTextOf } from './pieces-selection.js';
 import { sourceSelectionText } from './source-mouse-selection.js';
 import { MORE_THEMES, THEMES } from './theme-catalog.js';
+import { installBlankClicks } from './blank-click.js';
 import { installSelectionBar } from './selbar.js';
 import { installDragScroll } from './drag-scroll.js';
 import { setTextFocus } from './focus-back.js';
@@ -555,6 +556,7 @@ const pageAround = (node: Node | null) => {
   return t ? { view: getView(t.crepe), pane: t.pane } : null;
 };
 installDragScroll(pageAround);
+installBlankClicks(pageAround);
 // the selection toolbar stays out of the way while dragging; its colour button opens its panel on hover too
 installSelectionBar(pageAround, (b) => {
   if (settings.extColor === false) return;

@@ -305,6 +305,22 @@ export class FedoCodeBlock extends CodeMirrorBlock {
     this.cm.dispatch({ selection: { anchor: this.cm.state.doc.length } });
   }
 
+  /** puts the caret in the code at this place of the screen; false for a drawn block, which a click beside it does not open */
+  caretAt(x: number, y: number): boolean {
+    if (!this.parts || this.drawnKind || !this.view.editable) return false;
+    const box = this.cm.contentDOM.getBoundingClientRect();
+    const pos = this.cm.posAtCoords({ x: Math.max(box.left + 1, Math.min(x, box.right - 1)), y }, false);
+    this.cm.focus();
+    this.cm.dispatch({ selection: { anchor: pos } });
+    return true;
+  }
+
+  /** the code keeps its own selection when the caret goes elsewhere */
+  collapseSelection(): void {
+    if (!this.parts || this.cm.state.selection.main.empty) return;
+    this.cm.dispatch({ selection: { anchor: this.cm.state.selection.main.head } });
+  }
+
   private close(): void {
     if (!this.opened || this.empty) return;
     this.opened = false;
