@@ -71,7 +71,7 @@ npm run dist:mac   # ساخت فایل dmg مک در پوشه‌ی release (رو
 
 ## ساختار کد
 
-- `electron/main.js`: پنجره، تک‌نمونه بودن برنامه (فایل جدید در تب)، فایل‌ها، تاریخچه، خروجی PDF
+- `electron/main.js`: شروع برنامه و کنار هم گذاشتن بخش‌ها؛ هر بخش فایل خودش را دارد: پنجره‌ها (`new-window.js`، `window-*.js`، `tab-drag.js`)، فایل‌ها (`document-files.js`، `picture-files.js`)، تاریخچه (`history.js`) و خروجی (`export-files.js`)
 - `renderer/src/app.ts`: تب‌ها، نوار کناری، تنظیمات، میان‌برها
 - `renderer/src/open-document.ts`، `save-document.ts`، `outside-changes.ts`: باز کردن، ذخیره و تغییر فایل از بیرون. آنچه از `app.ts` لازم دارند در `document-host.ts` است
 - `renderer/src/keep-drafts.ts`، `open-drafts.ts`، `closed-documents.ts`: نگه داشتن متن ذخیره‌نشده و برگرداندن سندها و تب‌های بسته
