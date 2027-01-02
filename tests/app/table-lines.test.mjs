@@ -137,3 +137,41 @@ for (const [what, [cell, expected]] of Object.entries(COPIED)) {
     assert.deepEqual(await saved(name), ['a', 'b', expected, 'z']);
   });
 }
+
+/** the cell the caret is in, and the cells that are selected */
+const caretCell = () => fedo.page.evaluate((selector) => {
+  const all = [...document.querySelectorAll(selector)];
+  const at = getSelection();
+  return { caret: at.isCollapsed ? all.findIndex((cell) => cell.contains(at.focusNode)) : -1, focused: document.activeElement.matches('.ProseMirror'),
+    selected: document.querySelectorAll('.pane.active .ProseMirror .ProseMirror-selectednode, .pane.active .ProseMirror .selectedCell').length };
+}, CELL);
+
+test('a click on an empty cell puts the caret in it, also in the header; a full one is selected (#247)', async () => {
+  const name = await openTable('top\n\n| a |  |\n| - | - |\n| one |  |\n\nend\n');
+  for (const cell of [3, 1]) {
+    await fedo.page.locator('.pane.active .ProseMirror > p').first().click();
+    await fedo.page.locator(CELL).nth(cell).click();
+    await wait(80);
+    assert.deepEqual(await caretCell(), { caret: cell, focused: true, selected: 0 });
+    await fedo.type(`new${cell}`);
+  }
+  await fedo.page.locator(CELL).nth(2).click();
+  await wait(80);
+  assert.equal((await caretCell()).selected, 1);
+  assert.deepEqual(await saved(name), ['a', 'new1', 'one', 'new3']);
+});
+
+test('dragging from an empty cell still selects cells (#247)', async () => {
+  await openTable('| a | b |\n| - | - |\n|  | two |\n|  | four |\n');
+  const from = await fedo.page.locator(CELL).nth(2).boundingBox(), to = await fedo.page.locator(CELL).nth(5).boundingBox();
+  await fedo.page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await fedo.page.mouse.down();
+  await fedo.page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await fedo.page.mouse.up();
+  await wait(80);
+  assert.equal((await caretCell()).selected, 4);
+  // and a click on an empty one ends that
+  await fedo.page.locator(CELL).nth(2).click();
+  await wait(80);
+  assert.deepEqual(await caretCell(), { caret: 2, focused: true, selected: 0 });
+});
