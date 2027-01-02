@@ -310,7 +310,7 @@ index d1926c0..3b767a6 100644
        const app = createApp(ListItem, {
          label,
 diff --git a/node_modules/@milkdown/components/lib/table-block/index.js b/node_modules/@milkdown/components/lib/table-block/index.js
-index 5ecaaae..1f269e7 100644
+index 5ecaaae..63305f0 100644
 --- a/node_modules/@milkdown/components/lib/table-block/index.js
 +++ b/node_modules/@milkdown/components/lib/table-block/index.js
 @@ -459,7 +459,7 @@ function createDragOverHandler(refs) {
@@ -533,7 +533,21 @@ index 5ecaaae..1f269e7 100644
      this.node = node;
      this.nodeRef.value = node;
      return true;
-@@ -1058,6 +1126,21 @@ handleClick_fn = function(event) {
+@@ -1054,10 +1122,35 @@ class TableNodeView {
+   }
+ }
+ _TableNodeView_instances = new WeakSet();
++/* Fedo: runs once the browser has placed its caret, unless another press or key came first: on a busy page that one is newer */
++const afterPress = (run) => {
++  const abort = new AbortController();
++  for (const type of ["mousedown", "keydown"]) document.addEventListener(type, () => abort.abort(), { capture: true, signal: abort.signal });
++  setTimeout(() => {
++    if (abort.signal.aborted) return;
++    abort.abort();
++    run();
++  }, 0);
++};
+ handleClick_fn = function(event) {
    const view = this.view;
    if (!view.editable) return false;
    const { state, dispatch } = view;
@@ -543,7 +557,7 @@ index 5ecaaae..1f269e7 100644
 +    // a drag from here still selects cells: only a plain click puts the caret, once the browser has placed its own
 +    document.addEventListener("mouseup", (up) => {
 +      if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
-+      setTimeout(() => {
++      afterPress(() => {
 +        if (view.isDestroyed || !blank.isConnected || view.state.selection instanceof CellSelection) return;
 +        const end = view.posAtDOM(blank, blank.childNodes.length);
 +        view.focus();
@@ -555,7 +569,7 @@ index 5ecaaae..1f269e7 100644
    const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
    if (!pos) return false;
    const $pos = state.doc.resolve(pos.inside);
-@@ -1074,6 +1157,25 @@ handleClick_fn = function(event) {
+@@ -1074,6 +1167,25 @@ handleClick_fn = function(event) {
    const { from } = node;
    const selection = NodeSelection.create(state.doc, from + 1);
    if (state.selection.eq(selection)) return false;
@@ -564,7 +578,7 @@ index 5ecaaae..1f269e7 100644
 +    if (event.type !== "mousedown" || event.shiftKey || event.detail > 1) return false;
 +    document.addEventListener("mouseup", (up) => {
 +      if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
-+      setTimeout(() => {
++      afterPress(() => {
 +        if (view.isDestroyed || view.state.doc !== state.doc) return;
 +        // an empty cell has no text to select: the caret goes in
 +        if (node.node.textContent === "" && node.node.firstChild.content.size === 0) {

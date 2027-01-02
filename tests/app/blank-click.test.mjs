@@ -172,3 +172,17 @@ test('a drag that ends in the margin, and the buttons, keep the selection', asyn
   await wait(200);
   assert.equal(await fedo.page.evaluate(() => getSelection().toString()), word);
 });
+
+test('a click in a cell that is handled late does not take the selection back from the next click (#256)', async () => {
+  await fedo.page.evaluate(() => {
+    const { setTimeout: real } = window;
+    window.setTimeout = (run, ms, ...args) => real(run, ms || 400, ...args);
+    window.restoreTimers = () => { window.setTimeout = real; };
+  });
+  try {
+    await fedo.page.locator(`${PM} td`).first().click();
+    await clickBeside(FIRST);
+    await wait(700);
+    await settled('first words here');
+  } finally { await fedo.page.evaluate(() => { window.restoreTimers(); }); }
+});
