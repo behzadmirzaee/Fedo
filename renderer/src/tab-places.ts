@@ -10,14 +10,30 @@ import { el, fa } from './ui.js';
 
 const $ = (selector: string): HTMLElement | null => document.querySelector<HTMLElement>(selector);
 
-/** a place among the tabs: before or after `node`, or the end when there is none */
+const DROP_MARKS = ['drag-over', 'drag-over-after', 'drop-before', 'drop-after'] as const;
+
+/** a place among the tabs: before or after `node` (a tab or the name of a group), or the end when there is none */
 export interface TabSlot { index: number; node?: HTMLElement; after?: boolean }
+
+/** one thing in the bar that a tab can land beside */
+interface BarItem {
+  /** its edges along the bar, in reading direction */
+  start: number;
+  end: number;
+  first: HTMLElement;
+  last: HTMLElement;
+  /** where a tab before it, and one after it, goes among all the tabs */
+  before: number;
+  after: number;
+  group: string | null;
+  isName: boolean;
+}
 
 export interface TabPlaces {
   isVertical(): boolean;
   tabNodeOf(t: Tab): HTMLElement | null;
-  /** where a dragged tab would land among the tabs of this window, for a point in window coordinates */
-  dropSlot(x: number, y: number): TabSlot;
+  /** where a dragged tab would land among the tabs of this window, for a point in window coordinates; `besideGroups`: never inside a group */
+  dropSlot(x: number, y: number, besideGroups?: boolean): TabSlot;
   markSlot(slot: TabSlot): void;
   clearDropMarks(): void;
   /** while dragging, the whole group the tab would join is tinted */
@@ -31,27 +47,55 @@ export function createTabPlaces(host: DocumentHost, isVertical: () => boolean): 
   const stripId = (): string => (isVertical() ? '#vtabs-list' : '#tabs');
   const tabNodeOf = (t: Tab): HTMLElement | null => $(`${stripId()} .tab[data-id="${t.id}"]`);
 
-  function dropSlot(x: number, y: number): TabSlot {
-    const tabs = host.tabs();
-    const vertical = isVertical();
-    const nodes = [...document.querySelectorAll<HTMLElement>(`${stripId()} .tab:not(.drop-ghost)`)];
-    if (!nodes.length) return { index: tabs.length };
-    const rtl = getComputedStyle($(stripId())).direction === 'rtl';
-    for (const n of nodes) {
-      const r = n.getBoundingClientRect();
-      const before = vertical ? y < r.top + r.height / 2 : rtl ? x > r.left + r.width / 2 : x < r.left + r.width / 2;
-      if (before) return { index: tabs.findIndex((t) => t.id === Number(n.dataset.id)), node: n, after: false };
+  /** the tabs and group names of the bar in order; a folded group is there by its name alone */
+  function barItems(strip: HTMLElement, besideGroups: boolean): BarItem[] {
+    const tabs = host.tabs(), vertical = isVertical();
+    const rtl = getComputedStyle(strip).direction === 'rtl';
+    const edges = (node: HTMLElement): [number, number] => {
+      const r = node.getBoundingClientRect();
+      return vertical ? [r.top, r.bottom] : rtl ? [-r.right, -r.left] : [r.left, r.right];
+    };
+    const items: BarItem[] = [];
+    for (const node of strip.querySelectorAll<HTMLElement>('.tab:not(.drop-ghost), .tgroup, .vgroup')) {
+      const [start, end] = edges(node);
+      const last = items.at(-1);
+      const { gid } = node.dataset;
+      if (gid) {
+        const first = tabs.findIndex((t) => t.groupId === gid), size = tabs.filter((t) => t.groupId === gid).length;
+        const folded = node.classList.contains('collapsed');
+        items.push({ start, end, first: node, last: node, before: first, after: folded ? first + size : first, group: gid, isName: true });
+        continue;
+      }
+      const index = tabs.findIndex((t) => t.id === Number(node.dataset.id));
+      const group = tabs[index]?.groupId ?? null;
+      if (besideGroups && group && last?.group === group) Object.assign(last, { end, last: node, after: index + 1 });
+      else items.push({ start, end, first: node, last: node, before: index, after: index + 1, group, isName: false });
     }
-    const last = nodes[nodes.length - 1];
-    return { index: tabs.findIndex((t) => t.id === Number(last.dataset.id)) + 1, node: last, after: true };
+    return items;
+  }
+  function dropSlot(x: number, y: number, besideGroups = false): TabSlot {
+    const strip = $(stripId());
+    const items = barItems(strip, besideGroups);
+    const at = isVertical() ? y : getComputedStyle(strip).direction === 'rtl' ? -x : x;
+    const following = items.findIndex((item) => at < (item.start + item.end) / 2);
+    const next = items[following], previous = items.at(following < 0 ? -1 : following - 1);
+    if (!previous) return { index: host.tabs().length };
+    const after: TabSlot = { index: previous.after, node: previous.last, after: true };
+    if (!next) return after;
+    // over the last tab of a group it joins that group, so its place is there and not beside what comes next
+    const joinsPrevious = following > 0 && !!previous.group && !previous.isName && at <= previous.end && next.group !== previous.group;
+    return joinsPrevious && !besideGroups ? after : { index: next.before, node: next.first, after: false };
   }
   function clearDropMarks(): void {
     clearDropGhost();
-    document.querySelectorAll('.tab.drag-over, .tab.drag-over-after, .tgroup.drag-over, .vgroup.drag-over').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
+    document.querySelectorAll(`.${DROP_MARKS.join(', .')}`).forEach((n) => n.classList.remove(...DROP_MARKS));
   }
   function markSlot(slot: TabSlot): void {
     clearDropMarks();
-    if (slot.node) slot.node.classList.add(slot.after ? 'drag-over-after' : 'drag-over');
+    if (!slot.node) return;
+    // on the name of a group `drag-over` means joining it
+    if (slot.node.dataset.gid) slot.node.classList.add(slot.after ? 'drop-after' : 'drop-before');
+    else slot.node.classList.add(slot.after ? 'drag-over-after' : 'drag-over');
   }
   function markJoin(gid: GroupId | null | undefined): void {
     document.querySelectorAll('.g-join').forEach((n) => n.classList.remove('g-join'));
@@ -90,8 +134,8 @@ export function createTabPlaces(host: DocumentHost, isVertical: () => boolean): 
     }
     document.body.classList.toggle('tab-drop', inStrip);
     if (p && inStrip) {
-      const slot = dropSlot(p.x, p.y);
-      document.querySelectorAll('.tab.drag-over, .tab.drag-over-after').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
+      const slot = dropSlot(p.x, p.y, true);
+      document.querySelectorAll(`.${DROP_MARKS.join(', .')}`).forEach((n) => n.classList.remove(...DROP_MARKS));
       showDropGhost(slot, p.names);
     } else clearDropMarks();
     return inStrip;

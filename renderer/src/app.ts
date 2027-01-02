@@ -1400,7 +1400,7 @@ function joinOpenTab(p: ReturnType<typeof tabPayload> & { draft?: DraftId }): Ta
 /** tabs handed over by another window; `at` (window coordinates) is where they were dropped on the tab bar */
 async function receiveTabs(payloads, at?) {
   const gmap = new Map();
-  let slot = at ? dropSlot(at.x, at.y).index : null;
+  let slot = at ? dropSlot(at.x, at.y, true).index : null;
   clearDropMarks();
   document.body.classList.remove('tab-drop');
   for (const p of payloads || []) {
@@ -1527,10 +1527,12 @@ const { roomForTwo, openSplit, pickSplit, endSplit, toggleSplit, applySplit, upd
 const { splitHead, splitPicker, paintPicker, paintMiniBars } = createSplitSides(documentHost, pairState, splitView, { openDialog, detachTabs });
 const { splitDivider, paintSync, watchSync } = createSplitDivider(documentHost, pairState, { applySplit, checkNarrow, headingTops });
 const { isTabSelected, severalSelected, selectedTabs, selectClick, clearTabSel, forgetTabSel, dropClosedFromSel } = createTabSelection({ tabs: () => tabs, active, changed: renderTabs });
-const { groups, makeGroup, normalizeGroups, addToNewGroup, setGroup, groupMenuAt, groupChip } = createTabGroups(documentHost, { isRestoring, closeTabs, detachTabs });
+const { groups, makeGroup, normalizeGroups, addToNewGroup, setGroup, groupMenuAt, groupChip } = createTabGroups(documentHost, {
+  isRestoring, closeTabs, detachTabs, startDrag: (e, members, chip) => { startGroupDrag(e, members, chip); },
+});
 const tabPlaces = createTabPlaces(documentHost, () => vertTabsOn());
 const { tabNodeOf, dropSlot, clearDropMarks, onDragHover } = tabPlaces;
-const { startTabDrag, setWindowDrag } = createTabDrag(documentHost, {
+const { startTabDrag, startGroupDrag, setWindowDrag } = createTabDrag(documentHost, {
   places: tabPlaces, selectedWith: (t) => (isTabSelected(t) ? selectedTabs() : [t]), clearTabSel, forgetTabSel, tabPayload,
   split: createSplitDrop(documentHost, pairState, splitView),
 });

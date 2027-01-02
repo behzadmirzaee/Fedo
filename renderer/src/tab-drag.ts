@@ -1,9 +1,9 @@
-// Dragging tabs: reorder in the bar, tear off into a window, drop onto another window or beside the open document.
+// Dragging tabs and groups: reorder in the bar, tear off into a window, drop onto another window or beside the open document.
 import type { DocumentHost } from './document-host.js';
 import { GroupId } from './ids.js';
 import type { TabId } from './ids.js';
 import { tabTitle } from './tab-name.js';
-import type { TabPlaces } from './tab-places.js';
+import type { TabPlaces, TabSlot } from './tab-places.js';
 import type { Tab } from './types.js';
 
 const api = window.api;
@@ -33,6 +33,8 @@ export interface TabDrag extends DragStart {
   list?: Tab[];
   split?: SplitPlace | null;
   offStrip?: boolean;
+  /** a group is dragged by its name: `node` is the name, and its tabs stay its own */
+  isGroup?: boolean;
   /** the group name under the pointer */
   chip?: HTMLElement | null;
   /** the group it will end up in; undefined: groups stay as they are */
@@ -60,6 +62,8 @@ interface DragParts {
 
 export interface TabDragging {
   startTabDrag(e: PointerEvent, t: Tab, node: HTMLElement, start: DragStart): void;
+  /** the whole group moves; it only changes its place in the bar */
+  startGroupDrag(e: PointerEvent, members: Tab[], chip: HTMLElement): void;
   /** a window is following the pointer: this one, or one torn off from here */
   setWindowDrag(on: boolean): void;
 }
@@ -73,6 +77,11 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
 
   function startTabDrag(e: PointerEvent, t: Tab, node: HTMLElement, start: DragStart): void {
     dragState = { t, node, x0: e.clientX, y0: e.clientY, started: false, mode: 'reorder', pointerId: e.pointerId, ...start };
+  }
+  function startGroupDrag(e: PointerEvent, members: Tab[], chip: HTMLElement): void {
+    const [t] = members;
+    if (!t) return;
+    dragState = { t, node: chip, x0: e.clientX, y0: e.clientY, started: false, mode: 'reorder', pointerId: e.pointerId, prevId: null, collapse: false, list: members, isGroup: true };
   }
   async function tearOff(e: PointerEvent, ds: TabDrag): Promise<void> {
     ds.mode = 'window';
@@ -104,9 +113,11 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
     ds.started = true;
     // the pointer stays with this window even outside it, so a torn-off window can follow it
     try { document.querySelector('#app').setPointerCapture(ds.pointerId); } catch {}
-    ds.node = tabNodeOf(ds.t) || ds.node;
-    // dragging one of the selected tabs moves all of them
-    ds.list = selectedWith(ds.t);
+    if (!ds.isGroup) {
+      ds.node = tabNodeOf(ds.t) || ds.node;
+      // dragging one of the selected tabs moves all of them
+      ds.list = selectedWith(ds.t);
+    }
     for (const x of ds.list) tabNodeOf(x)?.classList.add('dragging');
     ds.node.classList.add('dragging');
     document.body.classList.add('tab-dragging');
@@ -120,6 +131,7 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
     }
     if (ds.mode === 'window') { api.dragMove(e.screenX, e.screenY); return; }
     if (ds.mode === 'tearing') return;
+    if (ds.isGroup) { moveGroup(e, ds); return; }
     ds.split = split.placeAt(e, ds);
     split.show(ds.split);
     ds.offStrip = false;
@@ -148,6 +160,16 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
     }
     markJoin(ds.join);
   }
+  function moveGroup(e: PointerEvent, ds: TabDrag): void {
+    ds.offStrip = outsideStrip(e);
+    if (ds.offStrip) clearDropMarks(); else markSlot(dropSlot(e.clientX, e.clientY, true));
+  }
+  /** the click that ends a drag would fold or open the group */
+  function skipNextClick(): void {
+    const skip = (e: Event): void => { e.stopPropagation(); };
+    window.addEventListener('click', skip, { capture: true, once: true });
+    setTimeout(() => { window.removeEventListener('click', skip, true); }, 0);
+  }
   function endTabDrag(e: PointerEvent): void {
     const ds = dragState;
     if (!ds || e.pointerId !== ds.pointerId) return;
@@ -160,6 +182,7 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
     markJoin(null);
     split.show(null);
     if (!ds.started) { if (ds.collapse) clearTabSel(); return; }
+    if (ds.isGroup) skipNextClick();
     if (ds.split && ds.mode === 'reorder') { split.open(ds.split.keep, ds.t, ds.split.side); return; }
     if (ds.offStrip && ds.mode === 'reorder') return;
     if (ds.mode === 'window' || ds.mode === 'tearing') {
@@ -175,25 +198,18 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
     const list = ds.list || [ds.t];
     if (ds.chip) for (const x of list) x.groupId = groupOf(ds.chip);
     else {
-      host.orderTabs(orderWith(list, e));
+      host.orderTabs(orderWith(list, dropSlot(e.clientX, e.clientY, ds.isGroup)));
       if (ds.join !== undefined) for (const x of list) x.groupId = ds.join;
     }
     host.normalizeGroups();
     host.renderTabs();
     host.saveSession();
   }
-  /** all the tabs, with these ones moved to where the pointer is */
-  function orderWith(list: Tab[], e: PointerEvent): Tab[] {
+  /** all the tabs, with these ones moved to that place */
+  function orderWith(list: Tab[], { index }: TabSlot): Tab[] {
     const tabs = host.tabs();
-    const slot = dropSlot(e.clientX, e.clientY);
-    const anchor = slot.node ? tabOfNode(slot.node) : null;
-    const rest = tabs.filter((x) => !list.includes(x));
-    let at: number;
-    if (!anchor) at = rest.length;
-    else if (list.includes(anchor)) at = rest.filter((x) => tabs.indexOf(x) < tabs.indexOf(anchor)).length; // dropped on its own place
-    else at = rest.indexOf(anchor) + (slot.after ? 1 : 0);
-    rest.splice(at, 0, ...list);
-    return rest;
+    const isMoving = (t: Tab): boolean => list.includes(t);
+    return [...tabs.slice(0, index).filter((t) => !isMoving(t)), ...list, ...tabs.slice(index).filter((t) => !isMoving(t))];
   }
 
   window.addEventListener('pointermove', windowDragEvent, true);
@@ -204,5 +220,5 @@ export function createTabDrag(host: DocumentHost, { places, selectedWith, clearT
   // when the torn-off window takes the pointer over, this window just tidies up
   document.addEventListener('lostpointercapture', (e) => { if (dragState && dragState.started && dragState.mode !== 'reorder') endTabDrag(e); }, true);
 
-  return { startTabDrag, setWindowDrag: (on) => { windowDrag = on; } };
+  return { startTabDrag, startGroupDrag, setWindowDrag: (on) => { windowDrag = on; } };
 }

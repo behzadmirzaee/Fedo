@@ -14,6 +14,8 @@ interface GroupActions {
   isRestoring: () => boolean;
   closeTabs: (list: Tab[]) => Promise<void>;
   detachTabs: (list: Tab[], alwaysOnTop: boolean) => Promise<void>;
+  /** the name of a group is pressed, and may be dragged */
+  startDrag: (e: PointerEvent, members: Tab[], chip: HTMLElement) => void;
 }
 
 export interface TabGroups {
@@ -27,7 +29,7 @@ export interface TabGroups {
   groupChip(g: TabGroup, vertical: boolean): HTMLElement;
 }
 
-export function createTabGroups(host: DocumentHost, { isRestoring, closeTabs, detachTabs }: GroupActions): TabGroups {
+export function createTabGroups(host: DocumentHost, { isRestoring, closeTabs, detachTabs, startDrag }: GroupActions): TabGroups {
   const groups = new Map<GroupId, TabGroup>();
   const redraw = (): void => { host.renderTabs(); host.saveSessionSoon(); };
 
@@ -88,11 +90,12 @@ export function createTabGroups(host: DocumentHost, { isRestoring, closeTabs, de
     });
   }
   function groupChip(g: TabGroup, vertical: boolean): HTMLElement {
-    const count = host.tabs().filter((t) => t.groupId === g.id).length;
+    const members = (): Tab[] => host.tabs().filter((t) => t.groupId === g.id);
     const chip = el('div', { class: (vertical ? 'vgroup' : 'tgroup') + (g.collapsed ? ' collapsed' : ''), style: `--g:${colorOf(g)};--gt:${groupText(g, String(host.settings().theme))}`, title: g.collapsed ? tr('group.expand') : tr('group.collapse'), 'data-gid': g.id },
       vertical ? el('span', { class: 'vg-chev', html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>' }) : null,
       el('span', { class: 'g-name', dir: dirOfText(g.name || '') || 'auto' }, markedName(g.name) || (vertical ? tr('group.defaultName') : '')),
-      (g.collapsed || vertical) ? el('span', { class: 'g-count' }, fa(count)) : null);
+      (g.collapsed || vertical) ? el('span', { class: 'g-count' }, fa(members().length)) : null);
+    chip.addEventListener('pointerdown', (e) => { if (e.button === 0) startDrag(e, members(), chip); });
     chip.addEventListener('click', () => toggleGroup(g));
     chip.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(g, e.clientX, e.clientY); });
     return chip;
