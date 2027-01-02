@@ -35,6 +35,7 @@
     "renderer/src/front-matter.ts",
     "renderer/src/fuzzy.ts",
     "renderer/src/heading-nav.ts",
+    "renderer/src/outline-model.ts",
     "renderer/src/i18n.ts",
     "renderer/src/i18n/en.ts",
     "renderer/src/i18n/fa.ts",
