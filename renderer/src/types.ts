@@ -188,25 +188,6 @@ export interface SessionWindow {
   groups?: TabGroup[];
 }
 
-/** the outline panel's live state */
-export interface OutlineState {
-  tab: Tab | null;
-  items: { level: number; text: string; parent?: number; [key: string]: unknown }[];
-  rows: HTMLElement[];
-  active: number;
-  lock: number;
-  raf: number;
-  rail?: HTMLElement | null;
-  fill?: HTMLElement;
-  mark?: HTMLElement;
-  ro?: ResizeObserver;
-  fresh?: boolean;
-  frac?: number;
-  hoverRow?: HTMLElement | null;
-  pending?: boolean;
-  keepT?: number;
-}
-
 export interface UpdateState {
   status: string;
   current: string;
